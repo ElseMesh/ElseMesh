@@ -83,8 +83,13 @@ internal UDP port, verifies that the gateway installed the expected mapping,
 renews the one-hour lease, and removes only a matching mapping on shutdown.
 `--webrtc-upnp=false` disables this behavior. NAT-PMP and PCP discovery are not
 implemented yet; ordinary ICE/STUN remains active when UPnP is absent or fails.
-The mapping has been created and removed successfully on pi3's router. A live
-cross-network WebRTC data channel remains unverified.
+The mapping has been created and removed successfully on pi3's router. A
+separate live test on 2026-12-05 verified a direct WebRTC data channel between
+Chromium on pi3 and a local `worldd` process across the public Internet. That
+test used Google STUN because its local gateway did not answer UPnP discovery;
+the selected pair was server-reflexive UDP on both sides, with no TURN relay.
+See [the pi3 public-path test report](browser-webrtc-pi3-poc.md) for the
+measured addresses, signaling path, commands, dependencies, and limits.
 
 Automatic mapping is an assist, not a guarantee: gateways may disable it,
 upstream NAT or CGNAT may prevent it, and endpoint-dependent mappings can still
@@ -167,17 +172,19 @@ Before claiming public direct WebRTC reachability, tests must prove:
    gateway, completed rendezvous fallback, and retrieved the live world's
    signed manifest over a direct WebRTC data channel. Browser and worldd were
    on the same host, so this does not prove connectivity across networks.
-3. **Passed locally:** signaling through a gateway to a distinct intended
-   target PeerID and world. Traversal over independent NATs remains open.
+3. **Passed across public networks on 2026-12-05:** standard Chromium on pi3
+   negotiated with local `worldd` through public HTTPS/WSS signaling, then
+   completed a `manifest.get` round trip over a direct WebRTC UDP data channel.
+   Both selected candidates were server-reflexive, and no TURN relay was used.
 4. Invalid SDP, mismatched worlds, unauthorized providers, stale connection
    IDs, oversized messages, duplicate request IDs, and unauthorized asset
    ranges are rejected.
 5. ICE failure, data-channel closure, and daemon restart recover over the
    existing WebTransport/WebSocket path without hanging a portal load or
    corrupting an asset transfer.
-6. Direct ICE is tested across independent NATs. TURN relay is tested where
-   configured; gateway fallback is tested with TURN absent. Localhost-only
-   Pion tests do not prove internet reachability.
+6. **Direct ICE across independent public NATs passed on 2026-12-05** as
+   described above. TURN behavior and production-scale reliability remain
+   unverified. Localhost-only Pion tests do not prove internet reachability.
 7. The real-browser local integration test covers browser APIs and the Linux
    daemon. Android renderer checks remain separate; Flip7 checks must wait until
    the device is available.
