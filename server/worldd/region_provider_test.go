@@ -155,10 +155,31 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	}
 	gateway.maxMovementSpeed = func(playerPresence) (float64, error) { return 6.2, nil }
 
-	request := httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=0,0,0", nil)
+	request := httptest.NewRequest(http.MethodGet, "/v1/regions", nil)
 	response := httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized || upstreamRequests.Load() != 0 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 0 {
+		t.Fatalf("unscoped region catalog status=%d upstream=%d", response.Code, upstreamRequests.Load())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=GreatHall", nil)
+	response = httptest.NewRecorder()
+	gateway.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 1 {
+		t.Fatalf("scoped region metadata lookup status=%d upstream=%d", response.Code, upstreamRequests.Load())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=GreatHall&id=OtherMap", nil)
+	response = httptest.NewRecorder()
+	gateway.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 1 {
+		t.Fatalf("out-of-scope catalog request status=%d upstream=%d", response.Code, upstreamRequests.Load())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=0,0,0", nil)
+	response = httptest.NewRecorder()
+	gateway.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized || upstreamRequests.Load() != 1 {
 		t.Fatalf("uncredentialed cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -166,7 +187,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer rejected")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized || upstreamRequests.Load() != 0 {
+	if response.Code != http.StatusUnauthorized || upstreamRequests.Load() != 1 {
 		t.Fatalf("invalid capability request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -174,7 +195,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || upstreamRequests.Load() != 1 {
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 2 {
 		t.Fatalf("authorized cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -182,7 +203,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 1 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 2 {
 		t.Fatalf("behind-view cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -190,7 +211,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || upstreamRequests.Load() != 2 {
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 3 {
 		t.Fatalf("speed-bounded collision prefetch status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -198,7 +219,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 2 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 3 {
 		t.Fatalf("out-of-scope region request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -206,7 +227,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 2 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 3 {
 		t.Fatalf("distant collision request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -214,7 +235,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || upstreamRequests.Load() != 3 {
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 4 {
 		t.Fatalf("visible cell asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -222,7 +243,7 @@ func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 3 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 4 {
 		t.Fatalf("behind-view visual asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 

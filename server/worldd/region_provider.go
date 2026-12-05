@@ -537,6 +537,10 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 		http.Error(w, "region provider control requests must not contain a body", http.StatusBadRequest)
 		return
 	}
+	if r.URL.Path == "/v1/regions" && !gateway.authorizeRegionCatalogRequest(r) {
+		http.Error(w, "requested region catalog is outside the authorized world scope", http.StatusForbidden)
+		return
+	}
 	if isRegionContentPath(r.URL.Path) && (gateway.authorizeContent != nil || hasRegionVisitorContext(r.Context())) {
 		const prefix = "Bearer "
 		visitor, authenticated := regionVisitorFromContext(r.Context())
@@ -726,6 +730,31 @@ func validRegionProviderID(value string) bool {
 
 func isRegionContentPath(path string) bool {
 	return strings.HasPrefix(path, "/v1/regions/") || strings.HasPrefix(path, "/v1/leases/")
+}
+
+func (gateway *regionProviderGateway) authorizeRegionCatalogRequest(request *http.Request) bool {
+	if request.Method != http.MethodGet {
+		return false
+	}
+	query := request.URL.Query()
+	ids := query["id"]
+	if len(ids) == 0 || len(ids) > 128 || len(query) != 1 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if !validRegionProviderID(id) {
+			return false
+		}
+		if _, duplicate := seen[id]; duplicate {
+			return false
+		}
+		seen[id] = struct{}{}
+		if _, allowed := gateway.regionIDs[id]; !allowed {
+			return false
+		}
+	}
+	return true
 }
 
 func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPresence, request *http.Request, maxSpeed float64) bool {

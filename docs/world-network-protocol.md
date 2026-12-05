@@ -259,7 +259,12 @@ browser submits its first `presence.update`; it retains final admission
 authority. At present, this ticket check does not gate manifest or ordinary
 asset downloads, so invite links must not be described as protecting every
 world byte. The content-addressed region provider route has its own capability
-check. Non-gated worlds retain their existing guest-readable behavior.
+check. Region-catalog lookup may happen during manifest setup, before player
+admission, but only explicit IDs in the provider scope are returned; unscoped
+catalog enumeration is rejected. Spatial cell requests require an active
+presence and are checked against that visitor's last admitted pose,
+owner-defined view distance, and bounded collision lookahead. Non-gated worlds
+retain their existing guest-readable behavior.
 
 ### ZeroTier browser transport and invites
 

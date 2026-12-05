@@ -44,11 +44,18 @@ restarts preserve each HostID. Set `--zerotier-data` only when intentionally
 choosing a different persistent identity path.
 
 The ordinary package provider serves declared, hash-verified assets. A dynamic
-region provider needs signed region discovery, bounded on-demand decoding and
-delivery, cancellation, content integrity, and memory/cache limits. It must
-not pretend that transiently converted game data is the same as an authored
-static package. Game-specific implementation details belong with the private
-world repository.
+region provider needs bounded on-demand decoding and delivery, cancellation,
+content integrity, and memory/cache limits. `worldd` owns the allowed region
+scope and checks requested cells against the player's last admitted pose and
+the owner's view and movement limits before forwarding them to the provider.
+The browser can ask for cells needed by its current view, but it cannot expand
+the region scope or make `worldd` serve cells outside that admitted view. A
+provider may index many source-map candidates; do not send its entire catalog
+to each visitor at startup. `worldd` permits only scoped region metadata, then
+serves spatial cell data only when the player's admitted view or movement
+lookahead makes those cells eligible. It must not pretend that transiently
+converted game data is the same as an authored static package. Game-specific
+implementation details belong with the private world repository.
 
 ### Static asset delivery and CDN caching
 

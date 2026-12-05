@@ -111,6 +111,7 @@ const originalNavigator = Object.getOwnPropertyDescriptor( globalThis, 'navigato
 let cellFetches = 0;
 let rangeFetches = 0;
 let leaseReleases = 0;
+const regionCatalogRequests = [];
 let descriptorWorldId = 'elsemesh:hogwarts-legacy-local';
 let descriptorRegionIDs = [ 'great-hall' ];
 let descriptorPreviewLayers = [];
@@ -198,7 +199,12 @@ globalThis.fetch = async ( input, options = {} ) => {
 			choices: descriptorChoices,
 		},
 	} );
-	if ( url.pathname === '/v1/regions' ) return Response.json( { regions: [ { id: 'great-hall', label: 'Great Hall', asset: '/v1/regions/great-hall' }, ...descriptorPreviewLayers.map( label => ( { id: label, label, asset: `/v1/regions/${label}` } ) ) ] } );
+	if ( url.pathname === '/v1/regions' ) {
+		const requestedIDs = url.searchParams.getAll( 'id' );
+		regionCatalogRequests.push( requestedIDs );
+		const regions = [ { id: 'great-hall', label: 'Great Hall', asset: '/v1/regions/great-hall' }, ...descriptorPreviewLayers.map( label => ( { id: label, label, asset: `/v1/regions/${label}` } ) ) ];
+		return Response.json( { regions: requestedIDs.map( id => regions.find( item => item.id === id ) || { id, label: id, asset: `/v1/regions/${id}` } ) } );
+	}
 	if ( url.pathname.startsWith( '/v1/regions/' ) && url.pathname.endsWith( '/cells' ) ) {
 		if ( url.pathname !== '/v1/regions/great-hall/cells' ) return Response.json( { sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), collisionSourceInventory: url.searchParams.get( 'sourceInventory' ) === '0' ? null : emptyCollisionSourceInventory, cells: [] } );
 		authenticatedCellRequestOrigins.push( { origin: url.origin, authorization: new Headers( options.headers ).get( 'Authorization' ), scope: url.searchParams.get( 'scope' ) } );
@@ -340,10 +346,15 @@ try {
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid cache revision/, 'region providers must identify the converter-aware disk-cache revision' );
 	omitCacheRevision = false;
 	descriptorPreviewLayers = Array.from( { length: 10 }, ( _, index ) => `castle-layer-${index}` );
-	descriptorRegionIDs = [ 'great-hall', ...descriptorPreviewLayers ];
+	const longScopedRegionIDs = Array.from( { length: 40 }, ( _, index ) => `unused-${String( index ).padStart( 2, '0' )}-${'x'.repeat( 240 )}` );
+	descriptorRegionIDs = [ 'great-hall', ...descriptorPreviewLayers, ...longScopedRegionIDs ];
+	regionCatalogRequests.length = 0;
 	const multiLayerConnector = new LocalRegionConnector( link );
 	await multiLayerConnector.getManifest();
 	assert.equal( multiLayerConnector.sourceRegions.length, 11, 'the connector accepts all maps of an authored Castle stream group' );
+	assert.ok( regionCatalogRequests.length > 1, 'large authorized catalogs are split into bounded provider requests' );
+	assert.ok( regionCatalogRequests.every( ids => ids.length > 0 && new URLSearchParams( ids.map( id => [ 'id', id ] ) ).toString().length <= 4096 ), 'region catalog requests respect worldd query limits' );
+	assert.deepEqual( regionCatalogRequests.flat(), descriptorRegionIDs, 'the browser asks only for region metadata in the descriptor authorized scope' );
 	multiLayerConnector.close();
 	descriptorPreviewLayers = [];
 	descriptorRegionIDs = [ 'great-hall' ];

@@ -354,8 +354,31 @@ export class LocalRegionConnector {
 			if ( experience?.theme?.logo?.src && new URL( experience.theme.logo.src, experienceBase ).pathname.startsWith( '/v1/' ) ) delete experience.theme.logo;
 			if ( map?.layers ) map.layers = map.layers.filter( layer => !new URL( layer.src, experienceBase ).pathname.startsWith( '/v1/' ) );
 		}
-		const catalog = await fetchJSON( new URL( descriptor.regions, `${base}/descriptor` ), signal, {}, this.#providerFetch.bind( this ) );
-		requireValue( Array.isArray( catalog.regions ) && catalog.regions.length <= 10000, 'Local provider returned an invalid region catalog' );
+		const regionCatalogURL = new URL( descriptor.regions, `${base}/descriptor` );
+		const catalogRegions = [];
+		const regionCatalogBatches = [];
+		let catalogBatch = [];
+		for ( const id of regionIDs ) {
+			const candidate = [ ...catalogBatch, id ];
+			const query = new URLSearchParams( candidate.map( value => [ 'id', value ] ) ).toString();
+			if ( catalogBatch.length && query.length > LOCAL_REGION_CELL_QUERY_LIMIT ) {
+				regionCatalogBatches.push( catalogBatch );
+				catalogBatch = [ id ];
+			} else catalogBatch = candidate;
+			requireValue( new URLSearchParams( [ [ 'id', id ] ] ).toString().length <= LOCAL_REGION_CELL_QUERY_LIMIT, 'Authorized region ID exceeds the provider query limit' );
+		}
+		if ( catalogBatch.length ) regionCatalogBatches.push( catalogBatch );
+		for ( const batch of regionCatalogBatches ) {
+			const catalogURL = new URL( regionCatalogURL );
+			catalogURL.search = new URLSearchParams( batch.map( id => [ 'id', id ] ) ).toString();
+			const catalog = await fetchJSON( catalogURL, signal, {}, this.#providerFetch.bind( this ) );
+			const requestedIDs = new Set( batch );
+			requireValue( Array.isArray( catalog.regions ) && catalog.regions.length === batch.length
+				&& catalog.regions.every( item => item && requestedIDs.delete( item.id ) && typeof item.label === 'string' && typeof item.asset === 'string' )
+				&& requestedIDs.size === 0, 'Local provider returned an invalid authorized region catalog' );
+			catalogRegions.push( ...catalog.regions );
+		}
+		const catalog = { regions: catalogRegions };
 		let region = catalog.regions.find( item => item.id === this.localMap || item.label === this.localMap );
 		if ( ! region && selection.previewRegion.mapPath === this.localMap ) {
 			const mapID = await this.#digestSHA256( new TextEncoder().encode( this.localMap.replaceAll( '\\', '/' ).toLowerCase() ) );
