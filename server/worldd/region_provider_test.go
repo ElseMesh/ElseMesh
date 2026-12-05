@@ -123,7 +123,7 @@ func TestRegionProviderMovementAuthorityIsInternalAndRevisionPinned(t *testing.T
 	}
 }
 
-func TestRegionContentGatewayRequiresPresenceCapability(t *testing.T) {
+func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing.T) {
 	const worldID = "elsemesh:hogwarts-legacy"
 	const sourceRevision = "installed-source:bridge-revision"
 	const cacheRevision = sourceRevision + ":cache"

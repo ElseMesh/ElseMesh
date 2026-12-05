@@ -340,7 +340,7 @@ try {
 	descriptorRegionIDs = [];
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid authorized region scope/, 'providers must declare at least one authorized region ID' );
 	descriptorRegionIDs = [ 'another-map' ];
-	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /outside its authorized region scope/, 'selected maps must be covered by the provider authorized region IDs' );
+	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /No local map matches/, 'unscoped selected maps are absent from the returned region metadata' );
 	descriptorRegionIDs = [ 'great-hall' ];
 	omitCacheRevision = true;
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid cache revision/, 'region providers must identify the converter-aware disk-cache revision' );
