@@ -64,7 +64,11 @@ func TestRegionContentCapabilityFollowsAcceptedPresenceLifetime(t *testing.T) {
 	if _, ok := d.regionContentVisitor(token); !ok {
 		t.Fatal("issued content capability was not bound to the admitted presence")
 	}
-	if _, ok := d.regionContentVisitor(token[:63] + "0"); ok {
+	modifiedToken := token[:63] + "0"
+	if strings.HasSuffix(token, "0") {
+		modifiedToken = token[:63] + "1"
+	}
+	if _, ok := d.regionContentVisitor(modifiedToken); ok {
 		t.Fatal("modified content capability was accepted")
 	}
 

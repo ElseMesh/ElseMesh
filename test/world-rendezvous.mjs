@@ -182,7 +182,7 @@ try {
 	rejectAllConnections = true;
 	socketURLs.length = 0;
 	const unreachableWithPrivateRoute = new WorldConnector( { zeroTierNodeId: '0123456789', zeroTierNetworkId: 'e3918db4832a3056', directory: 'https://resolver.example' } );
-	await assert.rejects( unreachableWithPrivateRoute.getManifest(), error => error.code === 'WORLD_PUBLIC_PATH_UNAVAILABLE' && error.reason === 'GATEWAY_UNREACHABLE', 'a failed public gateway is identified after the signed private route and normal public attempt both fail' );
+	await assert.rejects( unreachableWithPrivateRoute.getManifest(), error => error.code === 'WORLD_PUBLIC_PATH_UNAVAILABLE' && error.reason === 'PUBLIC_PATH_UNAVAILABLE', 'a failed public route is identified after the signed private route and normal public attempt both fail' );
 	assert.ok( unreachableWithPrivateRoute.zeroTierGateway, 'the failed connection retains the signed private gateway needed by the onboarding prompt' );
 	assert.deepEqual( socketURLs, [ 'ws://10.0.0.1:4333/gateway', 'wss://owner.example/gateway', `wss://resolver.example/v1/signal/e3918db4832a3056/0123456789/${encodeURIComponent( worldId )}` ], 'the signed private path is tried before the public gateway and rendezvous fallback' );
 	unreachableWithPrivateRoute.close();
