@@ -35,7 +35,8 @@ const REGION_LEASE_RENEW_MS = 10000;
 const REGION_DATA_REQUEST_LIMIT = 2;
 // worldd's dynamic-provider gateway limits raw query strings to 4096 characters.
 const LOCAL_REGION_CELL_QUERY_LIMIT = 4096;
-const LOCAL_REGION_CELL_BATCH_LIMIT = 512;
+// Keep cell-index responses comfortably below worldd's 1 MiB WebRTC response cap.
+const LOCAL_REGION_CELL_BATCH_LIMIT = 32;
 const LOCAL_REGION_CATALOG_BATCH_LIMIT = 128;
 const MAX_LOCAL_REGION_PREVIEW_LAYERS = 16;
 const EMPTY_GLB = createEmptyGlb();
