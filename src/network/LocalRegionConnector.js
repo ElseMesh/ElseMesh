@@ -36,6 +36,7 @@ const REGION_DATA_REQUEST_LIMIT = 2;
 // worldd's dynamic-provider gateway limits raw query strings to 4096 characters.
 const LOCAL_REGION_CELL_QUERY_LIMIT = 4096;
 const LOCAL_REGION_CELL_BATCH_LIMIT = 512;
+const LOCAL_REGION_CATALOG_BATCH_LIMIT = 128;
 const MAX_LOCAL_REGION_PREVIEW_LAYERS = 16;
 const EMPTY_GLB = createEmptyGlb();
 const EXTERNAL_TEXTURE_ID = /^(?:sha256:[0-9a-f]{64}|source:[A-Za-z0-9_-]{1,2040})$/;
@@ -361,7 +362,7 @@ export class LocalRegionConnector {
 		for ( const id of regionIDs ) {
 			const candidate = [ ...catalogBatch, id ];
 			const query = new URLSearchParams( candidate.map( value => [ 'id', value ] ) ).toString();
-			if ( catalogBatch.length && query.length > LOCAL_REGION_CELL_QUERY_LIMIT ) {
+			if ( catalogBatch.length && ( candidate.length > LOCAL_REGION_CATALOG_BATCH_LIMIT || query.length > LOCAL_REGION_CELL_QUERY_LIMIT ) ) {
 				regionCatalogBatches.push( catalogBatch );
 				catalogBatch = [ id ];
 			} else catalogBatch = candidate;

@@ -353,7 +353,7 @@ try {
 	await multiLayerConnector.getManifest();
 	assert.equal( multiLayerConnector.sourceRegions.length, 11, 'the connector accepts all maps of an authored Castle stream group' );
 	assert.ok( regionCatalogRequests.length > 1, 'large authorized catalogs are split into bounded provider requests' );
-	assert.ok( regionCatalogRequests.every( ids => ids.length > 0 && new URLSearchParams( ids.map( id => [ 'id', id ] ) ).toString().length <= 4096 ), 'region catalog requests respect worldd query limits' );
+	assert.ok( regionCatalogRequests.every( ids => ids.length > 0 && ids.length <= 128 && new URLSearchParams( ids.map( id => [ 'id', id ] ) ).toString().length <= 4096 ), 'region catalog requests respect worldd query and ID-count limits' );
 	assert.deepEqual( regionCatalogRequests.flat(), descriptorRegionIDs, 'the browser asks only for region metadata in the descriptor authorized scope' );
 	multiLayerConnector.close();
 	descriptorPreviewLayers = [];
