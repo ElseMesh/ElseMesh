@@ -233,6 +233,7 @@ export class LocalRegionConnector {
 		this.regionAssets = new Map();
 		this.regionAssetsByCell = new Map();
 		this.forbiddenAssetRetry = new Map();
+		this.initialRegionCellObjectIDs = new Set();
 		this.regionRequestQueue = new PriorityRequestQueue( REGION_DATA_REQUEST_LIMIT );
 		this.syntheticAssetLoaders = new Map();
 		this.collisionAssetIDs = new Set();
@@ -383,7 +384,7 @@ export class LocalRegionConnector {
 		const startupCellKeys = new Set( startupCells.map( cell => cell.join( ',' ) ) );
 		this.allCollisionSourcesIndexed = true;
 		this.emptyCollisionCellsAreVerified = true;
-		this.initialRegionCellObjectIDs = new Set();
+		this.initialRegionCellObjectIDs.clear();
 		this.initialStartupCellKeys = startupCellKeys;
 		const spawn = selection.previewSpawn;
 		this.manifest = {

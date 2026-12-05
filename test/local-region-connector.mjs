@@ -8,6 +8,7 @@ import { chooseWorldAdmission } from '../src/ui/WorldEntryPointPicker.js';
 const localPreviewCapabilities = new LocalRegionConnector( { localProvider: 'http://127.0.0.1:41001', localMap: 'Great Hall' } );
 assert.equal( localPreviewCapabilities.localOnly, true );
 assert.equal( localPreviewCapabilities.dynamicRegions, true );
+assert.doesNotThrow( () => localPreviewCapabilities.close(), 'closing before manifest setup must be safe' );
 const hostedStaticCapabilities = new WorldConnector( { worldId: 'elsemesh:connector-capabilities', gateway: 'https://gateway.example' } );
 assert.equal( hostedStaticCapabilities.localOnly, false );
 assert.equal( hostedStaticCapabilities.presenceEnabled, true );
