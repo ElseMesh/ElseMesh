@@ -183,8 +183,11 @@ Before claiming public direct WebRTC reachability, tests must prove:
    existing WebTransport/WebSocket path without hanging a portal load or
    corrupting an asset transfer.
 6. **Direct ICE across independent public NATs passed on 2026-12-05** as
-   described above. TURN behavior and production-scale reliability remain
-   unverified. Localhost-only Pion tests do not prove internet reachability.
+   described above. TURN is deliberately out of scope to avoid recurring
+   relay bandwidth costs. Production-scale direct-ICE reliability remains
+   unverified; localhost-only Pion tests do not prove internet reachability.
+   If direct UDP fails, the browser explains that this network needs the
+   shared ElseMesh ZeroTier connection and offers its onboarding steps.
 7. The real-browser local integration test covers browser APIs and the Linux
    daemon. Android renderer checks remain separate; Flip7 checks must wait until
    the device is available.

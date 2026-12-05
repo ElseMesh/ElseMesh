@@ -123,11 +123,12 @@ This proof used one browser, one worldd session, and one small manifest
 request. It does not establish production availability, high concurrency, or
 success through every NAT/firewall combination. A production deployment can
 replace the Quick Tunnel with its regular website and WSS signaling endpoint.
-It can keep WebRTC data direct, but STUN availability and an optional TURN
-fallback policy still need to be chosen for the target user population.
-**Roadmap — 0% done — cost-bounded production ICE fallback:** keep direct ICE
-as the normal path and choose a fallback for browsers whose networks block
-direct UDP. The project target is zero running costs: assess a self-hosted
-TURN relay on already-owned infrastructure first, then any managed free tier
-with a hard usage/billing limit. Do not silently enable paid relay traffic.
-Verify the browser's failure message when no no-cost relay is available.
+It can keep WebRTC data direct. The project deliberately excludes TURN because
+relaying world traffic creates an ongoing bandwidth cost. STUN remains for
+candidate discovery, but cannot relay a connection. Visitors normally use
+ordinary internet without joining ZeroTier; if direct UDP fails, the client
+must explain that this network needs ElseMesh's shared ZeroTier connection and
+show the onboarding steps. Never silently switch to a paid relay.
+**Roadmap — 0% done — direct-ICE reliability:** measure direct WebRTC success
+across representative NAT/firewall types and improve browser diagnostics and
+retry guidance without adding a TURN dependency or recurring service cost.
