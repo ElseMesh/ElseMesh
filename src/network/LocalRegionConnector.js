@@ -137,14 +137,14 @@ function hasEmbeddedCollisionShape( bytes ) {
 	} );
 }
 
-async function fetchJSON( url, signal, headers = {} ) {
-	const response = await fetch( url, { credentials: 'omit', cache: 'no-store', signal, headers } );
+async function fetchJSON( url, signal, headers = {}, fetcher = fetch ) {
+	const response = await fetcher( url, { credentials: 'omit', cache: 'no-store', signal, headers } );
 	if ( ! response.ok ) throw new Error( `Local region provider returned HTTP ${response.status}` );
 	return response.json();
 }
 
-async function fetchJSONBytes( url, signal, headers = {} ) {
-	const response = await fetch( url, { credentials: 'omit', cache: 'no-store', signal, headers } );
+async function fetchJSONBytes( url, signal, headers = {}, fetcher = fetch ) {
+	const response = await fetcher( url, { credentials: 'omit', cache: 'no-store', signal, headers } );
 	if ( ! response.ok ) throw new Error( `Local region provider returned HTTP ${response.status}` );
 	const bytes = new Uint8Array( await response.arrayBuffer() );
 	return { bytes, value: JSON.parse( new TextDecoder().decode( bytes ) ) };
@@ -197,8 +197,8 @@ async function parseByteRangeResponse( response ) {
 }
 
 export class LocalRegionConnector {
-	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', createWorldConnector = options => new WorldConnector( options ) } ) {
-		this.localOnly = true;
+	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, createWorldConnector = options => new WorldConnector( options ) } ) {
+		this.localOnly = ! remoteRequest;
 		this.presenceEnabled = Boolean( worldId );
 		this.dynamicRegions = true;
 		this.localProvider = new URL( localProvider ).origin;
@@ -206,13 +206,23 @@ export class LocalRegionConnector {
 		this.regionDiagnostics = regionDiagnostics;
 		this.presenceWorldId = worldId;
 		this.presenceNodeId = nodeId;
-		this.gateway = gateway || this.localProvider;
+		this.gateway = gateway || ( remoteRequest ? '' : this.localProvider );
+		this.inviteTicket = inviteTicket;
+		this.accountSessionToken = accountSessionToken;
+		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
+		this.zeroTierNodeId = zeroTierNodeId;
+		this.zeroTierNetworkId = zeroTierNetworkId;
+		this.zeroTierGateway = zeroTierGateway;
+		this.zeroTierNodeRecord = zeroTierNodeRecord;
+		this.remoteRequest = remoteRequest;
+		this.regionTransport = null;
+		this.ownerManifest = ownerManifest;
 		this.contentCapability = '';
 		this.directory = directory;
 		this.createWorldConnector = createWorldConnector;
 		this.worldId = '';
-		this.nodeId = '';
-		this.providers = [];
+		this.nodeId = nodeId;
+		this.providers = providers.map( provider => ( { ...provider } ) );
 		const memoryCacheBudgetBytes = localRegionCacheBudgetBytes();
 		this.assets = new Map();
 		this.assetBytes = 0;
@@ -255,9 +265,19 @@ export class LocalRegionConnector {
 		this.contentCapability = capability;
 	}
 
+	setRegionTransport( connector ) {
+		requireValue( this.remoteRequest && connector && typeof connector.requestRegionProvider === 'function', 'Dynamic region WebRTC transport is unavailable' );
+		this.regionTransport = ( input, options ) => connector.requestRegionProvider( input, options );
+	}
+
+	#providerFetch( input, options = {} ) {
+		const transport = this.regionTransport || this.remoteRequest;
+		return transport ? transport( input, options ) : fetch( input, options );
+	}
+
 	#providerOrigin() {
 		requireValue( ! this.presenceEnabled || this.contentCapability, 'Local region content requires an active worldd admission capability' );
-		return this.contentCapability ? new URL( this.gateway ).origin : this.localProvider;
+		return this.contentCapability && ! this.remoteRequest ? new URL( this.gateway ).origin : this.localProvider;
 	}
 
 	#contentHeaders( headers = {} ) {
@@ -271,7 +291,7 @@ export class LocalRegionConnector {
 	async getManifest( { signal } = {} ) {
 		abortIfNeeded( signal );
 		const base = `${this.localProvider}/v1`;
-		const descriptor = await fetchJSON( `${base}/descriptor`, signal );
+		const descriptor = await fetchJSON( `${base}/descriptor`, signal, {}, this.#providerFetch.bind( this ) );
 		requireValue( descriptor.schema === 'elsemesh.dynamic-region-provider/1' && descriptor.readOnly === true && typeof descriptor.sourceRevision === 'string' && isWorldID( descriptor.worldId ) && ( descriptor.title === undefined || typeof descriptor.title === 'string' && descriptor.title.trim() && descriptor.title.length <= 160 ), 'Local provider returned an unsupported descriptor' );
 		requireValue( ! this.presenceEnabled || this.presenceWorldId === descriptor.worldId, 'Local region provider and worldd route identify different worlds' );
 		const regionIDs = descriptor.regionScope?.regionIds;
@@ -297,8 +317,8 @@ export class LocalRegionConnector {
 			requireValue( support?.status === 'provisional' && typeof support.basis === 'string' && support.basis.length <= 500 && Array.isArray( support.position ) && support.position.length === 3 && support.position.every( value => Number.isFinite( value ) && Math.abs( value ) <= 1e6 ) && Array.isArray( support.halfExtents ) && support.halfExtents.length === 3 && support.halfExtents.every( value => Number.isFinite( value ) && value > 0 && value <= 1000 ) && ( support.yaw === undefined || Number.isFinite( support.yaw ) && Math.abs( support.yaw ) <= 360 ), 'Local provider has invalid provisional preview support' );
 		}
 		const providerExperience = selection.experience ? structuredClone( validateWorldExperience( selection.experience ) ) : null;
-		let ownerManifest = null;
-		if ( this.presenceEnabled ) {
+		let ownerManifest = this.ownerManifest;
+		if ( this.presenceEnabled && ! ownerManifest ) {
 			const ownerConnector = this.createWorldConnector( {
 				worldId: this.presenceWorldId,
 				...( this.presenceNodeId ? { nodeId: this.presenceNodeId } : {} ),
@@ -324,14 +344,22 @@ export class LocalRegionConnector {
 				&& ownerManifest.ownerPeerId, 'Signed worldd entry contract does not match the dynamic region provider' );
 		}
 		const experience = ownerManifest?.experience ? structuredClone( validateWorldExperience( ownerManifest.experience ) ) : providerExperience;
-		const experienceBase = ownerManifest ? `${this.gateway}/v1` : base;
+		const experienceBase = ownerManifest && this.gateway ? `${this.gateway}/v1` : base;
 		if ( experience?.theme?.logo?.src.startsWith( '/' ) ) experience.theme.logo.src = new URL( experience.theme.logo.src, `${experienceBase}/` ).href;
 		const map = experience?.navigation?.map;
 		const resolveMapAsset = layer => { if ( layer.src.startsWith( '/' ) ) layer.src = new URL( layer.src, `${experienceBase}/` ).href; };
 		if ( map ) map.layers.forEach( resolveMapAsset );
-		const catalog = await fetchJSON( new URL( descriptor.regions, `${base}/descriptor` ), signal );
+		if ( this.remoteRequest ) {
+			if ( experience?.theme?.logo?.src && new URL( experience.theme.logo.src, experienceBase ).pathname.startsWith( '/v1/' ) ) delete experience.theme.logo;
+			if ( map?.layers ) map.layers = map.layers.filter( layer => !new URL( layer.src, experienceBase ).pathname.startsWith( '/v1/' ) );
+		}
+		const catalog = await fetchJSON( new URL( descriptor.regions, `${base}/descriptor` ), signal, {}, this.#providerFetch.bind( this ) );
 		requireValue( Array.isArray( catalog.regions ) && catalog.regions.length <= 10000, 'Local provider returned an invalid region catalog' );
-		const region = catalog.regions.find( item => item.id === this.localMap || item.label === this.localMap );
+		let region = catalog.regions.find( item => item.id === this.localMap || item.label === this.localMap );
+		if ( ! region && selection.previewRegion.mapPath === this.localMap ) {
+			const mapID = await this.#digestSHA256( new TextEncoder().encode( this.localMap.replaceAll( '\\', '/' ).toLowerCase() ) );
+			region = catalog.regions.find( item => item.id === mapID );
+		}
 		requireValue( region && typeof region.id === 'string' && typeof region.asset === 'string', `No local map matches “${this.localMap}”` );
 		const layerLabels = previewRegion.layers || [];
 		requireValue( Array.isArray( layerLabels ) && layerLabels.length <= MAX_LOCAL_REGION_PREVIEW_LAYERS && layerLabels.every( label => typeof label === 'string' && label.trim() && label.length <= 160 ) && new Set( layerLabels ).size === layerLabels.length, 'Local provider has invalid preview layers' );
@@ -466,7 +494,7 @@ export class LocalRegionConnector {
 					}
 				}
 				if ( ! cellIndex ) {
-					const fetched = await fetchJSONBytes( cellIndexURL, signal, this.#contentHeaders() );
+					const fetched = await fetchJSONBytes( cellIndexURL, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
 					cellIndex = fetched.value;
 					responseBytes = fetched.bytes;
 					validateCellIndex( cellIndex );
@@ -636,7 +664,7 @@ export class LocalRegionConnector {
 						descriptorURL.searchParams.set( 'cell', cellKey );
 						descriptorURL.searchParams.set( 'sourceInventory', this.collisionSourceInventories.has( sourceRegion.id ) ? '0' : '1' );
 						if ( this.contentCapability ) descriptorURL.searchParams.set( 'scope', 'view' );
-						const latest = await fetchJSON( descriptorURL, signal, this.#contentHeaders() );
+						const latest = await fetchJSON( descriptorURL, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
 						requireValue( latest.sourceRevision === this.sourceRevision && latest.cellSizeMeters === previewRegion.cellSizeMeters && Array.isArray( latest.cells ), 'Local provider returned stale static-mesh instance metadata' );
 						const sourceCell = latest.cells.find( item => item.x === cell.x && item.y === cell.y && item.z === cell.z );
 						const refreshedSets = localRegionStaticModelSets( sourceCell, {
@@ -1002,6 +1030,12 @@ export class LocalRegionConnector {
 			results[ range.index ] = await this.getAssetRange( assetId, { ...range, etag, totalLength, signal } );
 			return results;
 		}
+		if ( this.regionTransport ) {
+			await Promise.all( missing.map( async range => {
+				results[ range.index ] = await this.getAssetRange( assetId, { ...range, etag, totalLength, signal } );
+			} ) );
+			return results;
+		}
 		const assetURL = this.regionAssets.get( assetId );
 		return this.#withRegionLease( assetURL, signal, async response => {
 			if ( response.status !== 206 ) throw new Error( `Local region multi-range request returned HTTP ${response.status}; restart from fresh range metadata` );
@@ -1085,7 +1119,7 @@ export class LocalRegionConnector {
 		}
 		let phaseStartedAt = performance.now();
 		const authHeaders = this.#contentHeaders();
-		const leaseResponse = await fetch( leaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal, headers: authHeaders } );
+		const leaseResponse = await this.#providerFetch( leaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal, headers: authHeaders } );
 		phaseMs.providerLeaseRequest = performance.now() - phaseStartedAt;
 		if ( ! leaseResponse.ok ) {
 			const error = new Error( `Local region lease request failed (${leaseResponse.status})` );
@@ -1106,7 +1140,7 @@ export class LocalRegionConnector {
 		const renew = async () => {
 			if ( released || controller.signal.aborted ) return;
 			try {
-				const response = await fetch( controlURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: authHeaders } );
+				const response = await this.#providerFetch( controlURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: authHeaders } );
 				if ( ! response.ok ) throw new Error( `Local region lease renewal failed (${response.status})` );
 				if ( ! released && ! controller.signal.aborted ) renewalTimer = setTimeout( () => { renew(); }, REGION_LEASE_RENEW_MS );
 			} catch ( error ) {
@@ -1118,7 +1152,7 @@ export class LocalRegionConnector {
 		leasedURL.searchParams.set( 'lease', lease.leaseId );
 		try {
 			phaseStartedAt = performance.now();
-			const response = await fetch( leasedURL, { credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: this.#contentHeaders( requestHeaders ) } );
+			const response = await this.#providerFetch( leasedURL, { credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: this.#contentHeaders( requestHeaders ) } );
 			phaseMs.providerRegionResponse = performance.now() - phaseStartedAt;
 			if ( response.status === 403 ) {
 				const error = new Error( 'Local region content request is forbidden for the current admitted view' );
@@ -1133,7 +1167,7 @@ export class LocalRegionConnector {
 			phaseStartedAt = performance.now();
 			try {
 				const releaseURL = new URL( `${controlURL.pathname}/release`, this.#providerOrigin() );
-				await fetch( releaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', keepalive: true, headers: authHeaders } );
+				await this.#providerFetch( releaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', keepalive: true, headers: authHeaders } );
 			} catch { /* Lease expiry reclaims interest if the browser has gone away. */ }
 			phaseMs.providerLeaseRelease = performance.now() - phaseStartedAt;
 		}

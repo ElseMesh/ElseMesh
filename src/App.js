@@ -337,7 +337,33 @@ export class App {
 				this.worldConnector.accountSessionToken = this.accountClient.sessionToken;
 				this.worldConnector.inviteIdentityBindingPending = true;
 			}
-			this.worldManifestPromise = this.worldConnector.getManifest().then( ( manifest ) => ( { manifest } ), ( error ) => ( { error } ) );
+			const routeConnector = this.worldConnector;
+			this.worldManifestPromise = routeConnector.getManifest().then( async manifest => {
+				if ( ! worldLink.localProvider && manifest.dynamicRegionProvider ) {
+					const connector = new LocalRegionConnector( {
+						localProvider: 'https://worldd.invalid', localMap: manifest.dynamicRegionProvider.mapPath,
+						regionDiagnostics: this.qs.has( 'regionDiagnostics' ), worldId: routeConnector.worldId,
+						nodeId: routeConnector.nodeId, gateway: routeConnector.gateway, directory: routeConnector.directory,
+						providers: routeConnector.providers, inviteTicket: worldLink.inviteTicket || null,
+						accountSessionToken: routeConnector.accountSessionToken,
+						inviteIdentityBindingPending: routeConnector.inviteIdentityBindingPending,
+						zeroTierNodeId: routeConnector.zeroTierNodeId, zeroTierNetworkId: routeConnector.zeroTierNetworkId,
+						zeroTierGateway: routeConnector.zeroTierGateway, zeroTierNodeRecord: routeConnector.zeroTierNodeRecord,
+						ownerManifest: manifest, remoteRequest: ( input, options ) => routeConnector.requestRegionProvider( input, options ),
+					} );
+					try {
+						const dynamicManifest = await connector.getManifest();
+						routeConnector.close();
+						this.worldConnector = connector;
+						return { manifest: dynamicManifest };
+					} catch ( error ) {
+						connector.close();
+						routeConnector.close();
+						return { error };
+					}
+				}
+				return { manifest };
+			}, error => ( { error } ) );
 			this.worldManifestPromise.then( ( result ) => {
 				if ( result.manifest ) {
 					if ( result.manifest.experience ) this.loadingExperience = result.manifest.experience;

@@ -14,6 +14,7 @@ import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL } from './WorldAssetCDN
 export { verifySignedDocument } from './SignedDocument.js';
 
 const ASSET_CHUNK_BYTES = 128 * 1024;
+const MAX_REGION_PROVIDER_ASSET_BYTES = 768 * 1024 * 1024;
 const MAX_ASSET_BYTES = 2 * 1024 * 1024 * 1024;
 const PRIORITY_ORDER = Object.freeze( [ 'portal-preview', 'visible', 'nearby', 'background' ] );
 const DIRECT_WORLD_PATH_ERROR_CODE = 'DIRECT_WORLD_PATH_UNAVAILABLE';
@@ -811,11 +812,12 @@ export class WorldConnector {
 		return url;
 	}
 
-	async #request( message, { signal } = {} ) {
+	async #request( message, { signal, directOnly = false } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );
+		if ( directOnly && connection.kind !== 'webrtc' ) throw directWorldPathError( 'Dynamic world content requires a direct WebRTC data channel; signaling and gateway routes do not carry region bytes', 'DIRECT_DATA_CHANNEL_REQUIRED' );
 		if ( connection.kind === 'webtransport' ) {
 			try { return await requestWebTransport( connection.session, { ...message, requestId }, signal ); }
 			catch ( error ) {
@@ -832,7 +834,7 @@ export class WorldConnector {
 		if ( connection.kind === 'webrtc' ) {
 			try { return await this.#requestRTC( connection.channel, { ...message, worldId: this.worldId, requestId }, signal ); }
 			catch ( error ) {
-				if ( signal?.aborted || ! [ 'manifest.get', 'role-revocations.get', 'asset.get' ].includes( message.type ) || this.rtcChannel?.readyState === 'open' ) throw error;
+				if ( directOnly || signal?.aborted || ! [ 'manifest.get', 'role-revocations.get', 'asset.get' ].includes( message.type ) || this.rtcChannel?.readyState === 'open' ) throw error;
 				if ( this.rendezvous ) throw new Error( `Direct WebRTC world request failed without a data-path fallback: ${error.message}` );
 				connection = await this.#connection( signal );
 				if ( connection.kind === 'webrtc' ) throw error;
@@ -842,6 +844,73 @@ export class WorldConnector {
 		}
 		const socket = connection.socket;
 		return this.#requestSocket( socket, { ...message, requestId }, signal );
+	}
+
+	async requestRegionProvider( input, { method = 'GET', headers = {}, signal } = {} ) {
+		const url = new URL( input, globalThis.location?.href );
+		invariant( url.pathname.startsWith( '/v1/' ) && ! url.username && ! url.password && ! url.hash, 'Dynamic region request has an invalid provider route' );
+		invariant( [ 'GET', 'HEAD', 'POST', 'DELETE' ].includes( method ), 'Dynamic region request method is invalid' );
+		const suppliedHeaders = new Headers( headers );
+		const regionHeaders = {};
+		for ( const name of [ 'Range', 'If-None-Match', 'If-Range' ] ) {
+			const value = suppliedHeaders.get( name );
+			if ( value !== null ) regionHeaders[ name ] = value;
+		}
+		const send = async range => {
+			const requestHeaders = { ...regionHeaders };
+			if ( range !== undefined ) requestHeaders.Range = range;
+			const reply = await this.#request( {
+				type: 'region.get', regionMethod: method, regionPath: url.pathname,
+				regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
+			}, { signal, directOnly: true } );
+			invariant( reply.type === 'region.response' && reply.worldId === this.worldId && Number.isInteger( reply.regionStatus ) && reply.regionStatus >= 200 && reply.regionStatus <= 599 && reply.regionHeaders && typeof reply.regionHeaders === 'object' && typeof reply.regionBody === 'string', 'Worldd returned an invalid dynamic region response' );
+			const body = decodeBase64( reply.regionBody );
+			return new Response( [ 204, 304 ].includes( reply.regionStatus ) ? null : body, { status: reply.regionStatus, headers: reply.regionHeaders } );
+		};
+		const rangeValue = regionHeaders.Range;
+		if ( method !== 'GET' || rangeValue && ! /^bytes=\d+-\d+$/.test( rangeValue ) ) return send();
+		if ( rangeValue ) {
+			const [ requestedStart, requestedEnd ] = rangeValue.slice( 6 ).split( '-' ).map( Number );
+			invariant( Number.isSafeInteger( requestedStart ) && requestedStart >= 0 && Number.isSafeInteger( requestedEnd ) && requestedEnd >= requestedStart && requestedEnd - requestedStart + 1 <= MAX_REGION_PROVIDER_ASSET_BYTES, 'Dynamic region byte range exceeds the supported size' );
+			if ( requestedEnd - requestedStart + 1 <= 512 * 1024 ) return send();
+			let totalLength = null, etag = null, contentType = '';
+			const body = new Uint8Array( requestedEnd - requestedStart + 1 );
+			for ( let offset = requestedStart; offset <= requestedEnd; ) {
+				const end = Math.min( requestedEnd, offset + 512 * 1024 - 1 );
+				const response = await send( `bytes=${offset}-${end}` );
+				const contentRange = response.headers.get( 'Content-Range' )?.match( /^bytes (\d+)-(\d+)\/(\d+)$/ );
+				const responseETag = response.headers.get( 'ETag' ) || '';
+				const bytes = new Uint8Array( await response.arrayBuffer() );
+				const responseTotalLength = Number( contentRange?.[ 3 ] );
+				if ( response.status !== 206 || ! contentRange || Number( contentRange[ 1 ] ) !== offset || Number( contentRange[ 2 ] ) !== end || bytes.byteLength !== end - offset + 1 || ! Number.isSafeInteger( responseTotalLength ) || responseTotalLength > MAX_REGION_PROVIDER_ASSET_BYTES || totalLength !== null && responseTotalLength !== totalLength || etag !== null && responseETag !== etag ) throw new Error( 'Dynamic region range response changed during transfer' );
+				totalLength = responseTotalLength;
+				etag = responseETag;
+				contentType = response.headers.get( 'Content-Type' ) || contentType;
+				body.set( bytes, offset - requestedStart );
+				offset = end + 1;
+			}
+			return new Response( body, { status: 206, headers: { 'Accept-Ranges': 'bytes', 'Content-Length': String( body.byteLength ), 'Content-Range': `bytes ${requestedStart}-${requestedEnd}/${totalLength}`, 'Content-Type': contentType, ETag: etag } } );
+		}
+		const probe = await send( 'bytes=0-0' );
+		if ( probe.status !== 206 ) return probe;
+		const initialRange = probe.headers.get( 'Content-Range' )?.match( /^bytes 0-0\/(\d+)$/ );
+		const totalLength = initialRange ? Number( initialRange[ 1 ] ) : NaN;
+		if ( ! Number.isSafeInteger( totalLength ) || totalLength < 1 || totalLength > MAX_REGION_PROVIDER_ASSET_BYTES ) throw new Error( 'Dynamic region asset size is outside the supported range' );
+		const etag = probe.headers.get( 'ETag' ) || '';
+		const contentType = probe.headers.get( 'Content-Type' ) || '';
+		const body = new Uint8Array( totalLength );
+		const probeBytes = new Uint8Array( await probe.arrayBuffer() );
+		if ( probeBytes.byteLength !== 1 ) throw new Error( 'Dynamic region asset probe returned an invalid byte count' );
+		body[ 0 ] = probeBytes[ 0 ];
+		for ( let offset = 1; offset < totalLength; offset += 512 * 1024 ) {
+			const end = Math.min( totalLength - 1, offset + 512 * 1024 - 1 );
+			const response = await send( `bytes=${offset}-${end}` );
+			const contentRange = response.headers.get( 'Content-Range' )?.match( /^bytes (\d+)-(\d+)\/(\d+)$/ );
+			const bytes = new Uint8Array( await response.arrayBuffer() );
+			if ( response.status !== 206 || ! contentRange || Number( contentRange[ 1 ] ) !== offset || Number( contentRange[ 2 ] ) !== end || Number( contentRange[ 3 ] ) !== totalLength || bytes.byteLength !== end - offset + 1 || response.headers.get( 'ETag' ) !== etag ) throw new Error( 'Dynamic region asset changed or returned an invalid byte range' );
+			body.set( bytes, offset );
+		}
+		return new Response( body, { status: 200, headers: { 'Accept-Ranges': 'bytes', 'Content-Length': String( totalLength ), 'Content-Type': contentType, ETag: etag } } );
 	}
 
 	#requestSocket( socket, message, signal ) {
@@ -932,8 +1001,18 @@ export class WorldConnector {
 		const requestId = message.requestId;
 		return new Promise( ( resolve, reject ) => {
 			const cleanup = () => { clearTimeout( timeout ); signal?.removeEventListener( 'abort', abort ); };
-			const timeout = setTimeout( () => { this.rtcPending.delete( requestId ); cleanup(); reject( new Error( 'World data channel request timed out' ) ); }, 30000 );
-			const abort = () => { this.rtcPending.delete( requestId ); cleanup(); reject( signal.reason || new DOMException( 'Aborted', 'AbortError' ) ); };
+			const cancelServerRequest = () => {
+				if ( message.type !== 'region.get' || channel.readyState !== 'open' ) return;
+				try {
+					channel.send( JSON.stringify( {
+						type: 'region.cancel', worldId: this.worldId,
+						requestId: `cancel-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
+						cancelRequestId: requestId,
+					} ) );
+				} catch { /* The closed data channel cancels the request context. */ }
+			};
+			const timeout = setTimeout( () => { cancelServerRequest(); this.rtcPending.delete( requestId ); cleanup(); reject( new Error( 'World data channel request timed out' ) ); }, 30000 );
+			const abort = () => { cancelServerRequest(); this.rtcPending.delete( requestId ); cleanup(); reject( signal.reason || new DOMException( 'Aborted', 'AbortError' ) ); };
 			this.rtcPending.set( requestId, { resolve: ( value ) => { cleanup(); resolve( value ); }, reject: ( error ) => { cleanup(); reject( error ); }, timeout } );
 			signal?.addEventListener( 'abort', abort, { once: true } );
 			try { channel.send( JSON.stringify( message ) ); }
@@ -1301,6 +1380,10 @@ export async function verifySignedWorldManifest( document, { loadWorldProviders 
 	await verifySignedDocument( document, 'elsemesh.world/1' );
 	const manifest = document.payload;
 	invariant( manifest.protocol === 'elsemesh.world/1' && isWorldID( manifest.worldId ) && manifest.ownerPeerId === document.signer, 'Signed world manifest identity is invalid' );
+	if ( manifest.dynamicRegionProvider !== undefined ) {
+		const provider = manifest.dynamicRegionProvider;
+		invariant( provider && typeof provider === 'object' && ! Array.isArray( provider ) && provider.schema === 'elsemesh.dynamic-region-provider/1' && typeof provider.mapPath === 'string' && provider.mapPath.length <= 1024 && ! provider.mapPath.startsWith( '/' ) && ! provider.mapPath.includes( '\\' ) && provider.mapPath.split( '/' ).every( segment => segment && segment !== '.' && segment !== '..' && /^[A-Za-z0-9_.-]+$/.test( segment ) ), 'Signed dynamic region provider declaration is invalid' );
+	}
 	await loadWorldManifestProviders( manifest, loadWorldProviders );
 	validateWorldRequirements( manifest );
 	validateWorldAssets( manifest.assets );

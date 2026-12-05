@@ -37,10 +37,13 @@ type worldRTCSession struct {
 	requests             chan struct{}
 	requestMu            sync.Mutex
 	requestIDs           map[string]struct{}
+	activeRegionRequests map[string]context.CancelFunc
 	remoteCandidateCount int
 	writeMu              sync.Mutex
 	idleMu               sync.Mutex
 	idleTimer            *time.Timer
+	ctx                  context.Context
+	cancel               context.CancelFunc
 	closeOnce            sync.Once
 }
 
@@ -300,9 +303,16 @@ func (d *daemon) acceptWebRTCOffer(request gatewayMessage) (peerResponse, error)
 		return peerResponse{}, err
 	}
 	id := fmt.Sprintf("%x", idBytes[:])
+	parentContext := d.ctx
+	if parentContext == nil {
+		parentContext = context.Background()
+	}
+	sessionContext, sessionCancel := context.WithCancel(parentContext)
 	session := &worldRTCSession{
 		id: id, worldID: request.WorldID, signalSessionID: request.SignalSessionID, gatewayPeerID: request.gatewayPeerID,
 		presenceSession: request.PresenceSession, requests: make(chan struct{}, maxWebRTCRequests), requestIDs: make(map[string]struct{}),
+		activeRegionRequests: make(map[string]context.CancelFunc),
+		ctx:                  sessionContext, cancel: sessionCancel,
 	}
 	session.idleTimer = time.AfterFunc(2*time.Minute, func() { d.closeWebRTCSession(session) })
 	d.webrtcSessions[id] = session
@@ -340,6 +350,7 @@ func (d *daemon) acceptWebRTCOffer(request gatewayMessage) (peerResponse, error)
 			_ = channel.Close()
 			return
 		}
+		channel.OnClose(func() { d.closeWebRTCSession(session) })
 		channel.OnMessage(func(message webrtc.DataChannelMessage) {
 			d.handleWebRTCRequest(session, channel, message.Data)
 		})
@@ -413,29 +424,45 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 		_ = channel.Close()
 		return
 	}
+	var request gatewayMessage
+	if err := json.Unmarshal(data, &request); err != nil || request.RequestID == "" || len(request.RequestID) > 128 || request.WorldID != session.worldID {
+		_ = channel.Close()
+		return
+	}
+	session.requestMu.Lock()
+	_, duplicate := session.requestIDs[request.RequestID]
+	limitExceeded := len(session.requestIDs) >= 8192
+	if !duplicate && !limitExceeded {
+		session.requestIDs[request.RequestID] = struct{}{}
+	}
+	session.requestMu.Unlock()
+	if duplicate || limitExceeded {
+		_ = channel.Close()
+		return
+	}
+	if request.Type == "region.cancel" {
+		if request.CancelRequestID == "" || len(request.CancelRequestID) > 128 {
+			_ = channel.Close()
+			return
+		}
+		session.cancelRegionRequest(request.CancelRequestID)
+		return
+	}
 	select {
 	case session.requests <- struct{}{}:
 	default:
 		_ = channel.Close()
 		return
 	}
+	var regionRequestCancel context.CancelFunc
+	if request.Type == "region.get" {
+		request.requestContext, regionRequestCancel = context.WithCancel(session.ctx)
+		session.trackRegionRequest(request.RequestID, regionRequestCancel)
+	}
 	go func() {
 		defer func() { <-session.requests }()
-		var request gatewayMessage
-		if err := json.Unmarshal(data, &request); err != nil || request.RequestID == "" || len(request.RequestID) > 128 || request.WorldID != session.worldID {
-			_ = channel.Close()
-			return
-		}
-		session.requestMu.Lock()
-		_, duplicate := session.requestIDs[request.RequestID]
-		limitExceeded := len(session.requestIDs) >= 8192
-		if !duplicate && !limitExceeded {
-			session.requestIDs[request.RequestID] = struct{}{}
-		}
-		session.requestMu.Unlock()
-		if duplicate || limitExceeded {
-			_ = channel.Close()
-			return
+		if regionRequestCancel != nil {
+			defer session.finishRegionRequest(request.RequestID, regionRequestCancel)
 		}
 		session.idleMu.Lock()
 		if session.idleTimer != nil {
@@ -443,7 +470,7 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 		}
 		session.idleMu.Unlock()
 		switch request.Type {
-		case "manifest.get", "role-revocations.get", "asset.get", "presence.update", "presence.leave", "world.door.set":
+		case "manifest.get", "role-revocations.get", "asset.get", "region.get", "presence.update", "presence.leave", "world.door.set":
 		default:
 			_ = channel.Close()
 			return
@@ -466,6 +493,32 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 	}()
 }
 
+func (session *worldRTCSession) trackRegionRequest(requestID string, cancel context.CancelFunc) {
+	session.requestMu.Lock()
+	if session.activeRegionRequests == nil {
+		session.activeRegionRequests = make(map[string]context.CancelFunc)
+	}
+	session.activeRegionRequests[requestID] = cancel
+	session.requestMu.Unlock()
+}
+
+func (session *worldRTCSession) finishRegionRequest(requestID string, cancel context.CancelFunc) {
+	session.requestMu.Lock()
+	delete(session.activeRegionRequests, requestID)
+	session.requestMu.Unlock()
+	cancel()
+}
+
+func (session *worldRTCSession) cancelRegionRequest(requestID string) {
+	session.requestMu.Lock()
+	cancel := session.activeRegionRequests[requestID]
+	delete(session.activeRegionRequests, requestID)
+	session.requestMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 func (d *daemon) closeWebRTCSession(session *worldRTCSession) {
 	if session == nil {
 		return
@@ -474,6 +527,9 @@ func (d *daemon) closeWebRTCSession(session *worldRTCSession) {
 		d.webrtcMu.Lock()
 		delete(d.webrtcSessions, session.id)
 		d.webrtcMu.Unlock()
+		if session.cancel != nil {
+			session.cancel()
+		}
 		session.idleMu.Lock()
 		if session.idleTimer != nil {
 			session.idleTimer.Stop()

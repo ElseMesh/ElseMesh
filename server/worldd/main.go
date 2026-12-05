@@ -250,8 +250,8 @@ func run() error {
 			return errors.New("--invite-base-url must be a root HTTPS URL without credentials, path, query, or fragment")
 		}
 	}
-	if *regionProviderURL != "" && (worldDirectory != "" || *worldProfile == "" || *publicGateway != "" || *directoryURL != "" || !isLoopbackListenAddress(*httpAddress) || *zeroTierNetwork != "" || *listenPort != 0 || *webTransportAddress != "" || *zeroTierPathDiagnostics || *serveRelay || len(bootstrap) > 0 || len(relays) > 0 || len(cacheFrom) > 0 || len(roleStateFrom) > 0 || len(announceAddresses) > 0 || len(webrtcSTUNServers) > 0) {
-		return errors.New("--region-provider requires --world-profile, loopback HTTP, --p2p-port 0, disabled ZeroTier, and no public gateway, directory, bootstrap, relay, cache sync, announced addresses, STUN, or WebTransport")
+	if *regionProviderURL != "" && (worldDirectory != "" || *worldProfile == "" || !isLoopbackListenAddress(*httpAddress) || *zeroTierPathDiagnostics || *serveRelay || len(bootstrap) > 0 || len(relays) > 0 || len(cacheFrom) > 0 || len(roleStateFrom) > 0 || len(announceAddresses) > 0 || *webTransportAddress != "") {
+		return errors.New("--region-provider requires a named world profile and loopback HTTP; dynamic content is sent over authenticated WebRTC, not a public provider endpoint")
 	}
 	if *zeroTierPathDiagnostics && operationCount > 0 {
 		return errors.New("zerotier-path-diagnostics cannot be combined with one-shot operations")
@@ -345,14 +345,6 @@ func run() error {
 	allowedBrowserOrigins, err := parseAllowedBrowserOrigins(allowedBrowserOriginsFlags)
 	if err != nil {
 		return fmt.Errorf("allow-browser-origin: %w", err)
-	}
-	if *regionProviderURL != "" {
-		for origin := range allowedBrowserOrigins {
-			parsed, parseErr := url.Parse(origin)
-			if parseErr != nil || !isLoopbackBrowserHost(parsed.Hostname()) {
-				return fmt.Errorf("--region-provider only allows loopback browser origins; got %q", origin)
-			}
-		}
 	}
 	var regionProvider *regionProviderGateway
 	var regionProviderWorldID string
@@ -811,7 +803,7 @@ func run() error {
 	mux.HandleFunc("/api/world/roles/revocations", d.handleRoleRevocations)
 	mux.HandleFunc("/api/world/proposals", d.handleWorldProposalSubmission)
 	mux.HandleFunc("/api/assets/", d.handleAsset)
-	if d.regionProvider != nil {
+	if d.regionProvider != nil && d.directoryURL == "" && d.publicGateway == "" && d.zeroTierNetworkID == "" {
 		mux.Handle("/v1/", d.regionProvider)
 	}
 	mux.HandleFunc("/gateway", d.handleBrowserGateway)
@@ -1021,6 +1013,22 @@ func loadWorldManifest(path, dataDir, title, owner string, key crypto.PrivKey, i
 		if err := json.Unmarshal(bytes, &doc); err != nil {
 			return doc, err
 		}
+		if initialProvider != nil {
+			if err := verifyDocument(doc, manifestProtocol); err != nil {
+				return signedDocument{}, fmt.Errorf("existing world manifest: %w", err)
+			}
+			var manifest worldManifest
+			if err := json.Unmarshal(doc.Payload, &manifest); err != nil {
+				return signedDocument{}, err
+			}
+			if manifest.OwnerPeerID != owner {
+				return signedDocument{}, errors.New("dynamic region provider requires the world owner identity")
+			}
+			if err := applyRegionProviderSelection(&manifest, initialProvider); err != nil {
+				return signedDocument{}, err
+			}
+			return signDocument(manifestProtocol, manifest, key)
+		}
 		return doc, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) || path != filepath.Join(dataDir, "world.json") {
@@ -1067,6 +1075,11 @@ func applyRegionProviderSelection(manifest *worldManifest, descriptor *dynamicRe
 	manifest.EntryPointPrompt = selection.EntryPointPrompt
 	manifest.EntryPointActionLabel = selection.EntryPointActionLabel
 	manifest.Experience = selection.Experience
+	if selection.PreviewRegion != nil && selection.PreviewRegion.MapPath != "" {
+		manifest.DynamicRegionProvider = &worldDynamicRegionProvider{Schema: "elsemesh.dynamic-region-provider/1", MapPath: selection.PreviewRegion.MapPath}
+	} else {
+		manifest.DynamicRegionProvider = nil
+	}
 	if len(selection.AvatarOptions) > 0 {
 		profiles := make([]string, 0, len(selection.AvatarOptions))
 		seen := make(map[string]struct{}, len(selection.AvatarOptions))
@@ -1675,28 +1688,37 @@ type gatewayMessage struct {
 	Candidate           *webrtc.ICECandidateInit `json:"candidate,omitempty"`
 	Offset              int64                    `json:"offset,omitempty"`
 	Length              int64                    `json:"length,omitempty"`
+	RegionMethod        string                   `json:"regionMethod,omitempty"`
+	RegionPath          string                   `json:"regionPath,omitempty"`
+	RegionQuery         string                   `json:"regionQuery,omitempty"`
+	RegionHeaders       map[string]string        `json:"regionHeaders,omitempty"`
+	CancelRequestID     string                   `json:"cancelRequestId,omitempty"`
+	requestContext      context.Context
 }
 
 type peerResponse struct {
-	PlayerID          string           `json:"playerId,omitempty"`
-	NodeID            string           `json:"nodeId,omitempty"`
-	TargetPeerID      string           `json:"targetPeerId,omitempty"`
-	ManifestProtocol  string           `json:"manifestProtocol,omitempty"`
-	Players           []playerPresence `json:"players,omitempty"`
-	DoorStates        []worldDoorState `json:"doorStates,omitempty"`
-	Type              string           `json:"type"`
-	WorldID           string           `json:"worldId,omitempty"`
-	RequestID         string           `json:"requestId,omitempty"`
-	Document          *signedDocument  `json:"document,omitempty"`
-	RoleRevocations   *signedDocument  `json:"roleRevocations,omitempty"`
-	AuthorityLease    *signedDocument  `json:"authorityLease,omitempty"`
-	AssetID           string           `json:"assetId,omitempty"`
-	Offset            int64            `json:"offset"`
-	Total             int64            `json:"total,omitempty"`
-	Chunk             string           `json:"chunk,omitempty"`
-	Error             string           `json:"error,omitempty"`
-	SDP               string           `json:"sdp,omitempty"`
-	ContentCapability string           `json:"contentCapability,omitempty"`
+	PlayerID          string            `json:"playerId,omitempty"`
+	NodeID            string            `json:"nodeId,omitempty"`
+	TargetPeerID      string            `json:"targetPeerId,omitempty"`
+	ManifestProtocol  string            `json:"manifestProtocol,omitempty"`
+	Players           []playerPresence  `json:"players,omitempty"`
+	DoorStates        []worldDoorState  `json:"doorStates,omitempty"`
+	Type              string            `json:"type"`
+	WorldID           string            `json:"worldId,omitempty"`
+	RequestID         string            `json:"requestId,omitempty"`
+	Document          *signedDocument   `json:"document,omitempty"`
+	RoleRevocations   *signedDocument   `json:"roleRevocations,omitempty"`
+	AuthorityLease    *signedDocument   `json:"authorityLease,omitempty"`
+	AssetID           string            `json:"assetId,omitempty"`
+	Offset            int64             `json:"offset"`
+	Total             int64             `json:"total,omitempty"`
+	Chunk             string            `json:"chunk,omitempty"`
+	Error             string            `json:"error,omitempty"`
+	SDP               string            `json:"sdp,omitempty"`
+	ContentCapability string            `json:"contentCapability,omitempty"`
+	RegionStatus      int               `json:"regionStatus,omitempty"`
+	RegionHeaders     map[string]string `json:"regionHeaders,omitempty"`
+	RegionBody        string            `json:"regionBody,omitempty"`
 }
 
 func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
@@ -1900,6 +1922,15 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 			return peerResponse{}, errors.New("content_cache_not_authorized")
 		}
 		return d.assetChunk(request)
+	case "region.get":
+		if d.regionProvider == nil {
+			return peerResponse{}, errors.New("dynamic_region_provider_unavailable")
+		}
+		visitor, authenticated := d.regionPresenceVisitor(request)
+		if isRegionContentPath(request.RegionPath) && !authenticated {
+			return peerResponse{}, errors.New("world_presence_required")
+		}
+		return d.regionProvider.dataChannelRequest(request, visitor, authenticated)
 	case "webrtc.offer":
 		if request.TargetPeerID != d.host.ID().String() || !presenceSessionPattern.MatchString(request.PresenceSession) {
 			return peerResponse{}, errors.New("webrtc_signaling_session_invalid")

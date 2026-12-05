@@ -72,11 +72,12 @@ still declares the asset, but publishers upload the digest object once and all
 world manifests reference that same CDN object. Assets without `cdnURL` remain
 available only through authorized providers. CDN objects must use immutable
 cache headers, and a new object is published when the bytes change.
-Do not upload bridge output or other restricted content merely because it is
-present in worldd's local store. A world owner must opt the relevant assets in
-to the selected distribution target. Worlds with bridge-derived assets may use
-Cloudflare's asset cache, but those meshes and textures must not be published
-to GitHub Pages.
+Do not upload bridge output or other content merely because it is present in
+worldd's local store. A world owner must opt the relevant assets in to the
+selected distribution target. Copyright sensitivity here concerns distribution
+over the lightnet: it is not an access-control label for P2P or darknet
+transfers. Worlds with bridge-derived assets may use Cloudflare's asset cache,
+but those meshes and textures must not be published to GitHub Pages.
 
 Cloudflare R2 behind a custom domain is the preferred first CDN target: the
 worldd publisher uploads opted-in objects directly to R2, while browsers fetch
@@ -112,6 +113,10 @@ assets and publishes them to R2 with immutable cache metadata. A real upload and
 fetch through a deployed CDN, including reuse by two world manifests, remain
 unverified. The current Pages build does not publish the world package asset
 tree. This section is the single design reference for the distribution path.
+First-time delivery of generated regions through a shared CDN with explicit
+retention for copyright-sensitive assets, and a later evaluation of
+peer-assisted transfer, are tracked in the
+[implementation roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
 
 Treat `WorldContentProvider` as an additive engine boundary, not a new
 world-specific code path. The existing signed-package provider remains the

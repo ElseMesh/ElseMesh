@@ -80,6 +80,7 @@ export class WorldPresenceSession {
   }
   this.connector = createConnector(ownerConnectionOptions( connector ));
   this.regionConnector = connector;
+  this.regionConnector.setRegionTransport?.( this.connector );
   this.manifest = connector.manifest;
   this.parent = parent;
   this.appearance = {...admittedAppearance};

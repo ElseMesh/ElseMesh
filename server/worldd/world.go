@@ -553,28 +553,34 @@ func (entry *worldEntryPoint) UnmarshalJSON(data []byte) error {
 }
 
 type worldManifest struct {
-	Protocol              string              `json:"protocol"`
-	WorldID               string              `json:"worldId"`
-	SourceHash            string              `json:"sourceHash,omitempty"`
-	OwnerPeerID           string              `json:"ownerPeerId"`
-	AuthorityPeerID       string              `json:"authorityPeerId"`
-	AuthorityEpoch        uint64              `json:"authorityEpoch"`
-	Discoverable          bool                `json:"discoverable"`
-	Version               uint64              `json:"version"`
-	Title                 string              `json:"title"`
-	Experience            *worldExperience    `json:"experience,omitempty"`
-	Spawn                 *worldSpawn         `json:"spawn,omitempty"`
-	EntryPoints           []worldEntryPoint   `json:"entryPoints,omitempty"`
-	AvatarOptions         []worldAvatarOption `json:"avatarOptions,omitempty"`
-	EntryPointPrompt      string              `json:"entryPointPrompt,omitempty"`
-	EntryPointActionLabel string              `json:"entryPointActionLabel,omitempty"`
-	Rules                 worldRules          `json:"rules"`
-	Assets                []assetRef          `json:"assets"`
-	Objects               []worldObject       `json:"objects"`
-	Components            []worldComponent    `json:"components,omitempty"`
-	Portals               []portal            `json:"portals"`
-	Hosts                 []hostingGrant      `json:"hosts,omitempty"`
-	UpdatedAt             int64               `json:"updatedAt"`
+	Protocol              string                      `json:"protocol"`
+	WorldID               string                      `json:"worldId"`
+	SourceHash            string                      `json:"sourceHash,omitempty"`
+	OwnerPeerID           string                      `json:"ownerPeerId"`
+	AuthorityPeerID       string                      `json:"authorityPeerId"`
+	AuthorityEpoch        uint64                      `json:"authorityEpoch"`
+	Discoverable          bool                        `json:"discoverable"`
+	Version               uint64                      `json:"version"`
+	Title                 string                      `json:"title"`
+	Experience            *worldExperience            `json:"experience,omitempty"`
+	DynamicRegionProvider *worldDynamicRegionProvider `json:"dynamicRegionProvider,omitempty"`
+	Spawn                 *worldSpawn                 `json:"spawn,omitempty"`
+	EntryPoints           []worldEntryPoint           `json:"entryPoints,omitempty"`
+	AvatarOptions         []worldAvatarOption         `json:"avatarOptions,omitempty"`
+	EntryPointPrompt      string                      `json:"entryPointPrompt,omitempty"`
+	EntryPointActionLabel string                      `json:"entryPointActionLabel,omitempty"`
+	Rules                 worldRules                  `json:"rules"`
+	Assets                []assetRef                  `json:"assets"`
+	Objects               []worldObject               `json:"objects"`
+	Components            []worldComponent            `json:"components,omitempty"`
+	Portals               []portal                    `json:"portals"`
+	Hosts                 []hostingGrant              `json:"hosts,omitempty"`
+	UpdatedAt             int64                       `json:"updatedAt"`
+}
+
+type worldDynamicRegionProvider struct {
+	Schema  string `json:"schema"`
+	MapPath string `json:"mapPath"`
 }
 
 type worldExperience struct {
@@ -716,6 +722,9 @@ func validateWorldJavaScriptExtensionAssets(experience *worldExperience, assets 
 }
 
 func validateManifest(manifest worldManifest, localPeerID string, now time.Time) error {
+	if provider := manifest.DynamicRegionProvider; provider != nil && (provider.Schema != "elsemesh.dynamic-region-provider/1" || !validProviderMapPath(provider.MapPath)) {
+		return errors.New("manifest has an invalid dynamic region provider declaration")
+	}
 	if manifest.Objects == nil {
 		return errors.New("world object list must be an array")
 	}

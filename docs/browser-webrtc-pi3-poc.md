@@ -125,3 +125,9 @@ success through every NAT/firewall combination. A production deployment can
 replace the Quick Tunnel with its regular website and WSS signaling endpoint.
 It can keep WebRTC data direct, but STUN availability and an optional TURN
 fallback policy still need to be chosen for the target user population.
+**Roadmap — 0% done — cost-bounded production ICE fallback:** keep direct ICE
+as the normal path and choose a fallback for browsers whose networks block
+direct UDP. The project target is zero running costs: assess a self-hosted
+TURN relay on already-owned infrastructure first, then any managed free tier
+with a hard usage/billing limit. Do not silently enable paid relay traffic.
+Verify the browser's failure message when no no-cost relay is available.

@@ -104,6 +104,19 @@ func (d *daemon) regionContentVisitor(token string) (playerPresence, bool) {
 	return authorized, valid == 1
 }
 
+func (d *daemon) regionPresenceVisitor(request gatewayMessage) (playerPresence, bool) {
+	if request.presenceKey == "" {
+		return playerPresence{}, false
+	}
+	d.presenceMu.Lock()
+	defer d.presenceMu.Unlock()
+	visitor, ok := d.players[request.presenceKey]
+	if !ok || time.Since(visitor.updated) >= presenceTTL {
+		return playerPresence{}, false
+	}
+	return visitor, true
+}
+
 func newPresenceSession() (string, error) {
 	var bytes [16]byte
 	if _, err := rand.Read(bytes[:]); err != nil {
@@ -645,7 +658,7 @@ func (d *daemon) presenceCapsulesOverlap(a, b []float64) bool {
 func bindPresenceRequest(message *gatewayMessage, gatewayID, session string) {
 	message.PresenceSession = ""
 	message.presenceKey = ""
-	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "world.door.set") && presenceSessionPattern.MatchString(session) {
+	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "world.door.set" || message.Type == "region.get") && presenceSessionPattern.MatchString(session) {
 		message.PresenceSession = session
 		message.presenceKey = presenceKey(gatewayID, session)
 	}

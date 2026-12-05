@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
@@ -21,6 +23,8 @@ import (
 )
 
 const maxRegionProviderDescriptorBytes = 1 << 20
+const maxWebRTCRegionResponseBytes = 1 << 20
+const maxWebRTCRegionRangeBytes = 512 << 10
 
 type dynamicRegionProviderDescriptor struct {
 	Schema         string                       `json:"schema"`
@@ -48,6 +52,7 @@ type regionProviderEntrySelection struct {
 }
 
 type regionProviderPreviewRegion struct {
+	MapPath               string  `json:"mapPath,omitempty"`
 	CellSizeMeters        int     `json:"cellSizeMeters"`
 	MaxViewDistanceMeters float64 `json:"maxViewDistanceMeters"`
 }
@@ -89,11 +94,54 @@ type regionProviderGateway struct {
 	maxMovementSpeed  func(playerPresence) (float64, error)
 }
 
+type regionVisitorContextKey struct{}
+
+func regionVisitorFromContext(ctx context.Context) (playerPresence, bool) {
+	visitor, ok := ctx.Value(regionVisitorContextKey{}).(playerPresence)
+	return visitor, ok
+}
+
+func hasRegionVisitorContext(ctx context.Context) bool {
+	_, ok := ctx.Value(regionVisitorContextKey{}).(playerPresence)
+	return ok
+}
+
 type regionProviderMetricsWriter struct {
 	http.ResponseWriter
 	statusCode int
 	bytes      int64
 }
+
+type boundedRegionResponseWriter struct {
+	header     http.Header
+	statusCode int
+	body       bytes.Buffer
+	limit      int
+	exceeded   bool
+}
+
+func (writer *boundedRegionResponseWriter) Header() http.Header {
+	return writer.header
+}
+
+func (writer *boundedRegionResponseWriter) WriteHeader(statusCode int) {
+	if writer.statusCode == 0 {
+		writer.statusCode = statusCode
+	}
+}
+
+func (writer *boundedRegionResponseWriter) Write(data []byte) (int, error) {
+	if writer.statusCode == 0 {
+		writer.statusCode = http.StatusOK
+	}
+	if len(data) > writer.limit-writer.body.Len() {
+		writer.exceeded = true
+		return 0, errors.New("dynamic region response exceeds the WebRTC response limit")
+	}
+	return writer.body.Write(data)
+}
+
+func (writer *boundedRegionResponseWriter) Flush() {}
 
 func (writer *regionProviderMetricsWriter) WriteHeader(statusCode int) {
 	if writer.statusCode != 0 {
@@ -299,6 +347,9 @@ func validateRegionProviderEntrySelection(selection regionProviderEntrySelection
 		previewRegion.MaxViewDistanceMeters <= 0 || previewRegion.MaxViewDistanceMeters > 10000 {
 		return errors.New("descriptor has invalid world-authored preview cell bounds")
 	}
+	if previewRegion.MapPath != "" && !validProviderMapPath(previewRegion.MapPath) {
+		return errors.New("descriptor has an invalid preview map path")
+	}
 	if selection.Experience != nil {
 		if err := validateWorldExperience(selection.Experience); err != nil {
 			return fmt.Errorf("descriptor world experience: %w", err)
@@ -486,11 +537,17 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 		http.Error(w, "region provider control requests must not contain a body", http.StatusBadRequest)
 		return
 	}
-	if gateway.authorizeContent != nil && isRegionContentPath(r.URL.Path) {
+	if isRegionContentPath(r.URL.Path) && (gateway.authorizeContent != nil || hasRegionVisitorContext(r.Context())) {
 		const prefix = "Bearer "
-		authorization := r.Header.Get("Authorization")
-		visitor, authenticated := gateway.authorizeContent(strings.TrimPrefix(authorization, prefix))
-		if !strings.HasPrefix(authorization, prefix) || !authenticated {
+		visitor, authenticated := regionVisitorFromContext(r.Context())
+		if !authenticated && gateway.authorizeContent != nil {
+			authorization := r.Header.Get("Authorization")
+			visitor, authenticated = gateway.authorizeContent(strings.TrimPrefix(authorization, prefix))
+			if !strings.HasPrefix(authorization, prefix) {
+				authenticated = false
+			}
+		}
+		if !authenticated {
 			http.Error(w, "an active world presence session is required for region content", http.StatusUnauthorized)
 			return
 		}
@@ -526,6 +583,145 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 		return
 	}
 	gateway.proxy.ServeHTTP(w, r)
+}
+
+func (gateway *regionProviderGateway) dataChannelRequest(request gatewayMessage, visitor playerPresence, authenticated bool) (peerResponse, error) {
+	if request.RegionMethod != http.MethodGet && request.RegionMethod != http.MethodHead && request.RegionMethod != http.MethodPost && request.RegionMethod != http.MethodDelete {
+		return peerResponse{}, errors.New("dynamic_region_method_not_allowed")
+	}
+	if !validRegionProviderPath(request.RegionPath) || len(request.RegionQuery) > 4096 || len(request.RegionHeaders) > 3 {
+		return peerResponse{}, errors.New("dynamic_region_path_invalid")
+	}
+	if err := validateWebRTCRegionRange(request); err != nil {
+		return peerResponse{}, err
+	}
+	query, err := url.ParseQuery(request.RegionQuery)
+	if err != nil {
+		return peerResponse{}, errors.New("dynamic_region_query_invalid")
+	}
+	parsed := &url.URL{Path: request.RegionPath, RawQuery: query.Encode()}
+	parentContext := request.requestContext
+	if parentContext == nil {
+		parentContext = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentContext, 30*time.Second)
+	defer cancel()
+	if authenticated {
+		ctx = context.WithValue(ctx, regionVisitorContextKey{}, visitor)
+	}
+	incoming := httptest.NewRequest(request.RegionMethod, parsed.String(), nil).WithContext(ctx)
+	seenHeaders := make(map[string]bool, len(request.RegionHeaders))
+	for name, value := range request.RegionHeaders {
+		canonical := http.CanonicalHeaderKey(name)
+		if canonical != "Range" && canonical != "If-None-Match" && canonical != "If-Range" || len(value) > 4096 || strings.ContainsAny(value, "\r\n") {
+			return peerResponse{}, errors.New("dynamic_region_header_invalid")
+		}
+		if seenHeaders[canonical] {
+			return peerResponse{}, errors.New("dynamic_region_header_invalid")
+		}
+		seenHeaders[canonical] = true
+		incoming.Header.Set(canonical, value)
+	}
+	recorder := &boundedRegionResponseWriter{header: make(http.Header), limit: maxWebRTCRegionResponseBytes}
+	gateway.ServeHTTP(recorder, incoming)
+	if recorder.exceeded {
+		return peerResponse{Type: "region.response", WorldID: request.WorldID, RequestID: request.RequestID,
+			RegionStatus: http.StatusRequestEntityTooLarge, RegionHeaders: map[string]string{"Content-Type": "text/plain"},
+			RegionBody: base64.StdEncoding.EncodeToString([]byte("dynamic region response exceeds the WebRTC frame limit; request a byte range"))}, nil
+	}
+	statusCode := recorder.statusCode
+	if statusCode == 0 {
+		statusCode = http.StatusOK
+	}
+	headers := make(map[string]string)
+	for _, name := range []string{"Accept-Ranges", "Cache-Control", "Content-Length", "Content-Range", "Content-Type", "ETag", "Last-Modified"} {
+		if value := recorder.header.Get(name); value != "" {
+			headers[name] = value
+		}
+	}
+	return peerResponse{Type: "region.response", WorldID: request.WorldID, RequestID: request.RequestID,
+		RegionStatus: statusCode, RegionHeaders: headers, RegionBody: base64.StdEncoding.EncodeToString(recorder.body.Bytes())}, nil
+}
+
+func validateWebRTCRegionRange(request gatewayMessage) error {
+	rangeValue := ""
+	for name, value := range request.RegionHeaders {
+		if http.CanonicalHeaderKey(name) == "Range" {
+			rangeValue = value
+			break
+		}
+	}
+	assetPath := strings.HasPrefix(request.RegionPath, "/v1/regions/") && !strings.Contains(strings.TrimPrefix(request.RegionPath, "/v1/regions/"), "/")
+	if assetPath && request.RegionMethod == http.MethodGet && rangeValue == "" {
+		return errors.New("dynamic_region_range_required")
+	}
+	if rangeValue == "" {
+		return nil
+	}
+	if !strings.HasPrefix(rangeValue, "bytes=") {
+		return errors.New("dynamic_region_range_invalid")
+	}
+	startText, endText, ok := strings.Cut(strings.TrimPrefix(rangeValue, "bytes="), "-")
+	if !ok || startText == "" || endText == "" || strings.ContainsAny(endText, ",-") {
+		return errors.New("dynamic_region_range_invalid")
+	}
+	start, startErr := strconv.ParseInt(startText, 10, 64)
+	end, endErr := strconv.ParseInt(endText, 10, 64)
+	if startErr != nil || endErr != nil || start < 0 || end < start || end-start >= maxWebRTCRegionRangeBytes {
+		return errors.New("dynamic_region_range_invalid")
+	}
+	return nil
+}
+
+func validRegionProviderPath(value string) bool {
+	if len(value) > 4096 || !strings.HasPrefix(value, "/v1/") || strings.ContainsAny(value, "?#\\") {
+		return false
+	}
+	if value == "/v1/descriptor" || value == "/v1/regions" {
+		return true
+	}
+	if strings.HasPrefix(value, "/v1/regions/") {
+		remainder := strings.TrimPrefix(value, "/v1/regions/")
+		parts := strings.Split(remainder, "/")
+		if len(parts) == 1 {
+			return validRegionProviderID(parts[0])
+		}
+		return len(parts) == 2 && validRegionProviderID(parts[0]) && (parts[1] == "cells" || parts[1] == "doors" || parts[1] == "leases")
+	}
+	if strings.HasPrefix(value, "/v1/leases/") {
+		leasePath := strings.TrimSuffix(value, "/release")
+		return validRegionLeasePath(leasePath)
+	}
+	return false
+}
+
+func validProviderMapPath(value string) bool {
+	if value == "" || len(value) > 1024 || strings.HasPrefix(value, "/") || strings.Contains(value, "\\") {
+		return false
+	}
+	for _, segment := range strings.Split(value, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+		for _, char := range segment {
+			if !(char >= 'A' && char <= 'Z' || char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '_' || char == '.' || char == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validRegionProviderID(value string) bool {
+	if value == "" || len(value) > 256 {
+		return false
+	}
+	for _, char := range value {
+		if !(char >= 'A' && char <= 'Z' || char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '_' || char == '.' || char == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func isRegionContentPath(path string) bool {

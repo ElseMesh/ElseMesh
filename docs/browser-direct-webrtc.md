@@ -140,7 +140,7 @@ overlay.
   bound to the selected world and PeerConnection. It is not a bearer token.
 - Do not report a direct connection until ICE reaches `connected` or
   `completed` and a request/reply round trip succeeds.
-- **TODO — connection-path diagnostics:** expose the selected data path and
+- **TODO — 0% done — connection-path diagnostics:** expose the selected data path and
   capture path attempts, failure reasons, setup time, and transferred bytes in
   a user-visible diagnostics panel or exportable client log. Redact invite
   codes, account tokens, and other credentials. Make Tunnel/control-only
