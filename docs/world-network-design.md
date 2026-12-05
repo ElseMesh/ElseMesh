@@ -53,9 +53,14 @@ the region scope or make `worldd` serve cells outside that admitted view. A
 provider may index many source-map candidates; do not send its entire catalog
 to each visitor at startup. `worldd` permits only scoped region metadata, then
 serves spatial cell data only when the player's admitted view or movement
-lookahead makes those cells eligible. It must not pretend that transiently
-converted game data is the same as an authored static package. Game-specific
-implementation details belong with the private world repository.
+lookahead makes those cells eligible. Per-world map IDs, entry pose, preview
+layers, and presentation belong in configuration owned by that world's
+repository; the world provider reads that configuration and publishes the
+validated descriptor consumed by shared `worldd` and browser code. Do not put
+world map IDs or titles into shared runtime source. It must not pretend that
+transiently converted game data is the same as an authored static package.
+Game-specific implementation details belong with the private world
+repository.
 
 ### Static asset delivery and CDN caching
 

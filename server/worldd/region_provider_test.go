@@ -24,7 +24,7 @@ func TestValidateProviderRegionScope(t *testing.T) {
 		"empty":          {RegionIDs: []string{}},
 		"empty ID":       {RegionIDs: []string{""}},
 		"path separator": {RegionIDs: []string{"../other"}},
-		"duplicate IDs":  {RegionIDs: []string{"GreatHall", "GreatHall"}},
+		"duplicate IDs":  {RegionIDs: []string{"region-alpha", "region-alpha"}},
 		"too many IDs":   {RegionIDs: makeRegionIDs(10001)},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -33,8 +33,8 @@ func TestValidateProviderRegionScope(t *testing.T) {
 			}
 		})
 	}
-	allowed, err := validateProviderRegionScope(&regionProviderRegionScope{RegionIDs: []string{"GreatHall", "SUB_GreatHall_Int"}})
-	if err != nil || !sameRegionScope(allowed, map[string]struct{}{"GreatHall": {}, "SUB_GreatHall_Int": {}}) {
+	allowed, err := validateProviderRegionScope(&regionProviderRegionScope{RegionIDs: []string{"region-alpha", "region-beta"}})
+	if err != nil || !sameRegionScope(allowed, map[string]struct{}{"region-alpha": {}, "region-beta": {}}) {
 		t.Fatalf("valid region scope = %v, %v", allowed, err)
 	}
 }
@@ -49,7 +49,7 @@ func makeRegionIDs(count int) []string {
 
 func movementAuthorityFixture(t *testing.T, ready *atomic.Bool) (*httptest.Server, *regionProviderGateway, *atomic.Int32, *atomic.Uint64) {
 	t.Helper()
-	const worldID = "elsemesh:hogwarts-legacy"
+	const worldID = "elsemesh:region-provider-test"
 	const sourceRevision = "installed-source:bridge-revision"
 	const cacheRevision = sourceRevision + ":cache"
 	var internalRequests atomic.Int32
@@ -124,7 +124,7 @@ func TestRegionProviderMovementAuthorityIsInternalAndRevisionPinned(t *testing.T
 }
 
 func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing.T) {
-	const worldID = "elsemesh:hogwarts-legacy"
+	const worldID = "elsemesh:region-provider-test"
 	const sourceRevision = "installed-source:bridge-revision"
 	const cacheRevision = sourceRevision + ":cache"
 	var upstreamRequests atomic.Int32
@@ -148,7 +148,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	gateway.cacheRevision = cacheRevision
 	gateway.previewRegion = &regionProviderPreviewRegion{CellSizeMeters: 16, MaxViewDistanceMeters: 32}
 	gateway.playerCapsule = &playerCapsule{RadiusMeters: 0.3, HeightMeters: 1.75}
-	gateway.regionIDs = map[string]struct{}{"GreatHall": {}}
+	gateway.regionIDs = map[string]struct{}{"region-alpha": {}}
 	visitor := playerPresence{playerPose: playerPose{Position: []float64{0, 0, 0}, Yaw: 0, Pitch: 0}}
 	gateway.authorizeContent = func(token string) (playerPresence, bool) {
 		return visitor, token == "accepted-presence-capability"
@@ -162,28 +162,28 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("unscoped region catalog status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=GreatHall", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-alpha", nil)
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || upstreamRequests.Load() != 1 {
 		t.Fatalf("scoped region metadata lookup status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=GreatHall&id=OtherMap", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-alpha&id=region-gamma", nil)
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 1 {
 		t.Fatalf("out-of-scope catalog request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=0,0,0", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,0", nil)
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized || upstreamRequests.Load() != 1 {
 		t.Fatalf("uncredentialed cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=0,0,0", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,0", nil)
 	request.Header.Set("Authorization", "Bearer rejected")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -191,7 +191,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("invalid capability request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=0,0,-1&size=16&scope=view&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,-1&size=16&scope=view&sourceInventory=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -199,7 +199,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("authorized cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=0,0,1&size=16&scope=view&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,1&size=16&scope=view&sourceInventory=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -207,7 +207,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("behind-view cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=0,0,1&size=16&scope=collision&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,1&size=16&scope=collision&sourceInventory=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -215,7 +215,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("speed-bounded collision prefetch status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/OtherMap/cells?cell=0,0,0&size=16&scope=view&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-gamma/cells?cell=0,0,0&size=16&scope=view&sourceInventory=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -223,7 +223,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("out-of-scope region request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall/cells?cell=5,0,0&size=16&scope=collision&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=5,0,0&size=16&scope=collision&sourceInventory=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -231,23 +231,23 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("distant collision request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall?cell=0,0,-1,16&payload=visual&lease="+strings.Repeat("a", 32), nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha?cell=0,0,-1,16&payload=visual&lease="+strings.Repeat("a", 32), nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || upstreamRequests.Load() != 4 {
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 5 {
 		t.Fatalf("visible cell asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/GreatHall?cell=0,0,1,16&payload=visual&lease="+strings.Repeat("a", 32), nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha?cell=0,0,1,16&payload=visual&lease="+strings.Repeat("a", 32), nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 4 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 5 {
 		t.Fatalf("behind-view visual asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	// This is the live browser pose and the denied 8 m Great Hall cell. Its
+	// This is the live browser pose and the denied 8 m preview region cell. Its
 	// bounding sphere intersects the supported view frustum even though the
 	// cell center sits just beyond the vertical cone plane.
 	gateway.previewRegion = &regionProviderPreviewRegion{CellSizeMeters: 8, MaxViewDistanceMeters: 64}
@@ -257,7 +257,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		Pitch:    -0.1,
 	}}
 	request = httptest.NewRequest(http.MethodGet,
-		"/v1/regions/GreatHall?cell=-3,2,13,8&payload=visual&mesh=%2FGame%2FWalls%2FBlankDoor&lod=0&lease="+strings.Repeat("b", 32), nil)
+		"/v1/regions/region-alpha?cell=-3,2,13,8&payload=visual&mesh=%2FGame%2FWalls%2FBlankDoor&lod=0&lease="+strings.Repeat("b", 32), nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -266,7 +266,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	}
 
 	request = httptest.NewRequest(http.MethodGet,
-		"/v1/regions/GreatHall?cell=-3,2,11,8&payload=visual&lease="+strings.Repeat("c", 32), nil)
+		"/v1/regions/region-alpha?cell=-3,2,11,8&payload=visual&lease="+strings.Repeat("c", 32), nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -274,7 +274,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("behind-camera overlapping-cell visual asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodOptions, "/v1/regions/GreatHall/cells", nil)
+	request = httptest.NewRequest(http.MethodOptions, "/v1/regions/region-alpha/cells", nil)
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
 	if !strings.Contains(strings.ToLower(response.Header().Get("Access-Control-Allow-Headers")), "authorization") {
@@ -283,7 +283,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 }
 
 func TestOwnerMovementRetriesOnceAfterColdIndexTimeout(t *testing.T) {
-	const worldID = "elsemesh:hogwarts-legacy"
+	const worldID = "elsemesh:region-provider-test"
 	const sourceRevision = "installed-source:bridge-revision"
 	const cacheRevision = sourceRevision + ":cache"
 	var requests atomic.Int32
@@ -328,7 +328,7 @@ func TestPresenceRejectsBlockedOwnerSweepWithoutPublishingPose(t *testing.T) {
 	ready.Store(true)
 	_, gateway, _, _ := movementAuthorityFixture(t, &ready)
 	d := presenceTestDaemon(t)
-	d.world.WorldID = "elsemesh:hogwarts-legacy"
+	d.world.WorldID = "elsemesh:region-provider-test"
 	d.world.Rules.PlayerCapsule = &playerCapsule{RadiusMeters: 0.42, HeightMeters: 1.76}
 	d.regionProvider = gateway
 
@@ -409,10 +409,10 @@ func TestRegionProviderUsesLoopbackP2PAddresses(t *testing.T) {
 }
 
 func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
-	const worldID = "elsemesh:hogwarts-legacy"
+	const worldID = "elsemesh:region-provider-test"
 	const sourceRevision = "container-fingerprint:installed-content"
 	const cacheRevision = sourceRevision + ":converter-1"
-	descriptorRegionIDs := []string{"SUB_GreatHall_Int"}
+	descriptorRegionIDs := []string{"region-beta"}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-ElseMesh-World-ID", worldID)
 		w.Header().Set("X-ElseMesh-Source-Revision", sourceRevision)
@@ -430,18 +430,18 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 			if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
 				t.Errorf("credentials were forwarded: headers=%v", r.Header)
 			}
-			if r.URL.Query().Get("revision") != "current" {
-				t.Errorf("query was not preserved: %q", r.URL.RawQuery)
+			if r.URL.Query().Get("id") != "region-beta" {
+				t.Errorf("authorized region ID query was not preserved: %q", r.URL.RawQuery)
 			}
 			w.Header().Set("ETag", `"catalog"`)
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"regions":[{"id":"SUB_GreatHall_Int"}]}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/regions/SUB_GreatHall_Int":
+			_, _ = w.Write([]byte(`{"regions":[{"id":"region-beta"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/regions/region-beta":
 			w.Header().Set("ETag", `"asset"`)
 			w.Header().Set("Content-Range", "bytes 0-0/1")
 			w.WriteHeader(http.StatusPartialContent)
 			_, _ = w.Write([]byte("x"))
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/regions/SUB_GreatHall_Int/leases":
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/regions/region-beta/leases":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"leaseId":"0123456789abcdef0123456789abcdef","expiresInSeconds":30}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/leases/0123456789abcdef0123456789abcdef":
@@ -471,14 +471,14 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 	gateway.worldID = gotWorldID
 
 	t.Run("catalog streams and preserves approved origin", func(t *testing.T) {
-		request := httptest.NewRequest(http.MethodGet, "/v1/regions?revision=current", nil)
+		request := httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-beta", nil)
 		request.Host = "gateway.example"
 		request.Header.Set("Origin", "https://client.example")
 		request.Header.Set("Cookie", "private=1")
 		request.Header.Set("Authorization", "Bearer private")
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
-		if response.Code != http.StatusOK || response.Body.String() != `{"regions":[{"id":"SUB_GreatHall_Int"}]}` {
+		if response.Code != http.StatusOK || response.Body.String() != `{"regions":[{"id":"region-beta"}]}` {
 			t.Fatalf("catalog response = %d %q", response.Code, response.Body.String())
 		}
 		if response.Header().Get("Access-Control-Allow-Origin") != "https://client.example" {
@@ -495,7 +495,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 			path   string
 			status int
 		}{
-			{method: http.MethodPost, path: "/v1/regions/SUB_GreatHall_Int/leases", status: http.StatusCreated},
+			{method: http.MethodPost, path: "/v1/regions/region-beta/leases", status: http.StatusCreated},
 			{method: http.MethodPost, path: "/v1/leases/0123456789abcdef0123456789abcdef", status: http.StatusNoContent},
 			{method: http.MethodPost, path: "/v1/leases/0123456789abcdef0123456789abcdef/release", status: http.StatusNoContent},
 			{method: http.MethodDelete, path: "/v1/leases/0123456789abcdef0123456789abcdef", status: http.StatusNoContent},
@@ -524,7 +524,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 			t.Fatalf("range preflight headers = %q", allowedHeaders)
 		}
 
-		request = httptest.NewRequest(http.MethodGet, "/v1/regions/SUB_GreatHall_Int", nil)
+		request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-beta", nil)
 		gateway.regionDiagnostics = true
 		request.Host = "gateway.example"
 		request.Header.Set("Origin", "https://client.example")
@@ -581,14 +581,14 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		gateway.worldID = worldID
 		gateway.sourceRevision = sourceRevision
 		gateway.cacheRevision = cacheRevision
-		descriptorRegionIDs = []string{"AnotherMap"}
+		descriptorRegionIDs = []string{"region-delta"}
 		request := httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusBadGateway {
 			t.Fatalf("changed provider region scope status = %d, want %d", response.Code, http.StatusBadGateway)
 		}
-		descriptorRegionIDs = []string{"SUB_GreatHall_Int"}
+		descriptorRegionIDs = []string{"region-beta"}
 	})
 
 	t.Run("every provider response carries pinned identity", func(t *testing.T) {
@@ -645,9 +645,9 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 }
 
 func TestReadRegionProviderDescriptorBoundsResponse(t *testing.T) {
-	payload := `{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:hogwarts-legacy","sourceRevision":"source-1","cacheRevision":"source-1:converter-1","readOnly":true,"mapGraphTrace":"` + strings.Repeat("x", 128<<10) + `"}`
+	payload := `{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:region-provider-test","sourceRevision":"source-1","cacheRevision":"source-1:converter-1","readOnly":true,"mapGraphTrace":"` + strings.Repeat("x", 128<<10) + `"}`
 	worldID, err := readRegionProviderDescriptor(strings.NewReader(payload))
-	if err != nil || worldID != "elsemesh:hogwarts-legacy" {
+	if err != nil || worldID != "elsemesh:region-provider-test" {
 		t.Fatalf("bounded descriptor with graph metadata = %q, %v", worldID, err)
 	}
 
@@ -656,8 +656,8 @@ func TestReadRegionProviderDescriptorBoundsResponse(t *testing.T) {
 		t.Fatal("oversized provider descriptor was accepted")
 	}
 	for _, payload := range []string{
-		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:hogwarts-legacy","readOnly":true}`,
-		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:hogwarts-legacy","sourceRevision":"source-1","cacheRevision":"","readOnly":true}`,
+		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:region-provider-test","readOnly":true}`,
+		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:region-provider-test","sourceRevision":"source-1","cacheRevision":"","readOnly":true}`,
 	} {
 		if _, err := readRegionProviderDescriptor(strings.NewReader(payload)); err == nil {
 			t.Fatalf("descriptor without valid source/cache revision was accepted: %s", payload)
@@ -681,8 +681,8 @@ func TestLoadWorldManifestUsesRegionProviderWorldID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const worldID = "elsemesh:hogwarts-legacy"
-	document, err := loadWorldManifest("", t.TempDir(), "Hogwarts", "owner", key, worldID, nil)
+	const worldID = "elsemesh:region-provider-test"
+	document, err := loadWorldManifest("", t.TempDir(), "Region provider test", "owner", key, worldID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -704,7 +704,7 @@ func TestLoadWorldManifestUsesRegionProviderWorldContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const worldID = "elsemesh:hogwarts-legacy"
+	const worldID = "elsemesh:region-provider-test"
 	yaw, pitch := 3.141592653589793, -0.1
 	step := 0.6
 	slope := 34.0
@@ -720,17 +720,17 @@ func TestLoadWorldManifestUsesRegionProviderWorldContract(t *testing.T) {
 		{ID: "short-hair", ProfileID: "elsemesh.avatar.stock-male/1", Label: "Short hair"},
 		{ID: "ponytail", ProfileID: "elsemesh.avatar.stock-female/1", Label: "Ponytail"},
 	}
-	provider.EntrySelection.EntryPointPrompt = "Which house will you join?"
-	provider.EntrySelection.EntryPointActionLabel = "Choose your house"
+	provider.EntrySelection.EntryPointPrompt = "Choose a starting point."
+	provider.EntrySelection.EntryPointActionLabel = "Choose entry point"
 	provider.EntrySelection.Experience = &worldExperience{
-		Genre: "The Great Hall", Tagline: "Step into the Great Hall.", LoadingNote: "Preparing the castle.",
-		Tips: []string{"You start in the Great Hall."}, Stages: map[string]string{"world": "Loading the Great Hall."},
+		Genre: "Test World", Tagline: "Enter the test world.", LoadingNote: "Preparing the test world.",
+		Tips: []string{"You start at the preview spawn."}, Stages: map[string]string{"world": "Loading the preview area."},
 		Environment: &worldEnvironment{Sky: "atmosphere", Clouds: "none"},
 		Theme:       json.RawMessage(`{"colors":{"accent":"#c6a664"}}`),
 		Navigation:  json.RawMessage(`{"compass":{"north":"N","east":"E","south":"S","west":"W"}}`),
 	}
 
-	document, err := loadWorldManifest("", t.TempDir(), "Hogwarts", ownerID.String(), key, worldID, provider)
+	document, err := loadWorldManifest("", t.TempDir(), "Region provider test", ownerID.String(), key, worldID, provider)
 	if err != nil {
 		t.Fatalf("load provider-backed world manifest: %v", err)
 	}
@@ -739,7 +739,7 @@ func TestLoadWorldManifestUsesRegionProviderWorldContract(t *testing.T) {
 		t.Fatalf("decode provider-backed world manifest: %v", err)
 	}
 	if manifest.Spawn == nil || manifest.Spawn.Position[0] != 0 || manifest.Spawn.Position[1] != 8.62 || manifest.Spawn.Position[2] != 90 || *manifest.Spawn.Yaw != yaw || *manifest.Spawn.Pitch != pitch {
-		t.Fatalf("world spawn = %+v, want provider-authored Great Hall pose", manifest.Spawn)
+		t.Fatalf("world spawn = %+v, want provider-authored preview region pose", manifest.Spawn)
 	}
 	if manifest.Rules.PlayerCapsule == nil || manifest.Rules.PlayerCapsule.RadiusMeters != 0.42 || manifest.Rules.PlayerCapsule.HeightMeters != 1.76 {
 		t.Fatalf("world capsule = %+v, want provider-authored capsule", manifest.Rules.PlayerCapsule)
