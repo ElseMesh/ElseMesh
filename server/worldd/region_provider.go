@@ -221,6 +221,11 @@ func newRegionProviderGateway(rawURL, expectedWorldID string, allowedOrigins map
 		ExpectContinueTimeout: time.Second,
 	}
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	director := proxy.Director
+	proxy.Director = func(request *http.Request) {
+		director(request)
+		request.Host = upstream.Host
+	}
 	proxy.Transport = transport
 	proxy.FlushInterval = -1
 	proxy.ModifyResponse = gateway.validateProviderResponse
