@@ -62,6 +62,7 @@ type daemon struct {
 	assetsDir              string
 	assetSourceDir         string
 	inviteDataDir          string
+	accountdURL            string
 	publicGateway          string
 	directoryURL           string
 	rendezvous             bool
@@ -142,6 +143,7 @@ func run() error {
 	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
 	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "invite lifetime when used with --create-invite")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
+	accountdOrigin := flag.String("accountd-url", "", "optional HTTPS accountd origin for binding invite access to a signed-in Google account")
 	exportNodeKey := flag.String("export-node-key", "", "write this data directory's private identity key to a new 0600 file, then exit")
 	importNodeKey := flag.String("import-node-key", "", "install a 0600 private identity key if node.key does not exist, then exit")
 	worldName := flag.String("world-name", "My ThruHold", "create a local starter world when none is supplied")
@@ -193,6 +195,10 @@ func run() error {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	validatedAccountdURL, err := validateAccountdOrigin(*accountdOrigin)
+	if err != nil {
+		return err
+	}
 	p2pPortExplicit := false
 	webrtcUDPPortExplicit := false
 	flag.Visit(func(f *flag.Flag) {
@@ -734,7 +740,7 @@ func run() error {
 	if err := validateWebRTCPortRange(*webrtcUDPPortMin, *webrtcUDPPortMax); err != nil {
 		return err
 	}
-	d := &daemon{ctx: ctx, host: p2pHost, dht: router, discovery: routing.NewRoutingDiscovery(router), manifest: manifest, world: world, key: key, assetsDir: filepath.Join(*dataDir, "assets"), assetSourceDir: assetSourceDir, inviteDataDir: *dataDir, proposalDir: filepath.Join(*dataDir, "proposals"), publicGateway: *publicGateway, directoryURL: *directoryURL, rendezvous: *rendezvous, zeroTierNetworkID: *zeroTierNetwork, zeroTierUDP: zeroTier, allowedBrowserOrigins: allowedBrowserOrigins, regionProvider: regionProvider, authorityChanged: make(chan struct{}, 1), verifiedAssets: make(map[string]assetFileStamp), roleStatePath: roleRevocationStatePath(*dataDir, world.WorldID), webrtcSTUNServers: append([]string(nil), webrtcSTUNServers...), webrtcInterfaces: append([]string(nil), webrtcInterfaces...), webrtcNAT1To1IPs: append([]string(nil), webrtcNAT1To1IPs...), webrtcUDPPortMin: uint16(*webrtcUDPPortMin), webrtcUDPPortMax: uint16(*webrtcUDPPortMax), webrtcUPnP: *webrtcUPnP, webrtcSessions: make(map[string]*worldRTCSession)}
+	d := &daemon{ctx: ctx, host: p2pHost, dht: router, discovery: routing.NewRoutingDiscovery(router), manifest: manifest, world: world, key: key, assetsDir: filepath.Join(*dataDir, "assets"), assetSourceDir: assetSourceDir, inviteDataDir: *dataDir, accountdURL: validatedAccountdURL, proposalDir: filepath.Join(*dataDir, "proposals"), publicGateway: *publicGateway, directoryURL: *directoryURL, rendezvous: *rendezvous, zeroTierNetworkID: *zeroTierNetwork, zeroTierUDP: zeroTier, allowedBrowserOrigins: allowedBrowserOrigins, regionProvider: regionProvider, authorityChanged: make(chan struct{}), verifiedAssets: make(map[string]assetFileStamp), roleStatePath: roleRevocationStatePath(*dataDir, world.WorldID), webrtcSTUNServers: append([]string(nil), webrtcSTUNServers...), webrtcInterfaces: append([]string(nil), webrtcInterfaces...), webrtcNAT1To1IPs: append([]string(nil), webrtcNAT1To1IPs...), webrtcUDPPortMin: uint16(*webrtcUDPPortMin), webrtcUDPPortMax: uint16(*webrtcUDPPortMax), webrtcUPnP: *webrtcUPnP, webrtcSessions: make(map[string]*worldRTCSession)}
 	defer d.closeWebRTCTransport()
 	if d.rendezvous {
 		if _, err := d.sharedWebRTCAPI(); err != nil {
@@ -1553,7 +1559,7 @@ func (d *daemon) handleAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("ETag", `"`+strings.TrimPrefix(id, "sha256:")+`"`)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Cache-Control", "private, max-age=2592000, immutable")
 	w.Header().Set("Accept-Ranges", "bytes")
 	http.ServeContent(w, r, id, info.ModTime(), f)
 }
@@ -1650,24 +1656,25 @@ func browserGatewayOriginAllowed(origin, requestHost string, secure bool, allowe
 }
 
 type gatewayMessage struct {
-	PresenceSession string      `json:"presenceSession,omitempty"`
-	Pose            *playerPose `json:"pose,omitempty"`
-	InviteTicket    string      `json:"inviteTicket,omitempty"`
-	SpawnCandidates [][]float64 `json:"spawnCandidates,omitempty"`
-	DoorID          string      `json:"doorId,omitempty"`
-	DoorOpen        *bool       `json:"open,omitempty"`
-	presenceKey     string
-	gatewayPeerID   string
-	Type            string                   `json:"type"`
-	WorldID         string                   `json:"worldId,omitempty"`
-	AssetID         string                   `json:"assetId,omitempty"`
-	TargetPeerID    string                   `json:"targetPeerId,omitempty"`
-	RequestID       string                   `json:"requestId,omitempty"`
-	SDP             string                   `json:"sdp,omitempty"`
-	SignalSessionID string                   `json:"signalSessionId,omitempty"`
-	Candidate       *webrtc.ICECandidateInit `json:"candidate,omitempty"`
-	Offset          int64                    `json:"offset,omitempty"`
-	Length          int64                    `json:"length,omitempty"`
+	PresenceSession     string      `json:"presenceSession,omitempty"`
+	Pose                *playerPose `json:"pose,omitempty"`
+	InviteTicket        string      `json:"inviteTicket,omitempty"`
+	AccountSessionToken string      `json:"accountSessionToken,omitempty"`
+	SpawnCandidates     [][]float64 `json:"spawnCandidates,omitempty"`
+	DoorID              string      `json:"doorId,omitempty"`
+	DoorOpen            *bool       `json:"open,omitempty"`
+	presenceKey         string
+	gatewayPeerID       string
+	Type                string                   `json:"type"`
+	WorldID             string                   `json:"worldId,omitempty"`
+	AssetID             string                   `json:"assetId,omitempty"`
+	TargetPeerID        string                   `json:"targetPeerId,omitempty"`
+	RequestID           string                   `json:"requestId,omitempty"`
+	SDP                 string                   `json:"sdp,omitempty"`
+	SignalSessionID     string                   `json:"signalSessionId,omitempty"`
+	Candidate           *webrtc.ICECandidateInit `json:"candidate,omitempty"`
+	Offset              int64                    `json:"offset,omitempty"`
+	Length              int64                    `json:"length,omitempty"`
 }
 
 type peerResponse struct {

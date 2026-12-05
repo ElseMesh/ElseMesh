@@ -3650,11 +3650,13 @@ export class UI {
 			const networkId = connectionHelp?.zeroTierNetworkId;
 			if ( /^[0-9a-f]{16}$/.test( networkId || '' ) ) {
 				const heading = document.createElement( 'h2' );
-				heading.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : 'Try the invite’s ZeroTier network';
+				heading.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'GATEWAY_UNREACHABLE' ? 'Could not reach this world’s public gateway' : 'Try ElseMesh’s shared ZeroTier network';
 				const explanation = document.createElement( 'p' );
 				explanation.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED'
 					? 'This connection requires WebRTC, which this browser does not provide. Try a current version of Chrome, Firefox, or Edge.'
-					: 'The direct WebRTC connection could not be established. Join this invite’s shared ZeroTier network on your device and retry. It provides a route to participating worlds and players.';
+					: connectionHelp.reason === 'GATEWAY_UNREACHABLE'
+						? 'The browser could not reach the world over its public connection. This can happen when the host is offline or the network blocks that route. This invite also advertises a private ZeroTier gateway; joining the owner’s network may provide another route.'
+						: 'The direct WebRTC connection could not be established. Join ElseMesh’s shared ZeroTier network on your device and retry. You can use the same network for all participating worlds.';
 				const idRow = document.createElement( 'div' );
 				idRow.className = 'loader-connection-id';
 				const idLabel = document.createElement( 'span' );
@@ -3687,7 +3689,7 @@ export class UI {
 				steps.append( linux, windows, android );
 
 				const approval = document.createElement( 'p' );
-				approval.textContent = 'The world owner may need to authorize your new device. If the browser asks to access the local network, allow it. Then return here and retry.';
+				approval.textContent = 'The ElseMesh ZeroTier network administrator may need to authorize your device. This is the shared ElseMesh network, so you only need to join it once. If the browser asks to access the local network, allow it. Then return here and retry.';
 				const links = document.createElement( 'p' );
 				links.className = 'loader-connection-links';
 				const desktopLink = document.createElement( 'a' );

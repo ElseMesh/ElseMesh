@@ -618,7 +618,7 @@ export class WebGLFallback {
 		this.blockers = [];
 		this.loader = new GLTFLoader();
 		this.ktx2Loader = null;
-		this.worldLink = worldLinkFromLocation();
+		this.worldLink = this.app.initialWorldLink || worldLinkFromLocation();
 		this.debugNoWater = new URLSearchParams( location.search ).has( 'noWater' );
 		this.waterQuery = null;
 		this.input = null;

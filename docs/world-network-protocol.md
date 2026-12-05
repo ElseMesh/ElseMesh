@@ -99,83 +99,112 @@ still validates authoritative interactions and presence separately.
 World access may be invitation-gated independently of signed content and
 provider identity checks. An owner-authorized invitation names a world and may
 bind admission to a stable identity. A ZeroTier-configured `worldd` uses ztlib
-for its server node identity. This does not authenticate a browser visitor;
-the visitor needs their own ZeroTier client identity and proof of control. The
-invitation creator need not know that Host ID in advance.
-An invitation can instead require social-account authentication or act as a
-single-use bearer capability.
+for its server node identity; that identifies the host, not a browser visitor.
+A visitor can use a public HTTPS/WSS route from an ordinary browser. If the
+private ZeroTier route is selected, the visitor's device needs access to that
+overlay network. A time-limited ticket can be bound to a verified account
+identity for continued use after the ticket expires.
 Portals and invitation codes are alternative arrival routes: both are
 subject to destination admission. A portal may admit visitors without codes
 where permitted, but cannot bypass a destination's invitation requirement.
 
-The current `?invite=` route code is transitional and is not a player-bound
-admission ticket. It is a compact base64url encoding of route query fields:
-canonical world ID, optional ZeroTier HostID, an optional signed short-lived
-ZeroTier private-gateway hint, ordered PeerID/gateway candidates, and resolver
-origin. When a fresh private hint is present, the browser verifies the signed
-node record and tries that private gateway first with a bounded timeout. If
-the hint is absent, stale, or unreachable, the browser resolves the HostID
-through the configured Worker, verifies the current signed provider record,
-then tries its private gateway and public HTTPS/WSS gateway as available. The
-shared network ID remains application configuration. The Worker handles only
-lookup and signaling; world data flows directly between the browser and
-worldd. The compact code is unsigned, unencrypted, and not an admission grant;
-it carries routing hints only. The browser checks the provider's owner grant
-against the signed manifest after connecting and before accepting content.
-Player-bound admission remains a separate, unimplemented feature.
+The public entry point is an ElseMesh invitation URL such as
+`https://elsemesh.org/?invite=<ticket>`. The versioned `i1-` ticket contains
+the owner's 10-hex ZeroTier HostID and a cryptographically random 128-bit
+secret. `worldd` stores only a SHA-256 verifier with the player number,
+expiration, revocation state, and optional world-scoped visitor identity. The
+default ticket lifetime is 24 hours. Before identity binding, it admits only
+while unexpired. A visitor who signs in with the supported Google account flow
+while the ticket is valid binds that ticket to a world-scoped account identity;
+the same account can then reuse the code after its expiry. Another account
+cannot. The account session token is sent directly to `worldd` over the
+existing world connection and is never placed in the URL. This does not yet
+implement Facebook login or derive a visitor's ZeroTier NodeID from an IP
+address.
 
-The public entry point is a short ElseMesh invitation URL such as
-`https://elsemesh.org/?invite=<opaque-ticket>` (a path-form URL may be
-supported as an alias). Ticket encoding, entropy, rate limits, expiry,
-redemption, and recovery policy are maintained in the private resolver
-implementation notes and must not be specified in this public protocol.
-`worldd` must validate the ticket against persistent player/invite state,
-including expiry, revocation, replay, and required account authentication.
-Keep provider tokens, ZeroTier credentials, and contact details out of the
-URL. Remove the ticket from browser history after parsing and avoid consuming
-it on a link-preview GET.
+For `i1-` links, the configured HTTPS resolver uses the HostID to find current
+provider routing information; the browser then connects to the selected
+provider. The resolver handles lookup/signaling only, while world data flows
+directly between the browser and `worldd`. The browser verifies the provider
+record and owner-signed manifest before accepting content. Keep provider
+credentials and contact details out of the URL. Admission happens on the
+world connection, not on link-preview GETs; the client removes the ticket from
+browser history after parsing it.
 
-For a single friend invitation that allows Facebook, Google, and Telegram,
-all three verified provider identities must resolve to the same pending
-world-local player. Keep provider allowlists and opaque identity references
-in the server-side invite record, not in the ticket. On redemption, the
-selected provider must prove control of an identity explicitly authorized for
-that player; merely signing in with an arbitrary account at an allowed
-provider is insufficient. Treat owner-entered email addresses, phone numbers,
-and profile URLs as unverified matching hints until the provider's supported
-login or verification flow proves the association. In particular, do not
-assume a Telegram login claim proves control of a phone number unless that
-flow returns a verified phone claim. The acceptance test is one URL of the
-form `https://elsemesh.org/?invite=<ticket>` that opens the target world after
-successful authentication with any one of the invite's verified, allowed
-identities.
+### Invite resolution and connection ports
 
-`worldd` creates the pending player record and invite, stores the ticket
-verifier with expiry/revocation/redemption state, and validates it before
-admission. The ticket is a bearer capability, not an owner signature.
-Provider login, if required, happens before the world binds the player record.
-Remove the ticket from browser history after parsing and avoid consuming it
-on a link-preview GET.
+The invite contains no IP address or port. Its HostID is looked up through the
+configured HTTPS resolver, which returns current signed provider records. The
+browser verifies a record, uses its world and gateway information to select a
+route, then connects to the provider. The resolver is not in the live content
+or simulation path.
 
-The ticket identifies a route by HostID and port. The Worker resolves the
-HostID to current ZeroTier managed IP address data from worldd's signed,
-short-lived registration; the browser then connects directly to the private
-address. This is a locator lookup, not an invite-redemption service, and the
-Worker never relays world traffic. It does require the Worker to be online for
-initial address resolution. Embedding managed IPv4 and IPv6 directly would
-remove that lookup, but can make a ticket stale after reassignment. The stable
-HostID is preferred; dual-stack managed addresses belong in the refreshed
-registration response, with fallback between families.
+```mermaid
+flowchart LR
+    Browser[Friend's browser]
+    Pages[GitHub Pages<br/>ElseMesh app files]
+    Resolver[HTTPS resolver / directory]
+    Tunnel[Stable HTTPS/WSS tunnel<br/>signaling only]
+    Worldd[worldd<br/>world-aware content coordinator<br/>and live state authority]
+    Accountd[accountd<br/>Google account identity]
+    CDN[HTTPS CDN<br/>explicitly publishable assets]
 
-The shared network ID is hardcoded in client and Worker configuration. It is
-shown by invite onboarding but never serialized into the ticket. The visitor's
-operating system must join the shared network to use this private route; a
-browser page does not run ztlib or join ZeroTier itself. The Worker may still
-provide lookup and WebRTC signaling for discovery or fallback, but the
-preferred world-data path is directly to the private address. `worldd`
-validates the invite value and admission policy after connection. A ZeroTier
-HostID identifies a route, not a visitor's identity. The Worker carries no
-world data.
+    Browser -->|GET app| Pages
+    Browser -->|GET HostID provider record| Resolver
+    Resolver -->|signed PeerID, gateway and addresses| Browser
+    Browser -->|HTTPS/WSS signaling| Tunnel
+    Tunnel -->|owner's outbound tunnel connection| Worldd
+    Browser <-->|direct WebRTC data channel over UDP| Worldd
+    Browser -->|optional direct ZeroTier TCP gateway| Worldd
+    Worldd -->|signed manifest, asset IDs, URLs and streaming bounds| Browser
+    Browser -->|fetch selected bytes when cdnURL is present| CDN
+    Browser -->|presence, doors, vehicles and live world state| Worldd
+    Browser -->|Google sign-in, if binding the invite| Accountd
+    Browser -->|invite ticket plus short-lived session token| Worldd
+    Worldd -->|resolve world-scoped visitor identity| Accountd
+```
+
+For ZeroTier access, `--p2p-port` is the stable TCP port advertised on the
+managed ZeroTier address. The libp2p TCP/QUIC listeners and the ZeroTier TCP
+bridge share this port; the bridge distinguishes HTTP gateway requests and
+forwards those to the separate local `--http` listener. That local listener
+defaults to an ephemeral loopback port and is not included in the invite. If a
+reverse proxy needs a fixed upstream, configure `--http` to a fixed local
+port. The public HTTPS/WSS gateway origin remains stable at the proxy, usually
+on port 443.
+
+With ZeroTier disabled, the default `--p2p-port 0` selects ephemeral libp2p
+ports; use a fixed port if those direct peer addresses must remain stable
+across restarts. The optional WebTransport listener has its own UDP port, and
+WebRTC may use its configured UDP port range. Those are transport endpoints,
+not fields in the invite. `worldd` signs a fresh provider record every five
+minutes, and each record expires after 15 minutes. A stable port avoids endpoint
+changes; the resolver refresh keeps address or port changes discoverable
+without changing the invite URL.
+
+For the ordinary-browser tunnel path, publish a stable HTTPS/WSS hostname and
+keep the tunnel client and `worldd` online. The tunnel client opens an
+outbound connection, so the owner does not need to configure an inbound HTTPS
+port on their router. As in the [WebRTC POC](browser-webrtc-pi3-poc.md), the
+tunnel carries page/signaling requests only; after negotiation, browser and
+`worldd` exchange world requests and state directly over the WebRTC data
+channel. Do not use a temporary Quick Tunnel URL for a shareable invite: its
+hostname can change when restarted. A 24-hour invite requires the resolver and
+stable tunnel/rendezvous endpoint to remain available for those 24 hours. The
+signed provider record itself remains short-lived (15 minutes) and is renewed
+every five minutes while `worldd` is online; record expiry does not consume or
+invalidate the invite.
+
+ElseMesh uses one shared public ZeroTier network across worlds and invites;
+joining a different world must not require joining another network. Its
+network ID is configured in the client and resolver and is not serialized into
+the ticket. A browser page does not run ztlib or join ZeroTier itself. The
+private direct route requires the visitor's device to be on the shared
+network; otherwise a reachable public HTTPS/WSS gateway is needed. Network
+membership provides a route, not world access: `worldd` still checks the
+world's invitation and admission rules. The resolver may also provide WebRTC
+signaling, but it does not relay world data. A ZeroTier HostID identifies a
+route, not a visitor's identity.
 
 When a signed provider record has no public gateway but sets `rendezvous: true`,
 the client uses the Worker's Durable Object room after the private ZeroTier
@@ -224,34 +253,42 @@ The deployment must still provide a reachable gateway, such as a stable DNS
 hostname or reverse tunnel. See [gateway resilience](gateway-resilience.md)
 for its expiry, refresh and deployment behavior.
 
-The browser verifies the owner's world manifest, then connects to the chosen
-HTTPS/WSS gateway; `worldd` validates the ticket and retains final admission
-authority. Ticket state and admission assertions bind the target world,
-identity, audience/gateway, expiry, and replay nonce. Browser `connect`
-messages carry the proof, and
-the same gate applies to WebSocket, WebTransport, WebRTC, and gateway fallback
-paths. A world whose signed access policy requires invitations must reject
-manifest, asset, presence, and gameplay requests without a valid assertion;
-direct routing URLs cannot bypass this check. Non-gated worlds retain the
-existing guest-readable behavior.
+The browser connects to the selected HTTPS/WSS gateway and verifies the
+owner-signed world manifest. `worldd` validates the invite ticket when the
+browser submits its first `presence.update`; it retains final admission
+authority. At present, this ticket check does not gate manifest or ordinary
+asset downloads, so invite links must not be described as protecting every
+world byte. The content-addressed region provider route has its own capability
+check. Non-gated worlds retain their existing guest-readable behavior.
 
 ### ZeroTier browser transport and invites
 
 Direct browser access to a ZeroTier IP requires the browser's device to be a
 member of that ZeroTier network. A regular web page does not join ZeroTier
-merely by receiving a Host ID; it uses the device's existing OS route. The
-plain `elsemesh.org` root entry remains a single-user experience and does not
-ask the visitor to join. On `?invite=`, the client reads the hardcoded shared
-network ID from application configuration and shows it with platform join
-instructions before trying the invited world. The network ID is not part of
-the invite code. The visitor's acknowledgment is remembered per network on
-that browser, but is not treated as proof of membership. Participating
-`worldd` hosts and player devices use the same network so its route is present
-before portal travel. Per-world admission and player authorization remain
-separate from overlay membership. Ordinary WebRTC still uses the browser's
-own ICE implementation and can use UDP without ZeroTier. Do not use the
-server's ztlib identity as the visitor's or trust a client-supplied HostID
-without proof.
+merely by receiving a Host ID; it uses the device's existing OS route. An
+`i1-` invite first tries its signed private route when one is available, then
+the public provider/rendezvous route. It does not show ZeroTier onboarding
+before attempting those routes. The UI offers ZeroTier help when the
+rendezvous answers but direct WebRTC fails, or when a public gateway connection
+fails after the resolver supplied a signed private ZeroTier gateway. It does
+not infer that the browser is generally offline: DNS, a captive portal, a down
+host, or a blocked endpoint can look similar. If the resolver itself is
+unreachable, the browser may not know a private gateway address and does not
+show this route-specific onboarding.
+
+Joining the overlay can help only if the visitor can join the same network
+and the invite supplies or can resolve a usable private gateway address on
+the shared ElseMesh network.
+Because an `i1-` ticket contains the HostID but no address or port, resolving a
+private gateway currently depends on the HTTPS resolver. If that resolver is
+unreachable, ZeroTier onboarding alone cannot recover the missing route. The
+ZeroTier help is presented as a fallback for this world's unreachable public
+path only when a private route is actually available or the rendezvous data
+path failed. The network ID is not part of the invite secret.
+Per-world admission remains separate from overlay membership. Ordinary
+WebRTC uses the browser's ICE implementation and can use UDP without
+ZeroTier. Do not use the server's ztlib identity as the visitor's or trust a
+client-supplied HostID without proof.
 
 Issue #173 is an open question from 2022 about compiling libzt to WASM; it
 contains no implementation recipe or linked working branch. Browser-side
@@ -508,6 +545,33 @@ overlap; presence remains client-reported and is not authoritative movement or
 anti-cheat. Portal arrivals omit spawn candidates to preserve their mapped
 pose, but still pass through the destination capacity check. Missing owner
 admission or a full spawn area fails closed.
+
+## World content delivery and live state
+
+`worldd` is the world-aware content coordinator as well as the authority for
+live world state. Its owner-signed manifest defines the available package,
+asset identities, streaming bounds, priorities, and authorized providers. The
+current browser uses that contract and its view to choose the next relevant
+assets, then obtains bytes from the provider. When an owner signs an asset
+reference with a `cdnURL`, the browser may fetch those immutable bytes directly
+from the configured HTTPS host and verify the declared size and SHA-256. A CDN
+reduces repeated asset-byte transfers through `worldd`; it does not select the
+world, authorize a provider, replace the signed manifest, or carry live state.
+If the CDN object is absent or invalid, the browser falls back to an authorized
+world provider. Long-lived immutable CDN caching is suitable only for content
+the world owner is entitled to publish that way.
+
+Keep the ElseMesh engine and other reusable static application files on an
+ordinary web host such as GitHub Pages. Keep copyrighted derived payloads off
+permanent public hosts and persistent public caches; serve those through the
+owner's live world provider path. The browser's origin-private region cache
+defaults to a fixed 30-day expiry. App-driven quota trimming retains each entry
+for at least 24 hours and at most one month. Browser storage pressure or
+visitor-cleared site data can remove entries sooner. `worldd` and its provider
+choose or expose the authorized content available to the browser, while the
+browser fetches the particular visible or nearby assets it needs.
+Changing presence, doors, vehicles, and other shared simulation state continue
+over the world data connection to the authoritative `worldd`.
 
 The world rule `avatarComplexity` is validated within 1–100,000 triangles and
 is passed to the browser remote-avatar loader, which selects available meshes

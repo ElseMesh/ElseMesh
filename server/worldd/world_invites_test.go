@@ -7,58 +7,63 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestWorldInviteTicketWireFormat(t *testing.T) {
-	ticket := worldInviteTicket{ZeroTierNodeID: "8e23729743", PlayerNumber: 0x1234, Hash: "abcdef"}
+	secret := base64.RawURLEncoding.EncodeToString(make([]byte, worldInviteSecretBytes))
+	ticket := worldInviteTicket{ZeroTierNodeID: "8e23729743", Secret: secret}
 	code, err := encodeWorldInviteTicket(ticket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(code) != 14 {
-		t.Fatalf("ticket code has %d characters, want 14", len(code))
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(code)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := append([]byte{0x8e, 0x23, 0x72, 0x97, 0x43, 0x12, 0x34}, []byte{0xab, 0xcd, 0xef}...)
-	if string(raw) != string(want) {
-		t.Fatalf("ticket bytes %x, want %x", raw, want)
+	if len(code) != worldInviteCodeChars || code != worldInviteCodePrefix+ticket.ZeroTierNodeID+"-"+secret {
+		t.Fatalf("ticket code = %q (%d chars), want canonical v1 ticket", code, len(code))
 	}
 	decoded, err := decodeWorldInviteTicket(code)
 	if err != nil || decoded != ticket {
 		t.Fatalf("round-trip ticket %+v, %v; want %+v", decoded, err, ticket)
 	}
-	if _, err := decodeWorldInviteTicket(code + "="); err == nil {
-		t.Fatal("noncanonical padded ticket was accepted")
+	for _, invalid := range []string{code + "=", code[:len(code)-1], "x" + code[1:]} {
+		if _, err := decodeWorldInviteTicket(invalid); err == nil {
+			t.Errorf("invalid ticket %q was accepted", invalid)
+		}
 	}
 }
 
-func TestWorldInviteCreateValidateExpiryAndBackoff(t *testing.T) {
+func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "world")
 	now := time.Unix(1_800_000_000, 0)
 	code, err := createWorldInvite(dataDir, "8e23729743", 42, now.Add(24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	number, err := validateWorldInvite(dataDir, "8e23729743", code, now.Add(time.Second))
+	number, err := validateWorldInvite(dataDir, "8e23729743", code, "", now.Add(time.Second))
 	if err != nil || number != 42 {
 		t.Fatalf("valid invite returned player %d, %v", number, err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729744", code, now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
+	if _, err := validateWorldInvite(dataDir, "8e23729744", code, "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("wrong HostID returned %v, want invite_invalid", err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", code, now.Add(4*time.Second)); err == nil || err.Error() != "invite_invalid" {
-		t.Fatalf("rate-limited invite returned %v, want invite_invalid", err)
+	if _, err := validateWorldInvite(dataDir, "8e23729743", "invalid-ticket", "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
+		t.Fatalf("malformed invite returned %v, want invite_invalid", err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", code, now.Add(8*time.Second)); err != nil {
-		t.Fatalf("invite did not recover after exponential cooldown: %v", err)
+	if _, err := validateWorldInvite(dataDir, "8e23729743", code, "", now.Add(24*time.Hour)); err == nil || err.Error() != "invite_invalid" {
+		t.Fatalf("expired unbound invite returned %v, want invite_invalid", err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", code, now.Add(24*time.Hour)); err == nil || err.Error() != "invite_invalid" {
-		t.Fatalf("expired invite returned %v, want invite_invalid", err)
+	if _, err := bindWorldInviteVisitor(dataDir, "8e23729743", code, "account:world:alice", now.Add(time.Second)); err != nil {
+		t.Fatalf("bind authenticated visitor: %v", err)
+	}
+	if _, err := bindWorldInviteVisitor(dataDir, "8e23729743", code, "account:world:bob", now.Add(2*time.Second)); err == nil {
+		t.Fatal("invite was rebound to a different authenticated visitor")
+	}
+	if number, err := validateWorldInvite(dataDir, "8e23729743", code, "account:world:alice", now.Add(25*time.Hour)); err != nil || number != 42 {
+		t.Fatalf("bound visitor could not reuse expired invite: player=%d err=%v", number, err)
+	}
+	if _, err := validateWorldInvite(dataDir, "8e23729743", code, "account:world:bob", now.Add(25*time.Hour)); err == nil || err.Error() != "invite_invalid" {
+		t.Fatalf("different visitor reused expired invite: %v", err)
 	}
 	info, err := os.Stat(dataDir)
 	if err != nil {
@@ -77,17 +82,15 @@ func TestWorldInviteCreateValidateExpiryAndBackoff(t *testing.T) {
 	if err := json.Unmarshal(contents, &encoded); err != nil {
 		t.Fatal(err)
 	}
-	record, ok := encoded.Invites["42"]
-	if !ok {
-		t.Fatal("invite record was not persisted")
-	}
-	secret, err := hex.DecodeString(decodeTicketHash(code))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ticket, _ := decodeWorldInviteTicket(code)
+	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
 	digest := sha256.Sum256(secret)
-	if record.Hash != hex.EncodeToString(digest[:]) {
-		t.Fatal("invite store did not persist the tag digest")
+	record, ok := encoded.Invites[hex.EncodeToString(digest[:])]
+	if !ok || record.PlayerNumber != 42 || record.BoundVisitor != "account:world:alice" {
+		t.Fatalf("invite record = %+v, found=%t; expected player and identity binding", record, ok)
+	}
+	if string(contents) == "" || strings.Contains(string(contents), ticket.Secret) {
+		t.Fatal("invite store persisted bearer ticket material")
 	}
 }
 
@@ -103,9 +106,4 @@ func TestWorldInviteRejectsDuplicateActivePlayerAndRecoversExpired(t *testing.T)
 	if _, err := createWorldInvite(dataDir, "8e23729743", 7, now.Add(3*time.Hour), now.Add(2*time.Hour)); err != nil {
 		t.Fatalf("expired player invite could not be replaced: %v", err)
 	}
-}
-
-func decodeTicketHash(code string) string {
-	ticket, _ := decodeWorldInviteTicket(code)
-	return ticket.Hash
 }

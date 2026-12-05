@@ -23,58 +23,62 @@ different built-in world package.
 
 ### World route links and invitation-gated launches
 
-**Share world invite** now creates a compact link such as
-`https://elsemesh.org/?invite=<route-code>`. The URL-safe code encodes the
-route data described in the [invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants). The client tries an included ZeroTier private gateway first, then uses HostID lookup through the configured Worker when needed. The Worker remains lookup-only; world manifests and assets are fetched from the selected provider gateway. Route codes are unsigned locator hints, not credentials or admission grants. The provider's signed node record and owner-signed world manifest establish the trust boundary.
+**Share world invite** creates a compact route link for a reachable provider.
+The route format and lookup path are in the
+[invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
+For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` creates a
+versioned `i1-` ticket and prints a `https://elsemesh.org/?invite=...` URL.
+The default lifetime is 24 hours; the ticket contains the stable ZeroTier
+HostID and a random 128-bit secret, while `worldd` stores its SHA-256 verifier,
+player number, expiry, revocation state, and optional bound account identity.
+The resolver looks up the HostID and returns current signed provider records;
+it does not redeem tickets or carry world data.
 
-The separate owner-signed admission ticket is not implemented yet. Its future
-form may use the same `?invite=` entry point but must be distinguishable from a
-route-only code and bind a pending player record, allowed sign-in methods,
-route and expiry. `worldd` must verify it when the browser connects. The
-existing `elsemesh-world-resolver` is a signed provider directory, not an
-invitation service; it resolves HostIDs to current provider advertisements but
-does not redeem admission tickets.
+Google account binding requires `accountd` to be configured in the client and
+`worldd --accountd-url` to point to that service. The browser prompts the
+visitor to sign in before world startup. If they bind while the ticket is
+valid, that account can continue using the same code after expiry. Google is
+the only implemented social sign-in provider; Facebook and visitor ZeroTier
+NodeID association are not implemented. The client removes the ticket query
+from browser history after parsing it, and link-preview GETs do not redeem it.
+`accountd` is a separate process and is not launched by `worldd`. One centrally
+managed instance can serve multiple worlds; keep it running under the host's
+service manager or deployment supervisor. When a visitor submits an account
+session for invite binding, `worldd` checks it against `accountd` with a
+four-second timeout and reports service unavailability separately from an
+invalid or expired session. Account-service failure does not disable guest
+visits or unexpired bearer tickets.
 
-`worldd` owns the pending record and signs the ticket; no invite lookup or
-redemption service is required. The ticket carries a random player-record
-reference rather than a client-selected player number. The self-contained
-ticket is signed, not encrypted: its claims can be inspected by the page and
-must contain no account tokens or ZeroTier identity secrets. The client parses
-it locally, and `worldd` enforces signature, expiry, identity policy and record
-binding on connection. Provide a 24-hour expiry preset and support revocation
-using local `worldd` state. See the [wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
+For ordinary visitors, publish a stable HTTPS/WSS gateway hostname, commonly
+through a named reverse tunnel whose client connects outbound from the owner's
+network. The tunnel carries the HTTPS/WSS signaling connection; WebRTC carries
+the world data directly between browser and `worldd` when ICE succeeds. The
+[WebRTC POC](browser-webrtc-pi3-poc.md) records the verified path and its
+limits. A temporary Quick Tunnel hostname is unsuitable for a shareable
+invite. Keep the resolver and stable tunnel/rendezvous service available for
+the invite's 24-hour lifetime, and keep `worldd` online so it refreshes its
+15-minute provider record every five minutes. The short provider-record lease
+is independent from ticket expiry.
 
-The client must not accept a route or player number independently of the
-signed ticket. Remove the ticket from browser history after parsing, and
-avoid making link-preview requests that try to join the world.
+This ticket currently gates presence admission. The browser obtains the signed
+manifest and ordinary package assets before presence admission, so it is not
+private-world access control for those routes. Keep non-public assets on the
+admission-gated region-provider path until manifest and asset authorization
+uses the same invite/account policy. See the
+[wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
 
-Ordinary visitors use signed world-ID discovery followed by a direct public
-HTTPS/WSS connection to `worldd`; they do not need ZeroTier. Direct
-ZeroTier-IP access is an optional route for a visitor whose device is already
-joined and authorized on that network. A public web page cannot reach a private
-ZeroTier IP just because it has the HostID. The invite resolver can find a
-provider but cannot create network membership or reachability. Browser-side
-ztlib/WebAssembly remains exploratory and should be considered only if a
-measured use case requires browser-managed ZeroTier membership.
-
-GitHub Pages serves static files; it cannot look up a changing world address
-from an invite code. A self-contained signed ticket avoids a separate invite
-lookup only when it contains a stable locator, such as a ZeroTier node/network
-identity or a hostname whose DNS is kept current. The existing optional
-Cloudflare Worker is a dynamic provider locator: `worldd` publishes a signed
-gateway advertisement and the Pages client looks it up by world ID. A
-ZeroTier identity lookup is an optional convenience for overlay users. The
-Worker is not an invitation service or traffic relay; details are in
+GitHub Pages serves the app files; it does not resolve a changing world
+address. The configured HTTPS resolver looks up the ticket's stable HostID and
+returns current signed provider records. For ordinary browser visitors, use a
+stable HTTPS/WSS tunnel hostname to carry signaling to the owner-side gateway;
+the tunnel client connects outward, so the owner need not open an incoming
+router port. After signaling, WebRTC carries world data directly to `worldd`
+when ICE succeeds. The [WebRTC POC](browser-webrtc-pi3-poc.md) documents this
+path and its limits. A visitor's device does not need ZeroTier for that public
+route. The optional private ZeroTier gateway can help when the visitor is
+already on the shared network, but the web page cannot create that membership.
+The resolver performs lookup/signaling only; see
 [gateway resilience](gateway-resilience.md#optional-cloudflare-resolver).
-If an ordinary browser needs to reach a world whose public address changes,
-use a dynamic DNS update with
-inbound reachability, or a stable public relay/reverse tunnel to which
-`worldd` connects outbound. A relay or resolver adds an online service
-dependency; ZeroTier can avoid putting the changing public IP in the invite
-only for visitors whose device is an authorized ZeroTier node. A browser WASM
-client would need a supported ZeroTier packet transport, not just a compiled
-binary. GitHub Pages alone cannot provide that transport, registration or
-relay.
 
 On 2026-11-18, `https://elsemesh.org/?invite=codex-test` returned the ElseMesh
 Pages app directly with HTTP 200 and no `Location` redirect. The custom domain
@@ -83,25 +87,14 @@ without redirect query-string handling. If deployment later changes to an
 HTTP redirect to another origin, configure it to preserve the complete query
 string and verify the final app receives `invite` unchanged.
 
-An invitation's eventual policy can use a high-entropy bearer code or allow one
-or more verified sign-in providers: Facebook, Google, and Telegram. After
-sign-in, the visitor chooses one verified public profile to display to other
-players, or keeps all profile links private; that choice may differ from the
-provider used to authenticate. Profile-link availability and verification vary
-by provider, so a missing link must not be fabricated. When `worldd` is
-configured for ZeroTier, ZeroTier identity association is enabled by default;
-without that configuration the method is unavailable. An invite need not
-know the visitor's NodeID in advance. The visitor NodeID must come from a
-verified client-side ZeroTier integration; `worldd`'s own ztlib identity
-identifies the server only. The owner may associate a verified visitor NodeID
-with the world-local player record. This account association is separate from
-the public route ordinary browsers use. Browser ztlib/WebAssembly is not a
-sign-in or invite-routing dependency.
-This does not link a social account, and IP addresses remain route hints.
-Never put private credentials or reusable account tokens in an invite URL.
-Once implemented, redemption must enforce expiry, revocation,
-replay protection, and destination-owner admission. See [visitor identity and
-world-local state](visitor-identity-and-world-state.md#invite-provider-choices-and-public-identity).
+The ticket is a bearer code until a visitor binds it to a Google account while
+it is valid. Facebook/Telegram sign-in and visitor ZeroTier NodeID identity are
+not implemented. Do not infer a visitor identity from IP address. Keep
+provider credentials and reusable account tokens out of invite URLs. The
+current ticket check gates presence admission only; it does not protect the
+manifest or ordinary package assets downloaded before admission. See [visitor
+identity and world-local state](visitor-identity-and-world-state.md) for the
+broader identity and admission model.
 
 The static client accepts `worldId`, `nodeId`, `gateway` and `directory` query
 arguments. For example (replace the placeholder with an actual world gateway):

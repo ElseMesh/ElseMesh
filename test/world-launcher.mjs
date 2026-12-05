@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, discoverLocalWorldURL, getHomeWorld, homeWorldStorageKey, inviteZeroTierNetworkId, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
 import { createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
-import { decodeWorldInviteTicket, encodeWorldInviteTicket, WORLD_INVITE_TICKET_BYTES, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
+import { decodeWorldInviteTicket, encodeWorldInviteTicket, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
 
 class MemoryStorage {
 	items = new Map();
@@ -22,14 +22,13 @@ globalThis.ELSEMESH_CONFIG = { worldResolver: 'https://resolver.example' };
 
 assert.equal( builtInWorldURL( pageURL ), 'https://app.example/tidewater/' );
 assert.equal( parseWorldInviteURL( invite, pageURL ), invite );
-const ticketFields = { zeroTierNodeId: '8e23729743', playerNumber: 65535, hash: 'abcdef' };
+const ticketFields = { zeroTierNodeId: '8e23729743', secret: 'AAAAAAAAAAAAAAAAAAAAAA' };
 const ticketCode = encodeWorldInviteTicket( ticketFields );
-assert.equal( WORLD_INVITE_TICKET_BYTES, 10, 'the ticket contains only HostID, invite number and 24-bit tag' );
-assert.equal( WORLD_INVITE_TICKET_CODE_CHARS, 14, 'ten binary bytes encode to fourteen unpadded base64url characters' );
+assert.equal( WORLD_INVITE_TICKET_CODE_CHARS, 36, 'version, HostID, and a 128-bit random secret form the opaque ticket' );
 assert.equal( ticketCode.length, WORLD_INVITE_TICKET_CODE_CHARS );
-assert.deepEqual( decodeWorldInviteTicket( ticketCode ), ticketFields, 'compact tickets round-trip their fixed-width binary fields' );
-assert.throws( () => encodeWorldInviteTicket( { ...ticketFields, playerNumber: 65536 } ), /fields are invalid/ );
-assert.throws( () => decodeWorldInviteTicket( `${ticketCode}=` ), /invalid length/ );
+assert.deepEqual( decodeWorldInviteTicket( ticketCode ), { ...ticketFields, ticketCode }, 'versioned tickets round-trip their route locator and random secret' );
+assert.throws( () => encodeWorldInviteTicket( { ...ticketFields, secret: 'short' } ), /invalid/ );
+assert.throws( () => decodeWorldInviteTicket( `${ticketCode}=` ), /invalid format/ );
 const compactInvite = createWorldInviteURL( {
 	pageURL,
 	worldId: 'elsemesh:cave',
@@ -56,14 +55,14 @@ assert.equal( compactBrowserLink.zeroTierNetworkId, 'e3918db4832a3056', 'compact
 assert.equal( compactBrowserLink.zeroTierGateway, 'http://10.147.20.4:43127' );
 assert.deepEqual( compactBrowserLink.zeroTierNodeRecord, zeroTierNodeRecord );
 const binaryTicketURL = new URL( createWorldInviteURL( { pageURL, inviteTicket: ticketFields, directory: 'https://resolver.example' } ) );
-assert.equal( binaryTicketURL.searchParams.get( 'invite' ), ticketCode, 'ticket shares use the ten-byte binary code without route text' );
+assert.equal( binaryTicketURL.searchParams.get( 'invite' ), ticketCode, 'ticket shares use the versioned opaque code without route text' );
 assert.equal( binaryTicketURL.searchParams.has( 'worldId' ), false );
 assert.equal( binaryTicketURL.searchParams.has( 'ztNodeId' ), false );
 assert.equal( binaryTicketURL.searchParams.has( 'directory' ), false );
 assert.equal( parseWorldInviteURL( binaryTicketURL.href, pageURL ), binaryTicketURL.href, 'ticket paste preserves the opaque invite code on the current app path' );
-assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).inviteTicket, ticketFields );
+assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).inviteTicket, { ...ticketFields, ticketCode } );
 assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).zeroTierNodeId, ticketFields.zeroTierNodeId );
-assert.equal( inviteZeroTierNetworkId( binaryTicketURL.href ), 'e3918db4832a3056', 'compact tickets use the configured ZeroTier network' );
+assert.equal( inviteZeroTierNetworkId( binaryTicketURL.href ), null, 'compact tickets use the public tunnel or WebRTC route without requiring ZeroTier onboarding' );
 assert.throws( () => parseWorldInviteURL( 'https://app.example/tidewater/?invite=bad!', pageURL ), /route code is invalid/ );
 assert.throws( () => parseWorldInviteURL( `${pageURL}&worldId=elsemesh:cave&invite=${compactInviteURL.searchParams.get( 'invite' )}`, pageURL ), /cannot be combined/ );
 assert.equal( parseWorldInviteURL( 'elsemesh:cave', pageURL ), 'https://app.example/tidewater/?worldId=elsemesh%3Acave&directory=https%3A%2F%2Fresolver.example', 'a bare canonical ThruHold ID becomes a resolver-backed world link' );
@@ -114,16 +113,16 @@ const localHostedWorldURL = await discoverLocalWorldURL( {
 	pageURL: 'http://127.0.0.1:4179/',
 	fetchImpl: async () => ( {
 		ok: true,
-		json: async () => ( { document: { payload: { worldId: 'elsemesh:hogwarts-legacy-local', ownerPeerId: peerId } } } ),
+		json: async () => ( { document: { payload: { worldId: 'elsemesh:legacy-local-test', ownerPeerId: peerId } } } ),
 	} ),
 } );
 assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'localMap' ), null, 'world selection uses the configured local map without putting a second map in the URL' );
-assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'worldId' ), 'elsemesh:hogwarts-legacy-local', 'a gateway-configured local world is selected from the root URL' );
+assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'worldId' ), 'elsemesh:legacy-local-test', 'a gateway-configured local world is selected from the root URL' );
 assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'gateway' ), 'http://127.0.0.1:4179' );
 const localHostedRoute = worldLinkFromLocation( { search: new URL( localHostedWorldURL ).search, href: localHostedWorldURL } );
 assert.equal( localHostedRoute.localProvider, 'http://127.0.0.1:38941', 'root-world routing retains the configured loopback bridge provider' );
 assert.equal( localHostedRoute.localMap, 'SUB_GreatHall_Int', 'root-world routing retains the configured region selector' );
-assert.equal( localHostedRoute.worldId, 'elsemesh:hogwarts-legacy-local' );
+assert.equal( localHostedRoute.worldId, 'elsemesh:legacy-local-test' );
 assert.equal( localHostedRoute.gateway, 'http://127.0.0.1:4179' );
 globalThis.ELSEMESH_CONFIG.localWorldGatewayConfigured = false;
 assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:4179/', fetchImpl: () => { throw new Error( 'local-only preview must not probe worldd' ); } } ), null, 'local-only previews do not require or probe an owner gateway' );

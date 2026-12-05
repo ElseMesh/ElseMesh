@@ -3,6 +3,8 @@ import { App } from './App.js';
 import { UI } from './ui/UI.js';
 import { AppUI } from './ui/AppUI.js';
 import { defaultHomeWorldURL, discoverLocalWorldURL, inviteZeroTierNetworkId } from './network/WorldLauncher.js';
+import { worldLinkFromLocation } from './network/WorldConnector.js';
+import { AccountClient, accountConfiguration } from './network/AccountClient.js';
 import { loadWorldProviders } from 'virtual:elsemesh-world-providers';
 
 const ASSET_RETRY_PARAM = '__elsemesh_asset_retry';
@@ -56,9 +58,23 @@ let inviteNetworkId = null;
 try { inviteNetworkId = inviteZeroTierNetworkId(); }
 catch ( error ) { console.error( 'Invalid invited network route:', error.message ); }
 if ( inviteNetworkId ) await ui.showInviteNetworkOnboarding( inviteNetworkId );
+const accountConfig = accountConfiguration();
+const accountClient = accountConfig ? new AccountClient( accountConfig ) : null;
+const inviteLink = new URLSearchParams( location.search ).has( 'invite' ) ? worldLinkFromLocation() : null;
+if ( inviteLink?.inviteTicket && accountClient && window.confirm( 'Sign in with Google now to bind this invitation to your account, so the same code can keep working after it expires? Choose Cancel to enter as a guest.' ) ) {
+	try { await accountClient.signIn(); }
+	catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Sign-in was not completed: ${ error.message }`, 5000 ); }
+}
+if ( inviteLink?.inviteTicket ) {
+	const cleanURL = new URL( location.href );
+	cleanURL.searchParams.delete( 'invite' );
+	history.replaceState( history.state, '', cleanURL.href );
+}
 const app = new App( {
 	loadDefaultWorldPackage: async () => ( await import( 'virtual:elsemesh-default-world' ) ).defaultWorldPackage,
 	loadWorldProviders,
+	accountClient,
+	initialWorldLink: inviteLink,
 } );
 app.hud = ui;
 window.__ui = ui;
@@ -119,11 +135,12 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 	console.error( e );
 	if ( retryStaleDynamicImport( e ) ) return;
 	const zeroTierNetworkId = app.worldConnector?.zeroTierNetworkId;
-	const connectionHelp = e?.code === 'DIRECT_WORLD_PATH_UNAVAILABLE' && /^[0-9a-f]{16}$/.test( zeroTierNetworkId || '' )
-		? { zeroTierNetworkId, reason: e.reason }
+	const privateGatewayAvailable = !! app.worldConnector?.zeroTierGateway;
+	const connectionHelp = ( e?.code === 'DIRECT_WORLD_PATH_UNAVAILABLE' || e?.code === 'WORLD_PUBLIC_PATH_UNAVAILABLE' && privateGatewayAvailable ) && /^[0-9a-f]{16}$/.test( zeroTierNetworkId || '' )
+		? { zeroTierNetworkId, reason: e.reason, privateGatewayAvailable }
 		: null;
 	ui.setLoadingError(
-		connectionHelp ? 'A direct connection to this world could not be established.' : 'Something went wrong: ' + e.message,
+		connectionHelp ? 'A connection to this world could not be established.' : 'Something went wrong: ' + e.message,
 		connectionHelp,
 	);
 

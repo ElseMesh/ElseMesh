@@ -65,13 +65,15 @@ const candidateFrames = [];
 const offerSDPs = [];
 let connector;
 let rejectPublicGateway = false;
+let rejectAllConnections = false;
 let gatheringStaysOpenAfterPublicCandidate = false;
 let emitLateCandidate = false;
 
 globalThis.fetch = async ( input ) => {
 	const url = new URL( input );
-	assert.equal( url.pathname, '/v1/zerotier/e3918db4832a3056/0123456789' );
-	return { ok: true, json: async () => ( { networkId: 'e3918db4832a3056', nodeId: '0123456789', worldIds: [ worldId ], providers: [ node ] } ) };
+	if ( url.pathname === '/v1/zerotier/e3918db4832a3056/0123456789' ) return { ok: true, json: async () => ( { networkId: 'e3918db4832a3056', nodeId: '0123456789', worldIds: [ worldId ], providers: [ node ] } ) };
+	if ( url.pathname === `/v1/worlds/${encodeURIComponent( worldId )}` ) return { ok: true, json: async () => ( { providers: [ node ] } ) };
+	throw new Error( `Unexpected resolver request ${url.pathname}` );
 };
 
 globalThis.WebSocket = class extends EventTarget {
@@ -85,7 +87,7 @@ globalThis.WebSocket = class extends EventTarget {
 		this.url = String( url );
 		this.readyState = WebSocket.CONNECTING;
 		queueMicrotask( () => {
-			if ( rejectPublicGateway && this.url.includes( 'owner.example' ) ) { emit( this, 'error' ); return; }
+			if ( rejectAllConnections || rejectPublicGateway && this.url.includes( 'owner.example' ) ) { emit( this, 'error' ); return; }
 			this.readyState = WebSocket.OPEN;
 			emit( this, 'open' );
 		} );
@@ -176,6 +178,15 @@ try {
 	assert.deepEqual( socketFrames, [ 'connect', 'webrtc.offer' ], 'fallback still keeps manifest traffic off the Worker' );
 	rendezvousFallback.close();
 	rejectPublicGateway = false;
+	node = await signedDocument( 'elsemesh.node/1', { ...node.payload, zeroTierGateway: 'http://10.0.0.1:4333' }, owner );
+	rejectAllConnections = true;
+	socketURLs.length = 0;
+	const unreachableWithPrivateRoute = new WorldConnector( { zeroTierNodeId: '0123456789', zeroTierNetworkId: 'e3918db4832a3056', directory: 'https://resolver.example' } );
+	await assert.rejects( unreachableWithPrivateRoute.getManifest(), error => error.code === 'WORLD_PUBLIC_PATH_UNAVAILABLE' && error.reason === 'GATEWAY_UNREACHABLE', 'a failed public gateway is identified after the signed private route and normal public attempt both fail' );
+	assert.ok( unreachableWithPrivateRoute.zeroTierGateway, 'the failed connection retains the signed private gateway needed by the onboarding prompt' );
+	assert.deepEqual( socketURLs, [ 'ws://10.0.0.1:4333/gateway', 'wss://owner.example/gateway' ], 'the signed private path is tried before the public gateway' );
+	unreachableWithPrivateRoute.close();
+	rejectAllConnections = false;
 	globalThis.crypto.subtle.importKey = async () => { throw new DOMException( 'Ed25519 is not available', 'NotSupportedError' ); };
 	const unsupportedSigning = new WorldConnector( { zeroTierNodeId: '0123456789', zeroTierNetworkId: 'e3918db4832a3056', directory: 'https://resolver.example' } );
 	await assert.rejects( unsupportedSigning.getManifest(), error => error.code === 'ELSEMESH_ED25519_UNSUPPORTED' && /Update to a current browser/.test( error.message ) );

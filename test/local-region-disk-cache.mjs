@@ -46,7 +46,7 @@ Object.defineProperty( globalThis, 'navigator', { configurable: true, value: { s
 try {
 	const bytes = new TextEncoder().encode( 'validated local region bytes' );
 	const digest = Buffer.from( await crypto.subtle.digest( 'SHA-256', bytes ) ).toString( 'hex' );
-	const cache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:hogwarts', cacheRevision: 'revision-1' } );
+	const cache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'revision-1' } );
 	openedCaches.push( cache );
 	assert.ok( cache, 'OPFS cache opens when storage APIs are available' );
 	assert.equal( await cache.put( 'cell-1:visual', bytes, digest ), true );
@@ -54,12 +54,12 @@ try {
 	await new Promise( resolve => setTimeout( resolve, 1100 ) );
 	assert.ok( files.has( 'index.json' ), 'cache writes a compact metadata index after content is stored' );
 	const readsBeforeIndexedOpen = metadataFileReads;
-	const indexedCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:hogwarts', cacheRevision: 'revision-3' } );
+	const indexedCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'revision-3' } );
 	openedCaches.push( indexedCache );
 	await indexedCache.ready;
 	assert.equal( metadataFileReads, readsBeforeIndexedOpen, 'a valid cache index avoids reading every per-entry metadata file on startup' );
 
-	const pendingID = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:hogwarts\0revision-1\0pending-index-write' ) ) ).toString( 'hex' );
+	const pendingID = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0pending-index-write' ) ) ).toString( 'hex' );
 	assert.equal( await cache.put( 'pending-index-write', bytes, digest ), true );
 	await new Promise( resolve => setTimeout( resolve, 1100 ) );
 	const delayedIndex = JSON.parse( new TextDecoder().decode( files.get( 'index.json' ) ) );
@@ -69,11 +69,11 @@ try {
 	cache.indexWriteTimer = null;
 
 	const deltaBytes = new TextEncoder().encode( 'recovered from a write after the last index snapshot' );
-	const deltaId = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:hogwarts\0revision-1\0interrupted-write' ) ) ).toString( 'hex' );
+	const deltaId = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0interrupted-write' ) ) ).toString( 'hex' );
 	files.set( `${deltaId}.bin`, deltaBytes );
-	files.set( `${deltaId}.meta`, new TextEncoder().encode( JSON.stringify( { schema: 1, id: deltaId, bytes: deltaBytes.byteLength, digest: null, lastUsed: Date.now() } ) ) );
+	files.set( `${deltaId}.meta`, new TextEncoder().encode( JSON.stringify( { schema: 2, id: deltaId, bytes: deltaBytes.byteLength, digest: null, cachedAt: Date.now(), lastUsed: Date.now() } ) ) );
 	const readsBeforeDeltaOpen = metadataFileReads;
-	const recoveredCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:hogwarts', cacheRevision: 'revision-1' } );
+	const recoveredCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'revision-1' } );
 	openedCaches.push( recoveredCache );
 	await recoveredCache.ready;
 	assert.equal( metadataFileReads, readsBeforeDeltaOpen + 2, 'startup reads only metadata added after the saved index' );
@@ -81,7 +81,7 @@ try {
 	files.delete( `${deltaId}.bin` );
 	files.delete( `${deltaId}.meta` );
 
-	const changedRevision = await LocalRegionDiskCache.open( { worldId: 'elsemesh:hogwarts', cacheRevision: 'revision-2' } );
+	const changedRevision = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'revision-2' } );
 	openedCaches.push( changedRevision );
 	assert.equal( await changedRevision.get( 'cell-1:visual' ), null, 'cache revisions do not share cached bytes' );
 
@@ -91,6 +91,11 @@ try {
 	const corruptId = dataName.slice( 0, - 4 );
 	assert.equal( files.has( `${corruptId}.bin` ) || files.has( `${corruptId}.meta` ), false, 'corrupt payload and metadata files are removed while unrelated cache entries remain' );
 
+	const oldCacheTime = Date.now() - 25 * 60 * 60 * 1000;
+	for ( const [ id, metadata ] of cache.entries ) {
+		metadata.cachedAt = oldCacheTime;
+		files.set( `${id}.meta`, new TextEncoder().encode( JSON.stringify( metadata ) ) );
+	}
 	quota = 1024 ** 3;
 	baseUsage = quota - 512 * 1024 ** 2 - 8;
 	cache.nextEstimateAt = 0;
@@ -99,8 +104,13 @@ try {
 	assert.equal( await cache.put( 'lru-a', smallAsset, smallDigest ), true );
 	await new Promise( resolve => setTimeout( resolve, 2 ) );
 	assert.equal( await cache.put( 'lru-b', smallAsset, smallDigest ), true );
+	const lruBId = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0lru-b' ) ) ).toString( 'hex' );
+	const lruBMetadata = JSON.parse( new TextDecoder().decode( files.get( `${lruBId}.meta` ) ) );
+	lruBMetadata.cachedAt = oldCacheTime;
+	files.set( `${lruBId}.meta`, new TextEncoder().encode( JSON.stringify( lruBMetadata ) ) );
+	cache.entries.get( lruBId ).cachedAt = oldCacheTime;
 	assert.deepEqual( await cache.get( 'lru-a' ), smallAsset, 'cache reads refresh least-recently-used order' );
-	const lruAId = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:hogwarts\0revision-1\0lru-a' ) ) ).toString( 'hex' );
+	const lruAId = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0lru-a' ) ) ).toString( 'hex' );
 	const lruAMetadataName = `${lruAId}.meta`;
 	const oldLastUsed = Date.now() - 60000;
 	const oldMetadata = JSON.parse( new TextDecoder().decode( files.get( lruAMetadataName ) ) );
@@ -113,13 +123,23 @@ try {
 	assert.deepEqual( await cache.get( 'lru-a' ), smallAsset, 'the recently used entry remains in the cache' );
 	assert.equal( await cache.get( 'lru-b' ), null, 'the least recently used entry is evicted to meet the quota-derived budget' );
 	assert.deepEqual( await cache.get( 'lru-c' ), smallAsset );
+	baseUsage = quota - 512 * 1024 ** 2 - 4;
+	cache.nextEstimateAt = 0;
+	assert.equal( await cache.put( 'lru-d', smallAsset, smallDigest ), false, 'cache refuses new data instead of evicting entries younger than 24 hours' );
+	assert.deepEqual( await cache.get( 'lru-a' ), smallAsset, 'a recent entry survives a quota trim when no 24-hour-old entry is available' );
+	assert.deepEqual( await cache.get( 'lru-c' ), smallAsset, 'all entries younger than 24 hours are retained by app-driven eviction' );
+	const lruCId = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0lru-c' ) ) ).toString( 'hex' );
+	const lruCMetadata = JSON.parse( new TextDecoder().decode( files.get( `${lruCId}.meta` ) ) );
+	lruCMetadata.cachedAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
+	files.set( `${lruCId}.meta`, new TextEncoder().encode( JSON.stringify( lruCMetadata ) ) );
+	assert.equal( await cache.get( 'lru-c' ), null, 'entries older than the 30-day retention cap are evicted even when recently used' );
 	quota = 4 * 1024 ** 3;
 	baseUsage = 0;
 	cache.nextEstimateAt = 0;
 	const sourceTexture = new TextEncoder().encode( 'source-identified texture bytes' );
 	assert.equal( await cache.put( 'source:fixture-texture', sourceTexture, null ), true );
 	assert.deepEqual( await cache.get( 'source:fixture-texture' ), sourceTexture, 'source-identified texture ranges can be cached without a payload digest' );
-	const sourceTextureID = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:hogwarts\0revision-1\0source:fixture-texture' ) ) ).toString( 'hex' );
+	const sourceTextureID = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0source:fixture-texture' ) ) ).toString( 'hex' );
 	assert.equal( JSON.parse( new TextDecoder().decode( files.get( `${sourceTextureID}.meta` ) ) ).digest, null, 'opaque texture cache entries omit payload digest metadata' );
 	console.log( 'local region disk cache tests passed' );
 } finally {

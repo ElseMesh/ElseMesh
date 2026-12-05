@@ -180,9 +180,12 @@ likewise authenticates as an account or owner key, not by being `localhost`.
 
 Guest access remains the default unless a world owner requires an authenticated
 account. The current account service implements Google sign-in for role-gated
-authoring actions only. Facebook/Telegram visitor login, ZeroTier/ztlib visitor
-sign-in, account assertions for visitor admission, and stable account-to-
-presence binding are not implemented yet.
+authoring and for binding an invite ticket to a world-scoped visitor identity.
+An invite bound while valid can be reused after its ticket expiry by the same
+Google account. Facebook/Telegram visitor login and ZeroTier/ztlib visitor
+sign-in are not implemented. `accountd` validates the short-lived account
+session when `worldd` binds the identity; accountd sessions are not persistent
+presence identities and are not stored in the invite URL.
 
 ## ZeroTier sign-in and player association
 

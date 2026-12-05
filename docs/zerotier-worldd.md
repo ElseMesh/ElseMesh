@@ -157,23 +157,30 @@ The ElseMesh ZeroTier network is public membership. It encrypts and
 authenticates overlay traffic, but membership alone is not player authorization.
 Each hosted world must use its own persistent embedded ZeroTier identity, so
 the world's `worldd` HostID is its invite routing key. Do not share one
-`--zerotier-data` directory between worldd instances. The invite ticket omits
-the separate world ID, network ID, and port: it is ten binary bytes containing
-the 5-byte HostID, a 2-byte player number, and a 3-byte random tag (14
-unpadded base64url characters). The configured Worker resolves that HostID to
-the currently registered private address and gateway port; it carries no game
-traffic. The invite record, tag digest, expiry (24 hours by default), and
-exponential failed-attempt cooldown are held by the destination worldd.
-Create a ticket from that world's persistent data directory with
-`worldd --create-invite PLAYER_NUMBER`; this prints the `elsemesh.org?invite=`
-URL. The worldd must already have joined ZeroTier once so its stable HostID is
-available.
+`--zerotier-data` directory between worldd instances. A versioned `i1-` invite
+contains the 10-hex HostID and a 128-bit random secret; the world ID, network
+ID, IP address, and port are resolved separately. The configured HTTPS
+resolver returns current signed provider records for that HostID and carries
+no world data. `worldd` stores a SHA-256 verifier, player number, expiry,
+revocation state, and optional world-scoped account identity. The default
+ticket expiry is 24 hours. Create one from the destination world's persistent
+data directory with `worldd --create-invite PLAYER_NUMBER`; it prints the
+`https://elsemesh.org/?invite=` URL. The daemon must have joined ZeroTier once
+so its stable HostID is available.
 
-This ticket currently validates and binds the invite to the admitted presence.
-It does not yet make all manifest and asset routes private, or replace the
-world's separate uninvited-visitor capacity policy. Do not treat it as complete
-private-world access control until those remaining authorization rules are
-enforced on every content-serving path.
+Google account binding requires `--accountd-url` on `worldd` and accountd
+configuration in the browser app. `accountd` remains a separate process and is
+not started by `worldd`; run it under a service manager or deployment
+supervisor. It can be shared by multiple world hosts. When a visitor submits a
+session for invite binding, `worldd` checks `accountd` on demand with a
+four-second timeout and distinguishes an unavailable service from a rejected
+session. Guest admission and unexpired bearer tickets do not depend on
+`accountd`. A visitor who binds while the invite is valid can reuse the same
+code after expiry with that account. The current ticket check gates presence
+admission only; the manifest and ordinary package assets are fetched before
+that check and are not private behind the invite. Use the admission-gated
+region-provider path for non-public region payloads until those other routes
+enforce invite and account authorization too.
 
 `worldd` includes libzt and joins the dedicated network by default, without
 installing the separate ZeroTier One service or passing `--zerotier-network`.

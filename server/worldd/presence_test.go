@@ -128,6 +128,49 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	}
 }
 
+func TestPresenceBindsInviteToAuthenticatedWorldAccountAndAllowsExpiredReuse(t *testing.T) {
+	const subject = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	owner := presenceTestDaemon(t)
+	accountd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer valid-session-token-00000000000000000000000000000000000000000000" || r.URL.Query().Get("worldId") != owner.world.WorldID {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(accountWorldIdentity{WorldID: owner.world.WorldID, Subject: subject})
+	}))
+	defer accountd.Close()
+	owner.inviteDataDir = t.TempDir()
+	owner.accountdURL = accountd.URL
+	owner.zeroTierNodeID = "8e23729743"
+	now := time.Now()
+	code, err := createWorldInvite(owner.inviteDataDir, owner.zeroTierNodeID, 321, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := func(d *daemon, at time.Time, accountToken string) error {
+		pose := presenceTestPose()
+		pose.Position = []float64{0, 1.38, 8}
+		session, sessionErr := newPresenceSession()
+		if sessionErr != nil {
+			return sessionErr
+		}
+		request := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), InviteTicket: code, AccountSessionToken: accountToken}
+		bindPresenceRequest(&request, d.host.ID().String(), session)
+		_, requestErr := d.presenceRequest(request, at)
+		return requestErr
+	}
+	validSession := "valid-session-token-00000000000000000000000000000000000000000000"
+	if err := join(owner, now, validSession); err != nil {
+		t.Fatalf("authenticated invite did not admit its visitor: %v", err)
+	}
+	if err := join(owner, now.Add(25*time.Hour), validSession); err != nil {
+		t.Fatalf("same authenticated visitor could not reuse expired invite: %v", err)
+	}
+	if err := join(owner, now.Add(26*time.Hour), ""); err == nil || err.Error() != "invite_invalid" {
+		t.Fatalf("expired invite admitted without the bound account: %v", err)
+	}
+}
+
 func TestPresenceWalkableSlopeUsesSelectedMovementProfile(t *testing.T) {
 	d := presenceTestDaemon(t)
 	slope := 34.0

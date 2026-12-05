@@ -2,8 +2,8 @@ const ROUTE_KEYS = Object.freeze( [ 'worldId', 'ztNodeId', 'ztGateway', 'ztNodeR
 const ROUTE_KEY_SET = new Set( ROUTE_KEYS );
 const MAX_ROUTE_PAYLOAD_CHARS = 3072;
 const MAX_ROUTE_CODE_CHARS = 4096;
-export const WORLD_INVITE_TICKET_BYTES = 10;
-export const WORLD_INVITE_TICKET_CODE_CHARS = 14;
+export const WORLD_INVITE_TICKET_SECRET_BYTES = 16;
+export const WORLD_INVITE_TICKET_CODE_CHARS = 36;
 
 function encodeBase64URL( value ) {
 	const bytes = new TextEncoder().encode( value );
@@ -40,28 +40,20 @@ function decodeBase64URLBytes( value, expectedLength ) {
 }
 
 export function isWorldInviteTicketCode( value ) {
-	return typeof value === 'string' && value.length === WORLD_INVITE_TICKET_CODE_CHARS && /^[A-Za-z0-9_-]+$/.test( value );
+	return typeof value === 'string' && /^i1-[0-9a-f]{10}-[A-Za-z0-9_-]{22}$/.test( value );
 }
 
-export function encodeWorldInviteTicket( { zeroTierNodeId, playerNumber, hash } = {} ) {
-	if ( ! /^[0-9a-f]{10}$/i.test( zeroTierNodeId || '' ) || ! Number.isInteger( playerNumber ) || playerNumber < 0 || playerNumber > 0xffff || ! /^[0-9a-f]{6}$/i.test( hash || '' ) ) throw new Error( 'Invite ticket fields are invalid' );
-	const bytes = new Uint8Array( WORLD_INVITE_TICKET_BYTES );
-	for ( let index = 0; index < 5; index ++ ) bytes[ index ] = Number.parseInt( zeroTierNodeId.slice( index * 2, index * 2 + 2 ), 16 );
-	const view = new DataView( bytes.buffer );
-	view.setUint16( 5, playerNumber, false );
-	for ( let index = 0; index < 3; index ++ ) bytes[ 7 + index ] = Number.parseInt( hash.slice( index * 2, index * 2 + 2 ), 16 );
-	return encodeBase64URLBytes( bytes );
+export function encodeWorldInviteTicket( { zeroTierNodeId, secret } = {} ) {
+	if ( ! /^[0-9a-f]{10}$/i.test( zeroTierNodeId || '' ) ) throw new Error( 'Invite ticket fields are invalid' );
+	decodeBase64URLBytes( secret, WORLD_INVITE_TICKET_SECRET_BYTES );
+	return `i1-${ zeroTierNodeId.toLowerCase() }-${ secret }`;
 }
 
 export function decodeWorldInviteTicket( code ) {
-	if ( ! isWorldInviteTicketCode( code ) ) throw new Error( 'Invite ticket has an invalid length' );
-	const bytes = decodeBase64URLBytes( code, WORLD_INVITE_TICKET_BYTES );
-	const view = new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength );
-	return {
-		zeroTierNodeId: Array.from( bytes.subarray( 0, 5 ), byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' ),
-		playerNumber: view.getUint16( 5, false ),
-		hash: Array.from( bytes.subarray( 7 ), byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' ),
-	};
+	const match = typeof code === 'string' && /^i1-([0-9a-f]{10})-([A-Za-z0-9_-]{22})$/.exec( code );
+	if ( ! match || code.length !== WORLD_INVITE_TICKET_CODE_CHARS ) throw new Error( 'Invite ticket has an invalid format' );
+	decodeBase64URLBytes( match[ 2 ], WORLD_INVITE_TICKET_SECRET_BYTES );
+	return { zeroTierNodeId: match[ 1 ], secret: match[ 2 ], ticketCode: code };
 }
 
 export function encodeWorldInviteRoute( params ) {

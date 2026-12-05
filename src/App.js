@@ -164,7 +164,7 @@ export function resolveGraphicsPriority( { isLinuxDesktop, backend = null, query
 
 export class App {
 
-	constructor( { worldPackage = null, loadDefaultWorldPackage = null, loadWorldProviders = null } = {} ) {
+	constructor( { worldPackage = null, loadDefaultWorldPackage = null, loadWorldProviders = null, accountClient = null, initialWorldLink = null } = {} ) {
 
 		this.qs = new URLSearchParams( location.search );
 		this.renderScaleOverride = renderScaleOverride( this.qs );
@@ -173,6 +173,8 @@ export class App {
 		this.worldExtensionGeneration = 0;
 		this.loadDefaultWorldPackage = loadDefaultWorldPackage;
 		this.loadWorldProviders = loadWorldProviders;
+		this.accountClient = accountClient;
+		this.initialWorldLink = initialWorldLink;
 		this.hostedQueries = new WeakMap();
 		this.localWorldExperience = worldPackage?.source?.experience || null;
 		const platform = navigator.userAgentData?.platform || navigator.platform || '';
@@ -319,7 +321,7 @@ export class App {
 	async init( onProgress = () => {} ) {
 
 		const qs = this.qs;
-		const worldLink = worldLinkFromLocation();
+		const worldLink = this.initialWorldLink || worldLinkFromLocation();
 		if ( ! worldLink && ! this.worldPackage ) {
 			if ( ! this.loadDefaultWorldPackage ) throw new Error( 'The application entry point must provide a default world package loader for local play' );
 			this.worldPackage = await this.loadDefaultWorldPackage();
@@ -331,6 +333,10 @@ export class App {
 		globalThis.__ui?.setLoadingPresentation( this.loadingTitle, this.loadingExperience );
 		if ( worldLink ) {
 			this.worldConnector = worldLink.localProvider ? new LocalRegionConnector( worldLink ) : new WorldConnector( { ...worldLink, loadWorldProviders: this.loadWorldProviders } );
+			if ( this.worldConnector.inviteTicket && this.accountClient?.signedIn ) {
+				this.worldConnector.accountSessionToken = this.accountClient.sessionToken;
+				this.worldConnector.inviteIdentityBindingPending = true;
+			}
 			this.worldManifestPromise = this.worldConnector.getManifest().then( ( manifest ) => ( { manifest } ), ( error ) => ( { error } ) );
 			this.worldManifestPromise.then( ( result ) => {
 				if ( result.manifest ) {

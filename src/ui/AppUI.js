@@ -206,11 +206,22 @@ export class AppUI {
 
 			const accountFolder = worldTab.addFolder( 'Account', { icon: 'user' } );
 			let accountControls = [];
-			const account = new AccountClient( accountConfig, () => {
+			const updateAccountConnectors = state => {
+				for ( const connector of [ app.worldConnector, app.worldPresence?.connector ] ) {
+					if ( ! connector ) continue;
+					connector.accountSessionToken = state.signedIn ? state.sessionToken : '';
+					if ( state.signedIn && connector.inviteTicket ) {
+						connector.pendingInviteTicket = connector.inviteTicket;
+						connector.inviteIdentityBindingPending = true;
+					}
+				}
 				accountFolder.refresh();
 				for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
-			} );
+			};
+			const account = app.accountClient || new AccountClient( accountConfig );
+			account.onChange = updateAccountConnectors;
 			accountFolder.addInfo( { label: 'Status', get: () => account.status } );
+			accountFolder.addInfo( { label: 'Invite identity', get: () => app.worldConnector?.inviteTicket ? 'Sign in while this invite is active to keep using its code after expiry.' : 'No account-bound invite is active.' } );
 			const signIn = accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
 				try { await account.signIn(); }
 				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
@@ -231,6 +242,7 @@ export class AppUI {
 			} } );
 			accountControls = [ [ signIn, () => ! account.signedIn ], [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
 			for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
+			if ( account.signedIn ) updateAccountConnectors( account );
 
 		}
 

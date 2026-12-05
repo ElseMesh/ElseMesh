@@ -51,6 +51,8 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 			b.handleSession(w, r)
 		case "/api/me":
 			b.handleMe(w, r)
+		case "/api/world-identity":
+			b.handleWorldIdentity(w, r)
 		case "/api/account":
 			b.handleDeleteAccount(w, r)
 		default:
@@ -98,6 +100,22 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	me := doRequest(t, server.URL+"/api/me", "GET", "https://game.example", "Bearer "+sessionResult.SessionToken, nil)
 	if me.Code != http.StatusOK {
 		t.Fatalf("authenticated account lookup status %d: %s", me.Code, me.Body.String())
+	}
+	identity := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Aprivate-world", http.MethodGet, "", "Bearer "+sessionResult.SessionToken, nil)
+	if identity.Code != http.StatusOK {
+		t.Fatalf("authenticated world identity status %d: %s", identity.Code, identity.Body.String())
+	}
+	var firstIdentity worldIdentityResponse
+	if err := json.Unmarshal(identity.Body.Bytes(), &firstIdentity); err != nil || firstIdentity.WorldID != "elsemesh:private-world" || !strings.HasPrefix(firstIdentity.Subject, "sha256:") {
+		t.Fatalf("invalid scoped world identity %+v: %v", firstIdentity, err)
+	}
+	otherWorld := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Atidewater", http.MethodGet, "", "Bearer "+sessionResult.SessionToken, nil)
+	var secondIdentity worldIdentityResponse
+	if otherWorld.Code != http.StatusOK || json.Unmarshal(otherWorld.Body.Bytes(), &secondIdentity) != nil || secondIdentity.Subject == firstIdentity.Subject {
+		t.Fatalf("world identity was not scoped to its audience: first=%+v second=%+v", firstIdentity, secondIdentity)
+	}
+	if unauthenticated := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Aprivate-world", http.MethodGet, "", "", nil); unauthenticated.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated world identity status = %d, want 401", unauthenticated.Code)
 	}
 	// The same challenge cannot establish a second session.
 	replay := postJSON(t, server.URL+"/api/session", "https://game.example", "", requestBody)

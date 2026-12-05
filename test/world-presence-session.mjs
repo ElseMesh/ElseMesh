@@ -33,6 +33,15 @@ assert.deepEqual(rendezvousOptions.providers, [ rendezvousProvider ], 'presence 
 assert.equal(rendezvousOptions.directory, rendezvousRegion.directory, 'presence preserves the Worker rendezvous directory');
 assert.doesNotThrow(() => new WorldConnector(rendezvousOptions), 'the owner presence route remains a valid gateway-less Worker rendezvous');
 rendezvousSession.dispose();
+const admissionTicket = { zeroTierNodeId: '0123456789', secret: 'AAAAAAAAAAAAAAAAAAAAAA', ticketCode: 'i1-0123456789-AAAAAAAAAAAAAAAAAAAAAA' };
+let invitePresenceOptions;
+const inviteRouteSession = new WorldPresenceSession({ connector: { ...rendezvousRegion, inviteTicket: admissionTicket, accountSessionToken: 'account-session', inviteIdentityBindingPending: true }, parent: { add() {} },
+ createConnector(value) { invitePresenceOptions = value; return { close() {} }; },
+});
+assert.deepEqual(invitePresenceOptions.inviteTicket, admissionTicket, 'the owner admission connector retains the original invite ticket');
+assert.equal(invitePresenceOptions.accountSessionToken, 'account-session', 'the owner admission connector carries the visitor account session for identity binding');
+assert.equal(invitePresenceOptions.inviteIdentityBindingPending, true, 'the owner admission connector retains the pending identity binding state');
+inviteRouteSession.dispose();
 let workerResolvedOptions;
 const workerResolvedSession = new WorldPresenceSession({ connector: { ...rendezvousRegion, providers: [] }, parent: { add() {} },
  createConnector(value) { workerResolvedOptions = value; return { close() {} }; },

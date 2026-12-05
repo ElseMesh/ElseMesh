@@ -419,9 +419,25 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		if d.inviteDataDir == "" || d.zeroTierNodeID == "" {
 			return peerResponse{}, errors.New("invite_invalid")
 		}
-		playerNumber, err := validateWorldInvite(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, now)
-		if err != nil {
-			return peerResponse{}, err
+		visitorSubject := ""
+		var inviteErr error
+		if request.AccountSessionToken != "" {
+			visitorSubject, inviteErr = d.resolveWorldVisitorSubject(d.world.WorldID, request.AccountSessionToken)
+			if inviteErr != nil {
+				if errors.Is(inviteErr, errAccountServiceUnavailable) {
+					return peerResponse{}, errAccountServiceUnavailable
+				}
+				return peerResponse{}, errAccountSessionInvalid
+			}
+		}
+		var playerNumber uint16
+		if visitorSubject != "" {
+			playerNumber, inviteErr = bindWorldInviteVisitor(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, visitorSubject, now)
+		} else {
+			playerNumber, inviteErr = validateWorldInvite(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, "", now)
+		}
+		if inviteErr != nil {
+			return peerResponse{}, errors.New("invite_invalid")
 		}
 		invitePlayerNumber = &playerNumber
 	}

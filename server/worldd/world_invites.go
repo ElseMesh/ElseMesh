@@ -12,86 +12,65 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
 const (
-	worldInviteProtocol       = "elsemesh.world-invites/1"
-	worldInviteBytes          = 10
-	worldInviteCodeChars      = 14
-	worldInviteMaxBytes       = 4 << 20
-	worldInviteInitialBackoff = 5 * time.Second
-	worldInviteMaxBackoff     = 24 * time.Hour
+	worldInviteProtocol    = "elsemesh.world-invites/2"
+	worldInviteSecretBytes = 16
+	worldInviteCodePrefix  = "i1-"
+	worldInviteCodeChars   = 36
+	worldInviteMaxBytes    = 4 << 20
 )
 
 type worldInviteTicket struct {
 	ZeroTierNodeID string `json:"zeroTierNodeId"`
-	PlayerNumber   uint16 `json:"playerNumber"`
-	Hash           string `json:"hash"`
+	Secret         string `json:"secret"`
 }
 
 type worldInviteRecord struct {
-	Hash      string `json:"hash"`
-	CreatedAt int64  `json:"createdAt"`
-	ExpiresAt int64  `json:"expiresAt"`
-	Revoked   bool   `json:"revoked,omitempty"`
-}
-
-type worldInviteRateLimit struct {
-	Failures     uint32 `json:"failures"`
-	BlockedUntil int64  `json:"blockedUntil"`
+	PlayerNumber uint16 `json:"playerNumber"`
+	CreatedAt    int64  `json:"createdAt"`
+	ExpiresAt    int64  `json:"expiresAt"`
+	BoundVisitor string `json:"boundVisitor,omitempty"`
+	Revoked      bool   `json:"revoked,omitempty"`
 }
 
 type worldInviteStore struct {
-	Protocol   string                          `json:"protocol"`
-	Invites    map[string]worldInviteRecord    `json:"invites"`
-	RateLimits map[string]worldInviteRateLimit `json:"rateLimits,omitempty"`
+	Protocol string                       `json:"protocol"`
+	Invites  map[string]worldInviteRecord `json:"invites"`
 }
 
 func encodeWorldInviteTicket(ticket worldInviteTicket) (string, error) {
-	if !validZeroTierNodeID(ticket.ZeroTierNodeID) || !validWorldInviteHash(ticket.Hash) {
+	if !validZeroTierNodeID(ticket.ZeroTierNodeID) {
 		return "", errors.New("invalid world invite ticket fields")
 	}
-	bytes := make([]byte, worldInviteBytes)
-	if _, err := hex.Decode(bytes[:5], []byte(strings.ToLower(ticket.ZeroTierNodeID))); err != nil {
-		return "", errors.New("invalid world invite HostID")
+	secret, err := base64.RawURLEncoding.Strict().DecodeString(ticket.Secret)
+	if err != nil || len(secret) != worldInviteSecretBytes || base64.RawURLEncoding.EncodeToString(secret) != ticket.Secret {
+		return "", errors.New("invalid world invite secret")
 	}
-	bytes[5] = byte(ticket.PlayerNumber >> 8)
-	bytes[6] = byte(ticket.PlayerNumber)
-	if _, err := hex.Decode(bytes[7:], []byte(strings.ToLower(ticket.Hash))); err != nil {
-		return "", errors.New("invalid world invite hash")
-	}
-	return base64.RawURLEncoding.EncodeToString(bytes), nil
+	return worldInviteCodePrefix + strings.ToLower(ticket.ZeroTierNodeID) + "-" + ticket.Secret, nil
 }
 
 func decodeWorldInviteTicket(code string) (worldInviteTicket, error) {
-	if len(code) != worldInviteCodeChars {
-		return worldInviteTicket{}, errors.New("invalid world invite ticket length")
+	if len(code) != worldInviteCodeChars || !strings.HasPrefix(code, worldInviteCodePrefix) {
+		return worldInviteTicket{}, errors.New("invalid world invite ticket format")
 	}
-	bytes, err := base64.RawURLEncoding.Strict().DecodeString(code)
-	if err != nil || len(bytes) != worldInviteBytes || base64.RawURLEncoding.EncodeToString(bytes) != code {
-		return worldInviteTicket{}, errors.New("invalid world invite ticket encoding")
+	zeroTierNodeID, secret, ok := strings.Cut(code[len(worldInviteCodePrefix):], "-")
+	if !ok || !validZeroTierNodeID(zeroTierNodeID) {
+		return worldInviteTicket{}, errors.New("invalid world invite ticket locator")
 	}
-	return worldInviteTicket{
-		ZeroTierNodeID: hex.EncodeToString(bytes[:5]),
-		PlayerNumber:   uint16(bytes[5])<<8 | uint16(bytes[6]),
-		Hash:           hex.EncodeToString(bytes[7:]),
-	}, nil
+	ticket := worldInviteTicket{ZeroTierNodeID: strings.ToLower(zeroTierNodeID), Secret: secret}
+	if _, err := encodeWorldInviteTicket(ticket); err != nil {
+		return worldInviteTicket{}, errors.New("invalid world invite ticket secret")
+	}
+	return ticket, nil
 }
 
 func validZeroTierNodeID(value string) bool {
 	if len(value) != 10 {
-		return false
-	}
-	_, err := hex.DecodeString(value)
-	return err == nil
-}
-
-func validWorldInviteHash(value string) bool {
-	if len(value) != 6 {
 		return false
 	}
 	_, err := hex.DecodeString(value)
@@ -106,23 +85,24 @@ func createWorldInvite(dataDir, zeroTierNodeID string, playerNumber uint16, expi
 	if !validZeroTierNodeID(zeroTierNodeID) || !expiresAt.After(now) {
 		return "", errors.New("invalid world invite HostID or expiry")
 	}
-	var tag [3]byte
-	if _, err := rand.Read(tag[:]); err != nil {
+	secret := make([]byte, worldInviteSecretBytes)
+	if _, err := rand.Read(secret); err != nil {
 		return "", fmt.Errorf("create invite secret: %w", err)
 	}
-	ticket := worldInviteTicket{ZeroTierNodeID: strings.ToLower(zeroTierNodeID), PlayerNumber: playerNumber, Hash: hex.EncodeToString(tag[:])}
+	ticket := worldInviteTicket{ZeroTierNodeID: strings.ToLower(zeroTierNodeID), Secret: base64.RawURLEncoding.EncodeToString(secret)}
 	code, err := encodeWorldInviteTicket(ticket)
 	if err != nil {
 		return "", err
 	}
-	secretHash := sha256.Sum256(tag[:])
-	key := strconv.FormatUint(uint64(playerNumber), 10)
+	secretHash := sha256.Sum256(secret)
+	key := hex.EncodeToString(secretHash[:])
 	err = updateWorldInviteStore(dataDir, func(store *worldInviteStore) error {
-		if existing, ok := store.Invites[key]; ok && !existing.Revoked && existing.ExpiresAt > now.Unix() {
-			return errors.New("an active invite already exists for this player number")
+		for _, existing := range store.Invites {
+			if existing.PlayerNumber == playerNumber && !existing.Revoked && existing.ExpiresAt > now.Unix() && existing.BoundVisitor == "" {
+				return errors.New("an active unclaimed invite already exists for this player number")
+			}
 		}
-		store.Invites[key] = worldInviteRecord{Hash: hex.EncodeToString(secretHash[:]), CreatedAt: now.Unix(), ExpiresAt: expiresAt.Unix()}
-		delete(store.RateLimits, key)
+		store.Invites[key] = worldInviteRecord{PlayerNumber: playerNumber, CreatedAt: now.Unix(), ExpiresAt: expiresAt.Unix()}
 		return nil
 	})
 	if err != nil {
@@ -131,47 +111,61 @@ func createWorldInvite(dataDir, zeroTierNodeID string, playerNumber uint16, expi
 	return code, nil
 }
 
-func validateWorldInvite(dataDir, zeroTierNodeID, code string, now time.Time) (uint16, error) {
+func validateWorldInvite(dataDir, zeroTierNodeID, code, visitorSubject string, now time.Time) (uint16, error) {
 	ticket, err := decodeWorldInviteTicket(code)
 	if err != nil {
 		return 0, errors.New("invite_invalid")
 	}
-	key := strconv.FormatUint(uint64(ticket.PlayerNumber), 10)
+	if !validZeroTierNodeID(zeroTierNodeID) || subtle.ConstantTimeCompare([]byte(ticket.ZeroTierNodeID), []byte(strings.ToLower(zeroTierNodeID))) != 1 {
+		return 0, errors.New("invite_invalid")
+	}
+	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
+	secretHash := sha256.Sum256(secret)
+	key := hex.EncodeToString(secretHash[:])
+	var playerNumber uint16
 	valid := false
 	err = updateWorldInviteStore(dataDir, func(store *worldInviteStore) error {
-		rate := store.RateLimits[key]
-		if now.Unix() < rate.BlockedUntil {
-			return errors.New("invite_invalid")
-		}
 		record, exists := store.Invites[key]
-		secret, decodeErr := hex.DecodeString(ticket.Hash)
-		providedHash := sha256.Sum256(secret)
-		recordHash, recordErr := hex.DecodeString(record.Hash)
-		valid = exists && recordErr == nil && decodeErr == nil && !record.Revoked && record.ExpiresAt > now.Unix() &&
-			validZeroTierNodeID(zeroTierNodeID) && subtle.ConstantTimeCompare([]byte(ticket.ZeroTierNodeID), []byte(strings.ToLower(zeroTierNodeID))) == 1 &&
-			subtle.ConstantTimeCompare(providedHash[:], recordHash) == 1
+		valid = exists && !record.Revoked && record.BoundVisitor == visitorSubject && (record.ExpiresAt > now.Unix() || visitorSubject != "")
 		if valid {
-			delete(store.RateLimits, key)
-			return nil
+			playerNumber = record.PlayerNumber
 		}
-		if rate.Failures < 32 {
-			rate.Failures++
-		}
-		backoff := worldInviteInitialBackoff
-		for attempt := uint32(1); attempt < rate.Failures && backoff < worldInviteMaxBackoff; attempt++ {
-			backoff *= 2
-			if backoff > worldInviteMaxBackoff {
-				backoff = worldInviteMaxBackoff
-			}
-		}
-		rate.BlockedUntil = now.Add(backoff).Unix()
-		store.RateLimits[key] = rate
 		return nil
 	})
 	if err != nil || !valid {
 		return 0, errors.New("invite_invalid")
 	}
-	return ticket.PlayerNumber, nil
+	return playerNumber, nil
+}
+
+func bindWorldInviteVisitor(dataDir, zeroTierNodeID, code, visitorSubject string, now time.Time) (uint16, error) {
+	if visitorSubject == "" || len(visitorSubject) > 160 {
+		return 0, errors.New("invite_identity_invalid")
+	}
+	ticket, err := decodeWorldInviteTicket(code)
+	if err != nil || !validZeroTierNodeID(zeroTierNodeID) || subtle.ConstantTimeCompare([]byte(ticket.ZeroTierNodeID), []byte(strings.ToLower(zeroTierNodeID))) != 1 {
+		return 0, errors.New("invite_invalid")
+	}
+	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
+	secretHash := sha256.Sum256(secret)
+	key := hex.EncodeToString(secretHash[:])
+	var playerNumber uint16
+	valid := false
+	err = updateWorldInviteStore(dataDir, func(store *worldInviteStore) error {
+		record, exists := store.Invites[key]
+		if !exists || record.Revoked || record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundVisitor == "" && record.ExpiresAt <= now.Unix() {
+			return nil
+		}
+		record.BoundVisitor = visitorSubject
+		store.Invites[key] = record
+		playerNumber = record.PlayerNumber
+		valid = true
+		return nil
+	})
+	if err != nil || !valid {
+		return 0, errors.New("invite_invalid")
+	}
+	return playerNumber, nil
 }
 
 func updateWorldInviteStore(dataDir string, update func(*worldInviteStore) error) error {
@@ -191,7 +185,7 @@ func updateWorldInviteStore(dataDir string, update func(*worldInviteStore) error
 		return fmt.Errorf("lock world invite state: %w", err)
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	store := worldInviteStore{Protocol: worldInviteProtocol, Invites: map[string]worldInviteRecord{}, RateLimits: map[string]worldInviteRateLimit{}}
+	store := worldInviteStore{Protocol: worldInviteProtocol, Invites: map[string]worldInviteRecord{}}
 	contents, err := os.ReadFile(path)
 	if err == nil {
 		if len(contents) > worldInviteMaxBytes {
@@ -199,9 +193,6 @@ func updateWorldInviteStore(dataDir string, update func(*worldInviteStore) error
 		}
 		if err := json.Unmarshal(contents, &store); err != nil || store.Protocol != worldInviteProtocol || store.Invites == nil {
 			return errors.New("world invite store is invalid")
-		}
-		if store.RateLimits == nil {
-			store.RateLimits = map[string]worldInviteRateLimit{}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read world invite store: %w", err)

@@ -32,6 +32,13 @@ function directWorldPathError( message, reason, cause = undefined ) {
 	return error;
 }
 
+function worldPublicPathUnavailable( error ) {
+	const unavailable = new Error( `Could not connect to the world gateway: ${error.message}`, { cause: error } );
+	unavailable.code = 'WORLD_PUBLIC_PATH_UNAVAILABLE';
+	unavailable.reason = 'GATEWAY_UNREACHABLE';
+	return unavailable;
+}
+
 function throwIfAborted( signal ) {
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 }
@@ -200,7 +207,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
@@ -213,9 +220,12 @@ export class WorldConnector {
 		this.zeroTierNodeId = zeroTierNodeId;
 		this.zeroTierNetworkId = zeroTierNetworkId;
 		if ( inviteTicket ) {
-			invariant( inviteTicket.zeroTierNodeId === zeroTierNodeId && /^[0-9a-f]{6}$/.test( inviteTicket.hash || '' ) && Number.isInteger( inviteTicket.playerNumber ) && inviteTicket.playerNumber >= 0 && inviteTicket.playerNumber <= 0xffff, 'Invite ticket does not match the configured ZeroTier HostID' );
+			invariant( inviteTicket.zeroTierNodeId === zeroTierNodeId && typeof inviteTicket.secret === 'string' && typeof inviteTicket.ticketCode === 'string', 'Invite ticket does not match the configured ZeroTier HostID' );
 		}
-		this.pendingInviteTicket = inviteTicket ? encodeWorldInviteTicket( inviteTicket ) : '';
+		this.inviteTicket = inviteTicket ? inviteTicket.ticketCode : '';
+		this.pendingInviteTicket = this.inviteTicket;
+		this.accountSessionToken = accountSessionToken;
+		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
 		this.zeroTierGateway = zeroTierGateway ? new URL( zeroTierGateway ).origin : '';
 		this.zeroTierNodeRecord = zeroTierNodeRecord;
 		this.nodeId = nodeId || '';
@@ -350,10 +360,12 @@ export class WorldConnector {
 	async updatePresence( pose, { signal, spawnCandidates } = {} ) {
 		validatePresencePose( pose );
 		if ( spawnCandidates !== undefined && ( ! Array.isArray( spawnCandidates ) || spawnCandidates.length < 1 || spawnCandidates.length > 1024 || spawnCandidates.some( ( position ) => ! Array.isArray( position ) || position.length !== 3 || ! position.every( ( value ) => Number.isFinite( value ) && Math.abs( value ) <= 100000 ) ) ) ) throw new Error( 'Invalid world spawn candidates' );
-		const inviteTicket = this.pendingInviteTicket;
-		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ), ...( inviteTicket ? { inviteTicket } : {} ) }, { signal } );
+		const inviteTicket = this.pendingInviteTicket || this.inviteIdentityBindingPending ? this.inviteTicket : '';
+		const accountSessionToken = inviteTicket && this.inviteIdentityBindingPending ? this.accountSessionToken : '';
+		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ), ...( inviteTicket ? { inviteTicket } : {} ), ...( accountSessionToken ? { accountSessionToken } : {} ) }, { signal } );
 		invariant( reply.type === 'presence' && reply.worldId === this.worldId && typeof reply.playerId === 'string' && Array.isArray( reply.players ), 'Invalid player presence response' );
 		this.pendingInviteTicket = '';
+		this.inviteIdentityBindingPending = false;
 		if ( reply.contentCapability !== undefined ) {
 			invariant( typeof reply.contentCapability === 'string' && /^[a-f0-9]{64}$/.test( reply.contentCapability ), 'Invalid world content capability' );
 			this.contentCapability = reply.contentCapability;
@@ -726,7 +738,9 @@ export class WorldConnector {
 			url.pathname = this.rendezvous
 				? `/v1/signal/${this.zeroTierNetworkId}/${this.zeroTierNodeId}/${encodeURIComponent( this.worldId )}`
 				: '/gateway';
-			const socket = this.socket = new WebSocket( url );
+			let socket;
+			try { socket = this.socket = new WebSocket( url ); }
+			catch ( error ) { reject( worldPublicPathUnavailable( error ) ); return; }
 			let connected = false;
 			let settled = false;
 			const cleanup = () => { clearTimeout( timeout ); signal?.removeEventListener( 'abort', abort ); };
@@ -739,7 +753,7 @@ export class WorldConnector {
 				reject( error );
 			};
 			const abort = () => failConnect( signal.reason || new DOMException( 'Aborted', 'AbortError' ) );
-			const timeout = setTimeout( () => failConnect( new Error( 'World gateway connection timed out' ) ), 20000 );
+			const timeout = setTimeout( () => failConnect( worldPublicPathUnavailable( new Error( 'World gateway connection timed out' ) ) ), 20000 );
 			const failPending = ( error ) => {
 				for ( const pending of this.pending.values() ) { clearTimeout( pending.timeout ); pending.reject( error ); }
 				this.pending.clear();
@@ -771,14 +785,14 @@ export class WorldConnector {
 				else pending.resolve( response );
 			} );
 			socket.addEventListener( 'error', () => {
-				const error = new Error( 'World gateway connection failed' );
+			const error = worldPublicPathUnavailable( new Error( 'World gateway connection failed' ) );
 				failConnect( error );
 				failPending( error );
 			}, { once: true } );
 			socket.addEventListener( 'close', () => {
 				cleanup();
 				this.socket = null;
-				const error = new Error( connected ? 'World gateway connection closed' : 'World gateway closed before connecting' );
+				const error = connected ? new Error( 'World gateway connection closed' ) : worldPublicPathUnavailable( new Error( 'World gateway closed before connecting' ) );
 				if ( ! connected ) failConnect( error );
 				failPending( error );
 			}, { once: true } );

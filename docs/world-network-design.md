@@ -15,14 +15,14 @@ session advertisement. Keep `worldId`, ElseMesh HostID, ZeroTier Host ID
 (called NodeID in its API/config), and ZeroTier network ID distinct. ElseMesh
 HostID and `worldId` are the normal discovery identities. The plain
 `elsemesh.org` entry remains a single-user experience and does not ask the
-visitor to join ZeroTier. Opening `elsemesh.org?invite=...` shows the shared
-ElseMesh ZeroTier network ID and join instructions before loading the invited
-world; the network ID comes from client configuration and is not copied into
-the invite. A visitor joins once on the device; participating worlds use that
-same network so the route is already available before portal travel.
-World-level admission and player authorization remain separate from ZeroTier
-membership. The Worker carries lookup and signaling traffic only, not world
-content.
+visitor to join ZeroTier. An invite first tries its signed private route when
+available and the normal public provider/rendezvous route. ZeroTier join help
+appears only after a route failure where the shared network could provide an
+alternative. The network ID comes from client configuration and is not copied
+into the invite. A visitor joins the one shared ElseMesh network once on the
+device; worlds do not each require a separate network. World-level admission
+and player authorization remain separate from network membership. The Worker
+carries lookup and signaling traffic only, not world content.
 
 ZeroTier roots establish overlay paths; they do not register ElseMesh worlds
 or authorize world membership. A ZeroTier NodeID identifies a ZeroTier node,
@@ -704,8 +704,9 @@ port after the visitor joins the shared network. The Worker remains outside
 the world-data path. Include both address families in the registration when
 available so the client can try IPv4 or IPv6; the current signed record
 publishes one selected private gateway and needs extension for full dual-stack
-lookup. Invite onboarding shows the hardcoded network ID before loading the
-world. Browser-side ztlib remains unnecessary.
+lookup. Invite onboarding shows the shared network ID only when the normal
+route has failed and ZeroTier may provide an alternative. Browser-side ztlib
+remains unnecessary.
 
 Treat the private HTTP/WebSocket route as best-effort from an HTTPS browser.
 A live hosted-browser check reached the production HostID lookup and loaded

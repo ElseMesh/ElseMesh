@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -29,20 +30,23 @@ import (
 )
 
 const (
-	accountIDDomain   = "elsemesh.google-account.v1\n"
-	proofDomain       = "elsemesh.account-proof/1\n"
-	maxRequestBytes   = 16 << 10
-	challengeTTL      = 5 * time.Minute
-	sessionTTL        = 15 * time.Minute
-	clockSkew         = 5 * time.Minute
-	maxAccounts       = 100000
-	maxKeysPerAccount = 64
-	maxStoredKeys     = 250000
-	maxSessions       = 8192
-	maxStoreBytes     = 64 << 20
+	accountIDDomain    = "elsemesh.google-account.v1\n"
+	worldVisitorDomain = "elsemesh.world-visitor/1\n"
+	proofDomain        = "elsemesh.account-proof/1\n"
+	maxRequestBytes    = 16 << 10
+	challengeTTL       = 5 * time.Minute
+	sessionTTL         = 15 * time.Minute
+	clockSkew          = 5 * time.Minute
+	maxAccounts        = 100000
+	maxKeysPerAccount  = 64
+	maxStoredKeys      = 250000
+	maxSessions        = 8192
+	maxStoreBytes      = 64 << 20
 )
 
 var buildRevision = "development"
+
+var worldIDPattern = regexp.MustCompile(`^elsemesh:[a-zA-Z0-9._-]{1,128}$`)
 
 type tokenVerifier interface {
 	Validate(context.Context, string, string) (*idtoken.Payload, error)
@@ -115,6 +119,11 @@ type sessionResponse struct {
 	AccountKeyFingerprint string `json:"accountKeyFingerprint"`
 }
 
+type worldIdentityResponse struct {
+	WorldID string `json:"worldId"`
+	Subject string `json:"subject"`
+}
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -167,6 +176,7 @@ func run() error {
 	mux.HandleFunc("GET /api/challenge", b.handleChallenge)
 	mux.HandleFunc("POST /api/session", b.handleSession)
 	mux.HandleFunc("GET /api/me", b.handleMe)
+	mux.HandleFunc("GET /api/world-identity", b.handleWorldIdentity)
 	mux.HandleFunc("DELETE /api/me/key", b.handleRemoveKey)
 	mux.HandleFunc("POST /api/logout", b.handleLogout)
 	mux.HandleFunc("DELETE /api/account", b.handleDeleteAccount)
@@ -519,6 +529,18 @@ func (b *broker) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"accountKeyFingerprint": session.fingerprint, "accountKeys": b.store.keys(session.accountID), "expiresAt": session.expiresAt.Unix()})
+}
+
+func (b *broker) handleWorldIdentity(w http.ResponseWriter, r *http.Request) {
+	active, ok := b.sessionFromRequest(r)
+	worldID := r.URL.Query().Get("worldId")
+	if !ok || !worldIDPattern.MatchString(worldID) || len(r.URL.Query()["worldId"]) != 1 {
+		http.Error(w, "world account identity unavailable", http.StatusUnauthorized)
+		return
+	}
+	subjectDigest := sha256.Sum256([]byte(worldVisitorDomain + worldID + "\n" + active.accountID))
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, worldIdentityResponse{WorldID: worldID, Subject: "sha256:" + hex.EncodeToString(subjectDigest[:])})
 }
 
 func (b *broker) handleLogout(w http.ResponseWriter, r *http.Request) {

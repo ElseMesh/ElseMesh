@@ -2,6 +2,8 @@ const DIRECTORY_NAME = 'elsemesh-local-region-cache-v1';
 const MAX_CACHE_BYTES = 42 * 1024 * 1024 * 1024;
 const MIN_STORAGE_RESERVE_BYTES = 512 * 1024 * 1024;
 const MAX_PENDING_WRITE_BYTES = 768 * 1024 * 1024;
+const MIN_CACHE_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_CACHE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const INDEX_RECONCILE_MS = 5 * 60 * 1000;
 // Entry metadata is authoritative and reconciled on open. Keep the first snapshot quick,
 // then coalesce cache bursts to avoid repeatedly serializing every entry.
@@ -10,14 +12,18 @@ const INDEX_WRITE_INTERVAL_MS = 30 * 1000;
 const MAX_INDEX_BYTES = 64 * 1024 * 1024;
 const MAX_INDEX_ENTRIES = 1_000_000;
 const RECENCY_WRITE_INTERVAL_MS = 30 * 1000;
-const CACHE_SCHEMA = 1;
+const CACHE_SCHEMA = 2;
 const INDEX_FILE_NAME = 'index.json';
 const INDEX_SCHEMA = 1;
 const DIGEST = /^[0-9a-f]{64}$/;
 const CACHE_ID = /^[0-9a-f]{64}$/;
 
 function validMetadata( metadata, id ) {
-	return metadata?.schema === CACHE_SCHEMA && metadata.id === id && CACHE_ID.test( id || '' ) && Number.isSafeInteger( metadata.bytes ) && metadata.bytes >= 0 && ( metadata.digest === null || DIGEST.test( metadata.digest || '' ) ) && Number.isFinite( metadata.lastUsed );
+	return metadata?.schema === CACHE_SCHEMA && metadata.id === id && CACHE_ID.test( id || '' ) && Number.isSafeInteger( metadata.bytes ) && metadata.bytes >= 0 && ( metadata.digest === null || DIGEST.test( metadata.digest || '' ) ) && Number.isFinite( metadata.lastUsed ) && Number.isFinite( metadata.cachedAt );
+}
+
+function expired( metadata, now = Date.now() ) {
+	return now - metadata.cachedAt >= MAX_CACHE_AGE_MS;
 }
 
 async function sha256Hex( value ) {
@@ -116,6 +122,13 @@ export class LocalRegionDiskCache {
 						indexed.set( metadata.id, metadata );
 					}
 					for ( const [ id, metadata ] of indexed ) {
+						if ( expired( metadata ) ) {
+							await this.#removeFiles( id );
+							dataFiles.delete( id );
+							metadataFiles.delete( id );
+							indexChanged = true;
+							continue;
+						}
 						if ( ! dataFiles.has( id ) || ! metadataFiles.has( id ) ) {
 							await this.#removeFiles( id );
 							dataFiles.delete( id );
@@ -143,7 +156,7 @@ export class LocalRegionDiskCache {
 				try {
 					const handle = await this.directory.getFileHandle( `${id}.meta` );
 					const metadata = JSON.parse( await ( await handle.getFile() ).text() );
-					if ( ! validMetadata( metadata, id ) || ! dataFiles.has( id ) ) throw new Error( 'Invalid or incomplete local region cache entry' );
+					if ( ! validMetadata( metadata, id ) || ! dataFiles.has( id ) || expired( metadata ) ) throw new Error( 'Invalid, expired, or incomplete local region cache entry' );
 					this.entries.set( id, metadata );
 					this.cachedBytes += metadata.bytes;
 					this.lastUsed = Math.max( this.lastUsed, metadata.lastUsed );
@@ -159,7 +172,7 @@ export class LocalRegionDiskCache {
 				try {
 					const handle = await this.directory.getFileHandle( `${id}.meta` );
 					const metadata = JSON.parse( await ( await handle.getFile() ).text() );
-					if ( ! validMetadata( metadata, id ) || ! dataFiles.has( id ) ) throw new Error( 'Invalid or incomplete local region cache entry' );
+					if ( ! validMetadata( metadata, id ) || ! dataFiles.has( id ) || expired( metadata ) ) throw new Error( 'Invalid, expired, or incomplete local region cache entry' );
 					this.entries.set( id, metadata );
 					this.cachedBytes += metadata.bytes;
 					this.lastUsed = Math.max( this.lastUsed, metadata.lastUsed );
@@ -233,6 +246,11 @@ export class LocalRegionDiskCache {
 				if ( this.indexDirty ) this.#scheduleIndexWrite();
 				return null;
 			}
+		}
+		if ( expired( metadata ) ) {
+			await this.#removeEntry( id );
+			if ( this.indexDirty ) this.#scheduleIndexWrite();
+			return null;
 		}
 		try {
 			const handle = await this.directory.getFileHandle( `${id}.bin` );
@@ -322,12 +340,17 @@ export class LocalRegionDiskCache {
 					}
 					const id = await this.#idFor( assetId );
 					const existing = this.entries.get( id );
-					await this.#evictTo( Math.max( 0, this.budgetBytes - bytes.byteLength + ( existing?.bytes || 0 ) ), id );
+					const targetBytes = Math.max( 0, this.budgetBytes - bytes.byteLength + ( existing?.bytes || 0 ) );
+					await this.#evictTo( targetBytes, id );
+					if ( this.cachedBytes > targetBytes ) {
+						storedAll = false;
+						continue;
+					}
 					let stored = false;
 					for ( let attempts = 0; attempts < 3 && ! stored; attempts ++ ) {
 						try {
 							await writeFile( this.directory, `${id}.bin`, bytes );
-							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ) };
+							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, cachedAt: existing?.cachedAt || Date.now(), lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ) };
 							await this.#writeMetadata( metadata );
 							this.entries.set( id, metadata );
 							this.cachedBytes = this.cachedBytes - ( existing?.bytes || 0 ) + bytes.byteLength;
@@ -424,8 +447,9 @@ export class LocalRegionDiskCache {
 	}
 
 	async #evictOldest( preserveId = '' ) {
+		const minimumAgeCutoff = Date.now() - MIN_CACHE_AGE_MS;
 		const oldest = [ ...this.entries.entries() ]
-			.filter( ( [ id ] ) => id !== preserveId )
+			.filter( ( [ id, metadata ] ) => id !== preserveId && metadata.cachedAt <= minimumAgeCutoff )
 			.sort( ( a, b ) => a[ 1 ].lastUsed - b[ 1 ].lastUsed )[ 0 ];
 		if ( ! oldest ) return false;
 		await this.#removeEntry( oldest[ 0 ] );

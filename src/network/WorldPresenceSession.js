@@ -43,6 +43,9 @@ function ownerConnectionOptions( connector ) {
   gateway: providers.length ? '' : validGatewayForCurrentPage( connector.gateway ) ? connector.gateway : '',
   providers,
   directory: connector.directory || '',
+  inviteTicket: connector.inviteTicket || null,
+  accountSessionToken: connector.accountSessionToken || '',
+  inviteIdentityBindingPending: connector.inviteIdentityBindingPending === true,
  };
  if ( isOwnerProvider && connector.zeroTierNodeId ) {
   options.zeroTierNodeId = connector.zeroTierNodeId;

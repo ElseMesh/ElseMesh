@@ -167,7 +167,7 @@ export function inviteZeroTierNetworkId( pageURL = globalThis.location?.href ) {
 		if ( inviteCodes.length !== 1 || [ ...WORLD_INVITE_ROUTE_KEYS, 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => page.searchParams.has( key ) ) || page.searchParams.has( 'localProvider' ) || page.searchParams.has( 'localMap' ) ) throw new Error( 'Compact invites cannot be combined with separate world or local-provider route parameters' );
 		if ( isWorldInviteTicketCode( inviteCodes[ 0 ] ) ) {
 			decodeWorldInviteTicket( inviteCodes[ 0 ] );
-			return DEFAULT_ZEROTIER_NETWORK_ID;
+			return null;
 		}
 		const params = decodeWorldInviteRoute( inviteCodes[ 0 ] );
 		return params.has( 'ztNodeId' ) ? DEFAULT_ZEROTIER_NETWORK_ID : null;
