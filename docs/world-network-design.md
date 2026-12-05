@@ -9,15 +9,19 @@ details and limits live in [world-network-protocol.md](world-network-protocol.md
 
 ### World hosts and dynamic region providers
 
-Keep browser-visible world data minimal for every provider type: signed static
-packages, bridge-backed providers, and future providers. Send the metadata
-needed to verify the world and render or simulate the player's currently
-selected experience, then stream other content when `worldd` selects it for
-the admitted player. Do not add redundant totals (such as a total region
-count), complete indexes, or unrelated catalogs to browser-facing manifests,
-descriptors, or invite responses. Required signed world data remains
-verifiable; this rule concerns unnecessary inventory and metadata, not
-weakening signature or content-integrity checks.
+For every provider type—signed static packages, bridge-backed worlds, and
+future providers—schedule content by importance and whether the browser
+already has the exact verified bytes cached. Prioritize collision and movement
+safety data, then the current view, then reachable movement lookahead, and
+later visual refinement or background content. A cache hit should avoid a
+download and should not displace more important uncached data. The browser
+already knows its own cache; if server scheduling needs that information,
+exchange bounded hints for relevant content IDs rather than a full browser
+cache inventory. Send the metadata needed to verify and use selected content,
+but do not add redundant totals (such as total region count), complete
+provider indexes, or unrelated catalogs to browser-facing manifests,
+descriptors, or invite responses. Preserve signatures and content-integrity
+checks for all data that is sent.
 
 Use the stable ElseMesh profile PeerID derived from its persistent `node.key`
 as the world **HostID**. Bind it to `worldId` in an owner-signed provider or
