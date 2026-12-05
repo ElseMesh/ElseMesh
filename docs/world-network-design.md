@@ -12,8 +12,11 @@ details and limits live in [world-network-protocol.md](world-network-protocol.md
 For every provider type—signed static packages, bridge-backed worlds, and
 future providers—schedule content by importance and whether the browser
 already has the exact verified bytes cached. Prioritize collision and movement
-safety data, then the current view, then reachable movement lookahead, and
-later visual refinement or background content. A cache hit should avoid a
+safety data at the player's current location, then visible content and the
+reachable movement frontier. Nearby portal destinations also become important
+as the player approaches them, so prepare their preview and crossing data in
+time. Predicted-next-location data is less important than current-location or
+portal-crossing data already retained in cache. A cache hit should avoid a
 download and should not displace more important uncached data. The browser
 already knows its own cache; if server scheduling needs that information,
 exchange bounded hints for relevant content IDs rather than a full browser
@@ -22,6 +25,17 @@ but do not add redundant totals (such as total region count), complete
 provider indexes, or unrelated catalogs to browser-facing manifests,
 descriptors, or invite responses. Preserve signatures and content-integrity
 checks for all data that is sent.
+
+World size changes how much content can be fetched early. A small world may
+fetch all required content when its verified byte cost fits within the
+browser's available cache budget without evicting data of equal or higher
+importance. A large world should stream progressively and keep cache admission
+focused on the player's location, reachable movement, and nearby portal
+destinations. The browser owns cross-world cache admission and eviction,
+because `worldd` cannot know which bytes in a particular browser profile are
+more valuable. Rank retained content by spatial relevance and safety first;
+use recency to order entries of similar importance. Cache policy and prefetch
+must be bounded by byte budgets, not by region counts.
 
 Use the stable ElseMesh profile PeerID derived from its persistent `node.key`
 as the world **HostID**. Bind it to `worldId` in an owner-signed provider or
@@ -440,6 +454,10 @@ For browser encoded bytes, RAM promotion is an additional working copy and
 does not remove the OPFS copy. RAM and OPFS have independent budgets but use
 the same least-recently-requested eviction signal. A RAM hit refreshes OPFS
 recency at most once per entry per 30 seconds to limit metadata I/O. The
+current browser byte caches use LRU and do not yet preserve the location- and
+portal-based importance described above; priority-aware admission and eviction
+remain an implementation gap. Whole-world prefetch must not evict content
+needed at the player's current location or for a nearby portal crossing. The
 current RAM budget uses `navigator.deviceMemory` only as a coarse physical-RAM
 hint: 64 MiB per reported GiB (one sixteenth of the hint), split 80/20 between
 full responses and byte ranges, with a 64 MiB floor and 1 GiB ceiling. For
