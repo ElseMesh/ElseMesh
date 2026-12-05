@@ -224,7 +224,8 @@ func newRegionProviderGateway(rawURL, expectedWorldID string, allowedOrigins map
 	proxy.Transport = transport
 	proxy.FlushInterval = -1
 	proxy.ModifyResponse = gateway.validateProviderResponse
-	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+	proxy.ErrorHandler = func(w http.ResponseWriter, request *http.Request, err error) {
+		log.Printf("local region provider proxy failed: method=%s path=%q: %v", request.Method, request.URL.Path, err)
 		http.Error(w, "local region provider unavailable", http.StatusBadGateway)
 	}
 	gateway.proxy = proxy
