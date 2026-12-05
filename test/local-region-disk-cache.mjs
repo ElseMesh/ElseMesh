@@ -132,6 +132,7 @@ try {
 	const lruCMetadata = JSON.parse( new TextDecoder().decode( files.get( `${lruCId}.meta` ) ) );
 	lruCMetadata.cachedAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
 	files.set( `${lruCId}.meta`, new TextEncoder().encode( JSON.stringify( lruCMetadata ) ) );
+	cache.entries.get( lruCId ).cachedAt = lruCMetadata.cachedAt;
 	assert.equal( await cache.get( 'lru-c' ), null, 'entries older than the 30-day retention cap are evicted even when recently used' );
 	quota = 4 * 1024 ** 3;
 	baseUsage = 0;

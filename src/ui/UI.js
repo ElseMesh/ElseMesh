@@ -3650,12 +3650,12 @@ export class UI {
 			const networkId = connectionHelp?.zeroTierNetworkId;
 			if ( /^[0-9a-f]{16}$/.test( networkId || '' ) ) {
 				const heading = document.createElement( 'h2' );
-				heading.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'GATEWAY_UNREACHABLE' ? 'Could not reach this world’s public gateway' : 'Try ElseMesh’s shared ZeroTier network';
+				heading.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'Try ElseMesh’s shared ZeroTier network';
 				const explanation = document.createElement( 'p' );
 				explanation.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED'
 					? 'This connection requires WebRTC, which this browser does not provide. Try a current version of Chrome, Firefox, or Edge.'
-					: connectionHelp.reason === 'GATEWAY_UNREACHABLE'
-						? 'The browser could not reach the world over its public connection. This can happen when the host is offline or the network blocks that route. This invite also advertises a private ZeroTier gateway; joining the owner’s network may provide another route.'
+					: connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE'
+						? 'The browser could not establish the public route to this world. The host may be offline or this network may block the route. The resolver also advertised a private ZeroTier gateway; joining ElseMesh’s shared network may provide another path.'
 						: 'The direct WebRTC connection could not be established. Join ElseMesh’s shared ZeroTier network on your device and retry. You can use the same network for all participating worlds.';
 				const idRow = document.createElement( 'div' );
 				idRow.className = 'loader-connection-id';

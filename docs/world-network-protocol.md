@@ -269,8 +269,9 @@ merely by receiving a Host ID; it uses the device's existing OS route. An
 `i1-` invite first tries its signed private route when one is available, then
 the public provider/rendezvous route. It does not show ZeroTier onboarding
 before attempting those routes. The UI offers ZeroTier help when the
-rendezvous answers but direct WebRTC fails, or when a public gateway connection
-fails after the resolver supplied a signed private ZeroTier gateway. It does
+rendezvous answers but direct WebRTC fails, or when the public WebSocket path
+cannot be established after the resolver supplied a signed private ZeroTier
+gateway. It does
 not infer that the browser is generally offline: DNS, a captive portal, a down
 host, or a blocked endpoint can look similar. If the resolver itself is
 unreachable, the browser may not know a private gateway address and does not

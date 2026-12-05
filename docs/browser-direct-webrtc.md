@@ -148,7 +148,7 @@ overlay.
   retrying it through that Tunnel.
 - When a rendezvous answers but direct ICE cannot establish the world-data
   channel, show an actionable fallback for the shared ElseMesh ZeroTier
-  network. Also show it when the public gateway cannot be opened and the
+  network. Also show it when the public WebSocket path cannot be opened and the
   resolver supplied a signed private ZeroTier gateway. Include the shared
   network ID, copy support, platform join steps and retry. A visitor joins this
   network once for all worlds; the world owner still controls admission through

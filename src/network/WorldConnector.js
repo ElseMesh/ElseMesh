@@ -33,9 +33,9 @@ function directWorldPathError( message, reason, cause = undefined ) {
 }
 
 function worldPublicPathUnavailable( error ) {
-	const unavailable = new Error( `Could not connect to the world gateway: ${error.message}`, { cause: error } );
+	const unavailable = new Error( `Could not connect using the public world route: ${error.message}`, { cause: error } );
 	unavailable.code = 'WORLD_PUBLIC_PATH_UNAVAILABLE';
-	unavailable.reason = 'GATEWAY_UNREACHABLE';
+	unavailable.reason = 'PUBLIC_PATH_UNAVAILABLE';
 	return unavailable;
 }
 
