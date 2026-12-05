@@ -1,5 +1,4 @@
 import { icon, brandMark } from './icons.js';
-import { builtInWorldURL, clearHomeWorld, getHomeWorld, listVisitedWorlds, parseWorldInviteURL, setHomeWorld } from '../network/WorldLauncher.js';
 import { navigationMapLayer, navigationMapPosition, normalizeNavigationHeading } from './NavigationMap.js';
 
 // ElseMesh UI: settings panel (tabs → folders → controls), HUD, help,
@@ -2305,22 +2304,7 @@ export class UI {
 				${ brandMark( 'em-start-mark' ) }
 				<div class="em-start-title">ELSEMESH</div>
 				<button type="button" class="em-start-cta"><span class="em-start-pulse" aria-hidden="true"></span>${ icon( 'mouse' ) }<span>Tap or click to explore</span></button>
-				<button type="button" class="em-start-world-toggle" aria-expanded="false" aria-controls="em-world-picker">Choose a ThruHold</button>
-				<section id="em-world-picker" class="em-world-picker" aria-label="Choose a ThruHold" hidden>
-					<h2>Choose a ThruHold</h2>
-					<div class="em-world-options">
-						<button type="button" class="em-world-option em-world-default"><span>Original island (offline)</span><small>Complete procedural example</small></button>
-					</div>
-					<p class="em-world-empty" hidden>No hosted ThruHolds saved yet. Open an invite to add one here.</p>
-					<form class="em-world-invite-form">
-						<label for="em-world-invite-url">Open an invite</label>
-						<div class="em-world-invite-row"><input id="em-world-invite-url" name="invite" type="text" inputmode="url" autocomplete="url" placeholder="Invite URL, ThruHold ID, or ZeroTier ID" required /><button type="submit">Open</button></div>
-						<p class="em-world-invite-error" role="status" aria-live="polite"></p>
-					</form>
-					<button type="button" class="em-world-picker-close">Done</button>
-				</section>
 				<div class="em-start-touch-hint">Left stick moves · right stick looks · tap action prompts</div>
-				<div class="em-start-controller-hint">Xbox: left stick moves · right stick looks · A jump · X interact · LB sprint</div>
 				<div class="em-start-keys">
 					<span><span class="em-wasd"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Move</span>
 					<span><span class="em-look-inputs">${ ARROW_KEY_LAYOUT }<kbd class="em-kbd-ico">${ icon( 'mouse' ) }</kbd></span>Look</span>
@@ -2330,86 +2314,6 @@ export class UI {
 				</div>
 			</div>`;
 		this.root.append( el );
-		this.startWorldPicker = el.querySelector( '.em-world-picker' );
-		this.startWorldToggle = el.querySelector( '.em-start-world-toggle' );
-		this.startWorldOptions = el.querySelector( '.em-world-options' );
-		this.startWorldEmpty = el.querySelector( '.em-world-empty' );
-		this.startWorldInviteForm = el.querySelector( '.em-world-invite-form' );
-		this.startWorldInviteInput = el.querySelector( '#em-world-invite-url' );
-		this.startWorldInviteError = el.querySelector( '.em-world-invite-error' );
-		this.startWorldToggle.addEventListener( 'click', () => {
-
-			const open = this.startWorldPicker.hidden;
-			this.startWorldPicker.hidden = ! open;
-			this.startWorldToggle.setAttribute( 'aria-expanded', String( open ) );
-			if ( open ) this._refreshWorldPicker();
-
-		} );
-		el.querySelector( '.em-world-default' ).addEventListener( 'click', () => {
-			const url = new URL( builtInWorldURL() );
-			if ( getHomeWorld() ) url.searchParams.set( 'example', '1' );
-			window.location.assign( url.href );
-		} );
-		el.querySelector( '.em-world-picker-close' ).addEventListener( 'click', () => {
-
-			this.startWorldPicker.hidden = true;
-			this.startWorldToggle.setAttribute( 'aria-expanded', 'false' );
-			this.startWorldToggle.focus();
-
-		} );
-		this.startWorldPicker.addEventListener( 'keydown', ( event ) => {
-
-			if ( event.key !== 'Escape' ) return;
-			this.startWorldPicker.hidden = true;
-			this.startWorldToggle.setAttribute( 'aria-expanded', 'false' );
-			this.startWorldToggle.focus();
-
-		} );
-		this.startWorldInviteForm.addEventListener( 'submit', ( event ) => {
-
-			event.preventDefault();
-			this.startWorldInviteError.textContent = '';
-			try {
-
-				window.location.assign( parseWorldInviteURL( this.startWorldInviteInput.value ) );
-
-			} catch ( error ) {
-
-				this.startWorldInviteError.textContent = error.message;
-
-			}
-
-		} );
-
-	}
-
-	_refreshWorldPicker() {
-
-		for ( const row of [ ...this.startWorldOptions.querySelectorAll( '.em-world-option-row' ) ] ) row.remove();
-		for ( const option of [ ...this.startWorldOptions.querySelectorAll( '.em-world-option:not(.em-world-default)' ) ] ) option.remove();
-		const visited = listVisitedWorlds();
-		const home = getHomeWorld();
-		this.startWorldEmpty.hidden = visited.length > 0;
-		for ( const world of visited ) {
-
-			const row = h( 'div', 'em-world-option-row' );
-			const open = h( 'button', 'em-world-option', { type: 'button' } );
-			open.append( h( 'span', '', { text: world.title } ), h( 'small', '', { text: `Hosted ThruHold · ${world.worldId}` } ) );
-			open.addEventListener( 'click', () => { window.location.assign( world.url ); } );
-			const isHome = home?.url === world.url;
-			const homeButton = h( 'button', 'em-world-home', { type: 'button', text: isHome ? 'Clear home' : 'Set as home' } );
-			homeButton.setAttribute( 'aria-label', isHome ? `Clear ${world.title} as my home ThruHold` : `Set ${world.title} as my home ThruHold` );
-			homeButton.addEventListener( 'click', () => {
-				const saved = isHome ? clearHomeWorld() : setHomeWorld( world );
-				if ( ! saved ) { this.toast( 'Could not save the home ThruHold in this browser', 3200 ); return; }
-				this.toast( isHome ? 'Home ThruHold cleared' : `${world.title} is your home ThruHold` );
-				this._refreshWorldPicker();
-			} );
-			row.append( open, homeButton );
-			this.startWorldOptions.append( row );
-
-		}
-
 	}
 
 	// ── global wiring ───────────────────────────────────────────────────────
@@ -3448,15 +3352,6 @@ export class UI {
 
 			const go = ( e ) => {
 
-				if ( this.startWorldPicker.contains( e.target ) ) return;
-				if ( e.type === 'click' && ! this.startWorldPicker.hidden && ! e.target.closest?.( '.em-start-cta, .em-start-world-toggle' ) ) {
-
-					this.startWorldPicker.hidden = true;
-					this.startWorldToggle.setAttribute( 'aria-expanded', 'false' );
-					this.startWorldToggle.focus();
-					return;
-
-				}
 				if ( e.type === 'click' && e.target.closest?.( 'button, input, form, a' ) && ! e.target.closest( '.em-start-cta' ) ) return;
 				if ( e.type === 'keydown' && e.target.closest?.( 'button, input, form, a' ) && ! e.target.closest( '.em-start-cta' ) ) return;
 
