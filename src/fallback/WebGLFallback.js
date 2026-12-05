@@ -1647,7 +1647,7 @@ export class WebGLFallback {
 		this.hostedModelCache = cache;
 		this.worldLODs = new Map();
 		this.hostedObjectRoots ||= new Map();
-		if ( this.connector.localOnly ) {
+		if ( this.connector.dynamicRegions ) {
 			localSpawn = selectedSpawn;
 			const spawnFoot = new T.Vector3( localSpawn.position[ 0 ], localSpawn.position[ 1 ] - PLAYER_EYE_HEIGHT, localSpawn.position[ 2 ] );
 			const cellSize = this.connector.cellSizeMeters;
@@ -1756,7 +1756,7 @@ export class WebGLFallback {
 			this.hostedTerrainData = new HeightfieldTerrainData( { size: terrainSurface.size, origin: terrainSurface.origin, resolution: terrainSurface.resolution, heights: terrainSurface.heights, splat: terrainSurface.splat } );
 		}
 		let backendComponentIDs = new Set();
-		if ( this.connector.localOnly ) {
+		if ( this.connector.dynamicRegions ) {
 			const backendInstallStarted = performance.now();
 			if ( this.connector.regionDiagnostics ) console.info( 'ElseMesh hosted WebGL model installation start:', JSON.stringify( {
 				components: startupComponents.length,
@@ -1867,7 +1867,7 @@ export class WebGLFallback {
 		this.portals = ( manifest.portals || [] ).filter( portal => portal.enabled || portal.back?.enabled );
 		for ( const portal of this.portals ) this._addPortalMarker( portal );
 		this._collectManifestBlockers( manifest.objects || [] );
-		if ( ! this.connector.localOnly ) {
+		if ( ! this.connector.dynamicRegions ) {
 			const backendInstallStarted = performance.now();
 			if ( this.connector.regionDiagnostics ) console.info( 'ElseMesh hosted WebGL model installation start:', JSON.stringify( {
 				components: startupComponents.length,
@@ -2247,12 +2247,12 @@ export class WebGLFallback {
 		const manifest = connector.manifest;
 		const loaded = this.localLoadedObjectIDs || ( this.localLoadedObjectIDs = new Set() );
 		const objects = selectWorldObjectsForConnectorView( connector, manifest, this.camera, {
-			nearbyDistance: connector.localOnly ? connector.cellSizeMeters || 8 : 24,
-			maxDistance: connector.localOnly ? connector.maxViewDistanceMeters : 500,
+			nearbyDistance: connector.dynamicRegions ? connector.cellSizeMeters || 8 : 24,
+			maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,
 		} )
-			.filter( object => ! connector.localOnly || ! object.collisionPayload );
+			.filter( object => ! connector.dynamicRegions || ! object.collisionPayload );
 		const viewObjectIDs = new Set( objects.map( object => object.id ) );
-		if ( connector.localOnly ) {
+		if ( connector.dynamicRegions ) {
 			const released = [];
 			const center = new this.THREE.Vector3();
 			for ( const object of manifest.objects ) {
@@ -2305,7 +2305,7 @@ export class WebGLFallback {
 				}
 			}
 		}
-		if ( connector.localOnly && connector.collisionObjectIDsAlongPath && this.player ) {
+		if ( connector.dynamicRegions && connector.collisionObjectIDsAlongPath && this.player ) {
 			if ( connector.ensureCellsForCamera && ! this.hostedViewCellsPending
 				&& performance.now() - ( this.hostedViewCellsLastRequestedAt || 0 ) >= 400 ) {
 				this.hostedViewCellsLastRequestedAt = performance.now();
@@ -2350,7 +2350,7 @@ export class WebGLFallback {
 			}
 		}
 		const wanted = objects.filter( object => ! loaded.has( object.id ) );
-		if ( connector.localOnly ) {
+		if ( connector.dynamicRegions ) {
 			const collisionWanted = wanted.filter( object => object.collisionPayload );
 			if ( collisionWanted.length ) {
 				const center = new this.THREE.Vector3();
@@ -2371,7 +2371,7 @@ export class WebGLFallback {
 		} else if ( wanted.length === 0 ) {
 			return;
 		}
-		if ( connector.localOnly ) {
+		if ( connector.dynamicRegions ) {
 			const center = new this.THREE.Vector3();
 			wanted.sort( ( a, b ) => {
 				transformBoundsCenter( a, a.streamingBounds.center, center );
@@ -2389,7 +2389,7 @@ export class WebGLFallback {
 
 		const assetIDs = new Set( wanted.map( object => object.assetId ).filter( Boolean ) );
 		this.hostedWorldStreaming = true;
-		connector.preload( { assetIDs, position: connector.localOnly ? this.camera.position.toArray() : undefined, concurrency: 1 } ).then( async assets => {
+		connector.preload( { assetIDs, position: connector.dynamicRegions ? this.camera.position.toArray() : undefined, concurrency: 1 } ).then( async assets => {
 			for ( const object of wanted ) {
 				if ( loaded.has( object.id ) ) continue;
 				if ( object.assetId && ! assets.has( object.assetId ) ) continue;
@@ -2454,7 +2454,7 @@ export class WebGLFallback {
 		}
 		const visible = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
 			nearbyDistance: 0,
-			maxDistance: connector.localOnly ? connector.maxViewDistanceMeters : 500,
+			maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,
 			maxPriority: 'background',
 		} ).filter( component => this.app.vegetationEnabled || ! isVegetationWorldComponent( component ) );
 		const installed = this.hostedInstalledComponentIDs || new Set();
@@ -2478,7 +2478,7 @@ export class WebGLFallback {
 			updateWorldComponentRuntimes( this.hostedComponentRuntimes?.values?.(), 0, this.camera, this.player, 0 );
 			const visibleStaticComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
 				nearbyDistance: 0,
-				maxDistance: connector.localOnly ? connector.maxViewDistanceMeters : 500,
+				maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,
 				maxPriority: 'background',
 			} ).filter( component => component.type === 'elsemesh.static-model-instance-set/1'
 				&& component.streamingBounds && worldComponentAssetIDs( component ).length
