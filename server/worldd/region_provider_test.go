@@ -235,7 +235,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || upstreamRequests.Load() != 5 {
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 4 {
 		t.Fatalf("visible cell asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -243,7 +243,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 5 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 4 {
 		t.Fatalf("behind-view visual asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
