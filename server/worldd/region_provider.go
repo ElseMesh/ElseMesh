@@ -441,7 +441,7 @@ func (gateway *regionProviderGateway) validateProviderResponse(response *http.Re
 	}
 	if response.Request != nil && strings.HasPrefix(response.Request.URL.Path, "/v1/") {
 		if got := response.Header.Get("X-ElseMesh-World-ID"); got == "" || got != gateway.worldID {
-			return fmt.Errorf("provider response world ID %q does not match hosted world %q", got, gateway.worldID)
+			return fmt.Errorf("provider response world ID %q does not match hosted world %q (status=%d headers=%v)", got, gateway.worldID, response.StatusCode, response.Header)
 		}
 		if got := response.Header.Get("X-ElseMesh-Source-Revision"); got == "" || got != gateway.sourceRevision {
 			return errors.New("provider response source revision does not match the revision pinned at worldd startup")
