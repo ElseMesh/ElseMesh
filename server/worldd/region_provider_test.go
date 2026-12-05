@@ -261,7 +261,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || upstreamRequests.Load() != 4 {
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 5 {
 		t.Fatalf("visible overlapping-cell visual asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
@@ -270,7 +270,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 4 {
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 5 {
 		t.Fatalf("behind-camera overlapping-cell visual asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
