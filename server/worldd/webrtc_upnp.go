@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/huin/goupnp/dcps/internetgateway1"
+	"github.com/huin/goupnp/httpu"
 	"github.com/huin/goupnp/soap"
+	"github.com/huin/goupnp/ssdp"
 	"github.com/pion/ice/v4"
 )
 
@@ -34,7 +36,8 @@ type webrtcUPnPService interface {
 }
 
 type wanIPConnection1Service struct {
-	client *internetgateway1.WANIPConnection1
+	client  *internetgateway1.WANIPConnection1
+	localIP net.IP
 }
 
 type webrtcUPnPLease struct {
@@ -59,6 +62,9 @@ type webrtcUPnPLeaseManager struct {
 }
 
 func (c wanIPConnection1Service) localAddress() net.IP {
+	if c.localIP != nil {
+		return c.localIP
+	}
 	return c.client.ServiceClient.LocalAddr()
 }
 
@@ -159,7 +165,10 @@ func localIPv4ListenAddresses(mux ice.UDPMux, interfaceNames []string) []net.UDP
 	return result
 }
 
-func discoverWebRTCUPnPServices(ctx context.Context) ([]webrtcUPnPService, error) {
+func discoverWebRTCUPnPServices(ctx context.Context, interfaceNames []string) ([]webrtcUPnPService, error) {
+	if len(interfaceNames) > 0 {
+		return discoverWebRTCUPnPServicesOnInterfaces(ctx, interfaceNames)
+	}
 	clients, discoveryErrors, err := internetgateway1.NewWANIPConnection1ClientsCtx(ctx)
 	if err != nil {
 		return nil, err
@@ -176,6 +185,52 @@ func discoverWebRTCUPnPServices(ctx context.Context) ([]webrtcUPnPService, error
 	return services, nil
 }
 
+func discoverWebRTCUPnPServicesOnInterfaces(ctx context.Context, interfaceNames []string) ([]webrtcUPnPService, error) {
+	var services []webrtcUPnPService
+	for _, interfaceName := range interfaceNames {
+		iface, err := net.InterfaceByName(interfaceName)
+		if err != nil {
+			return nil, fmt.Errorf("find UPnP interface %q: %w", interfaceName, err)
+		}
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addresses, err := iface.Addrs()
+		if err != nil {
+			return nil, fmt.Errorf("list UPnP interface %q addresses: %w", interfaceName, err)
+		}
+		for _, address := range addresses {
+			ip, _, err := net.ParseCIDR(address.String())
+			if err != nil || ip.To4() == nil {
+				continue
+			}
+			client, err := httpu.NewHTTPUClientAddr(ip.String())
+			if err != nil {
+				return nil, fmt.Errorf("create UPnP discovery client on %s: %w", ip, err)
+			}
+			responses, searchErr := ssdp.RawSearch(ctx, client, internetgateway1.URN_WANIPConnection_1, 3)
+			_ = client.Close()
+			if searchErr != nil {
+				return nil, fmt.Errorf("discover UPnP gateway on %s: %w", ip, searchErr)
+			}
+			for _, response := range responses {
+				location, err := response.Location()
+				if err != nil {
+					continue
+				}
+				clients, err := internetgateway1.NewWANIPConnection1ClientsByURLCtx(ctx, location)
+				if err != nil {
+					continue
+				}
+				for _, client := range clients {
+					services = append(services, wanIPConnection1Service{client: client, localIP: ip})
+				}
+			}
+		}
+	}
+	return services, nil
+}
+
 func mapWebRTCUDPPort(ctx context.Context, mux ice.UDPMux, interfaceNames []string) (*webrtcUPnPLeaseManager, []string, error) {
 	addresses := localIPv4ListenAddresses(mux, interfaceNames)
 	if len(addresses) == 0 {
@@ -183,7 +238,7 @@ func mapWebRTCUDPPort(ctx context.Context, mux ice.UDPMux, interfaceNames []stri
 	}
 	discoveryCtx, cancel := context.WithTimeout(ctx, webrtcUPnPDiscoveryTimeout)
 	defer cancel()
-	services, err := discoverWebRTCUPnPServices(discoveryCtx)
+	services, err := discoverWebRTCUPnPServices(discoveryCtx, interfaceNames)
 	if err != nil {
 		return nil, nil, fmt.Errorf("discover UPnP IGD services: %w", err)
 	}
