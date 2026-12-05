@@ -50,17 +50,23 @@ scope and checks requested cells against the player's last admitted pose and
 the owner's view and movement limits before forwarding them to the provider.
 The browser can ask for cells needed by its current view, but it cannot expand
 the region scope or make `worldd` serve cells outside that admitted view. A
-provider may index many source-map candidates; do not send its entire catalog
-to each visitor at startup. `worldd` permits only scoped region metadata, then
-serves spatial cell data only when the player's admitted view or movement
-lookahead makes those cells eligible. Per-world map IDs, entry pose, preview
-layers, and presentation belong in configuration owned by that world's
-repository; the world provider reads that configuration and publishes the
-validated descriptor consumed by shared `worldd` and browser code. Do not put
-world map IDs or titles into shared runtime source. It must not pretend that
-transiently converted game data is the same as an authored static package.
-Game-specific implementation details belong with the private world
-repository.
+provider may index many source-map candidates. Its total candidate count and
+complete region index are provider-side implementation details: they may be
+reported to `worldd` for operational use, but must not be sent to a browser or
+player. Do not expose counts, a world-wide ID list, or unrelated region
+metadata in the initial descriptor or invite response. `worldd` keeps the
+provider's authorization scope server-side, selects the small set of regions
+needed around the player's admitted position and movement lookahead, and
+returns only the selected region metadata and content URLs. It serves spatial
+cell data only when those cells are eligible. Region selection is a server
+decision; the browser may request data for its current view but cannot broaden
+the selection or choose an arbitrary region. Per-world map IDs, entry pose,
+preview layers, and presentation belong in configuration owned by that
+world's repository; the world provider reads that configuration and publishes
+the validated descriptor consumed by `worldd`. Do not put world map IDs or
+titles into shared runtime source. It must not pretend that transiently
+converted game data is the same as an authored static package. Game-specific
+implementation details belong with the private world repository.
 
 ### Static asset delivery and CDN caching
 
@@ -182,14 +188,22 @@ camera/view information; it does not authoritatively set position. World data
 defines permitted movement profiles, while the engine/server validates them;
 unknown speeds or collision do not grant extra movement.
 
-The provider descriptor supplies the stable region IDs currently authorized
-for the hosted world. `worldd` validates and pins that allow-list at startup,
-requires later descriptor responses to retain it, and rejects region-content
-requests whose region ID is outside it before proxying to the provider. The
-browser connector also checks that its selected region and authored layers are
-in the list. This allow-list bounds which regions a client may name; accepted
-pose, collision, and reachable-route checks still determine whether content in
-an allowed region may be requested now.
+The provider's complete region authorization scope is private to `worldd`.
+`worldd` validates and pins it at startup, requires later provider responses to
+retain it, and rejects region-content requests outside it before proxying to
+the provider. The browser receives only the currently selected regions and
+the metadata needed to render or traverse them. It must not receive the scope
+list or its size. Accepted pose, collision, and reachable-route checks
+determine which authorized regions may be selected at a given moment.
+
+**Current implementation gap:** the dynamic-region descriptor currently
+contains `regionScope.regionIds`, and `LocalRegionConnector` reads that list
+and fetches catalog metadata for every listed ID while constructing the
+manifest. `worldd` ignores the bridge's `regionCount` and `/healthz`
+`regionCandidates` fields, so those counts are not required by its descriptor
+contract; the browser must not receive them. Replace the eager browser
+catalog-loading path with server-selected region metadata before treating this
+design as implemented.
 
 Collision and support use one canonical engine calculation and one canonical
 collision dataset. The browser may run that shared calculation for responsive

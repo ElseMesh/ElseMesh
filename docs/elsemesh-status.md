@@ -378,6 +378,7 @@ they did not verify current client rendering or remote/NAT reachability.
 
 ### 2. Stream content by actual need
 
+- **30% done — Keep dynamic-region indexes server-side:** `worldd` pins the provider's authorized region scope and rejects out-of-scope requests, but the current browser connector reads every authorized region ID from the descriptor and fetches metadata for all of them during startup. Move selection and metadata delivery to `worldd` so each visitor receives only regions needed around the admitted pose and movement lookahead. Do not send region totals, the complete ID list, or unrelated catalog metadata to the browser. Provider health counts may remain available to local operators and `worldd` where useful.
 - **90% done — View-based selection:** use signed object bounds to request assets as they enter the view or nearby buffer, while keeping portal preview assets ready before a crossing.
 - **75% done — Bounded component streaming:** asset-backed component data supports signed world-space bounds, view/nearby selection, priority-ordered fetch, and cancellation when it leaves selection. Portal previews stage component installation with `portal-preview` then `visible` data. Reef placement data now uses spatial tiles and the built-in runtime renderer. Legacy unbounded components remain eager.
 - **50% done — Bandwidth-aware background work:** adapt background work to bandwidth and refine cancellation so useful shared-asset transfers are not restarted unnecessarily.
