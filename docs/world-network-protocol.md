@@ -119,8 +119,10 @@ while the ticket is valid binds that ticket to a world-scoped account identity;
 the same account can then reuse the code after its expiry. Another account
 cannot. The account session token is sent directly to `worldd` over the
 existing world connection and is never placed in the URL. This does not yet
-implement Facebook login or derive a visitor's ZeroTier NodeID from an IP
-address.
+implement Facebook login or visitor ZeroTier NodeID association. The intended
+NodeID lookup uses libzt's authenticated source-peer statistics for traffic
+that actually traverses its ZeroTier transport; it must not infer identity
+from an arbitrary IP address or public Internet connection.
 
 For `i1-` links, the configured HTTPS resolver uses the HostID to find current
 provider routing information; the browser then connects to the selected
@@ -375,14 +377,16 @@ Facebook, Google, and Telegram sign-in choices. When `worldd` is configured
 for ZeroTier, ZeroTier identity association is enabled by default and remains
 separate from the invitation's social-provider allowlist. The owner need not
 know the visitor's ZeroTier Host ID when issuing the invite. `worldd`'s ztlib
-identity proves the server's network node, not the visitor's. The visitor's
-Host ID may be associated with their world-local player record only after a
-client-side ZeroTier integration proves control of that identity; the browser
-WebAssembly path remains an unverified benchmark target described above.
-This is distinct from linking the Host ID to a Facebook, Google, Telegram, or ElseMesh account,
-which requires its own explicit account-linking flow. Do not infer NodeID from
-an IP address or expose ZeroTier identity secrets to browser code. The exact
-ztlib authentication assertion and verification boundary remain an
+identity proves the server's network node, not the visitor's. For traffic
+through libzt, `worldd` may associate the physical UDP source address-and-port
+pair with the authenticated remote NodeID using libzt's port-source peer
+statistics API; do not infer identity from an arbitrary IP or public Internet
+connection. Tell the visitor that the NodeID for this device will be
+remembered, and recommend linking a persistent account to recover access from
+another device. Add that account as a separate verified identity on the same
+player record. Do not expose ZeroTier identity secrets to browser code. The
+browser WebAssembly path remains an unverified benchmark target described
+above. The exact association and account-linking lifecycle remains an
 implementation design gate. After authentication, a
 separate consent record selects at most one provider profile and link for the
 public player card, or selects no public link. This choice need not be the

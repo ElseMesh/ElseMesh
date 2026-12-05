@@ -88,9 +88,10 @@ HTTP redirect to another origin, configure it to preserve the complete query
 string and verify the final app receives `invite` unchanged.
 
 The ticket is a bearer code until a visitor binds it to a Google account while
-it is valid. Facebook/Telegram sign-in and visitor ZeroTier NodeID identity are
-not implemented. Do not infer a visitor identity from IP address. Keep
-provider credentials and reusable account tokens out of invite URLs. The
+it is valid. Facebook/Telegram sign-in and visitor ZeroTier NodeID association
+are not implemented. Do not infer a visitor identity from an arbitrary IP
+address. Keep provider credentials and reusable account tokens out of invite
+URLs. The
 current ticket check gates presence admission only; it does not protect the
 manifest or ordinary package assets downloaded before admission. See [visitor
 identity and world-local state](visitor-identity-and-world-state.md) for the

@@ -182,8 +182,8 @@ Guest access remains the default unless a world owner requires an authenticated
 account. The current account service implements Google sign-in for role-gated
 authoring and for binding an invite ticket to a world-scoped visitor identity.
 An invite bound while valid can be reused after its ticket expiry by the same
-Google account. Facebook/Telegram visitor login and ZeroTier/ztlib visitor
-sign-in are not implemented. `accountd` validates the short-lived account
+Google account. Facebook/Telegram visitor login and ZeroTier NodeID visitor
+association are not implemented. `accountd` validates the short-lived account
 session when `worldd` binds the identity; accountd sessions are not persistent
 presence identities and are not stored in the invite URL.
 
@@ -194,12 +194,30 @@ enabled by default. This identifies the server node; it does not authenticate
 the visitor. For direct access to a ZeroTier IP, the visitor's device must
 also join and be authorized on that same network with its own ZeroTier
 identity. A browser then reaches the managed IP through the device's ZeroTier
-network interface. The visitor's authenticated Host ID should be provided by
-the client ZeroTier integration, not inferred from the source IP or assumed
-from the server's ztlib identity. When the visitor joins, the owner can bind
-that Host ID to the pending world-local player record without requiring it in
-the invite. The association is stored in the world's database and can be
-revoked by its owner.
+network interface.
+
+For traffic that arrives through this libzt ZeroTier path, `worldd` can
+associate the observed physical UDP source endpoint with the authenticated
+ZeroTier peer NodeID using libzt's port-source peer statistics API. The
+`libzt/examples/c/port-statistics.c` example demonstrates this address-and-port
+to authenticated-peer mapping. Do not treat an arbitrary source IP, a
+ZeroTier virtual IP, or the server's own NodeID as the visitor's identity; if
+the connection did not traverse libzt's authenticated ZeroTier transport,
+there is no visitor NodeID to bind. The association is device-specific and
+must be revocable by the world owner.
+
+When a valid invite is first redeemed over an authenticated ZeroTier
+connection, tell the visitor that this ZeroTier NodeID will be remembered for
+the invited player. Recommend that they link a persistent account identity
+such as Google, Facebook, or Telegram to that NodeID-backed player, so they
+can recover access from another ZeroTier node or device. Explain that
+NodeID-only recovery works only while
+they control that same ZeroTier node; changing or losing it without another
+linked identity can lock them out after the invite expires. Account linking
+must add a verified identity to the same player record without replacing or
+weakening the existing NodeID binding. For a visitor who connects without
+ZeroTier, use the invite's limited lifetime until they bind a supported
+persistent account identity.
 
 Browser-side ztlib/WebAssembly is not a delivery requirement. Browsers do not
 provide raw UDP sockets, so such a port would need another network adapter and
@@ -212,9 +230,11 @@ ZeroTier route without embedding the ZeroTier stack in the browser.
 This ZeroTier player association does not automatically link Facebook, Google,
 Telegram, or an ElseMesh account; those identities require their own sign-in
 and explicit account-linking flow. Do not expose another user's identity
-secret or ZeroTier control-plane credentials to browser code. The client
-proof-of-control contract remains to be specified. **Player binding design:
-0%; implementation: 0%.**
+secret or ZeroTier control-plane credentials to browser code. The current
+invite store binds at most one `BoundVisitor` subject and does not implement
+the multi-identity player binding, authenticated NodeID lookup, visitor
+recovery prompt, or revocation UI described above. **Player binding design:
+25%; implementation: 0%.**
 
 ## Multiple sign-in methods for one visitor
 
