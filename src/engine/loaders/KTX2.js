@@ -34,7 +34,7 @@ export function createWebGLKTX2Loader( renderer, { forceRGBA = false } = {} ) {
 			const header = new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength );
 			const width = header.getUint32( 20, true ), height = header.getUint32( 24, true );
 			// Three warns that Basis textures with mipmaps need block-aligned base
-			// dimensions; the live Hogwarts WebGL path reported INVALID_VALUE during
+			// dimensions; a live WebGL provider path reported INVALID_VALUE during
 			// compressed mip uploads. Decode unaligned images to RGBA, while aligned
 			// textures keep the compressed GPU path.
 			if ( width > 0 && height > 0 && ( width % 4 !== 0 || height % 4 !== 0 ) ) return rgbaLoader.parse( buffer, onLoad, onError );

@@ -13,10 +13,11 @@ signature is verified. Owner-signed JavaScript behavior modules run in
 dedicated browser Workers and do not receive renderer objects.
 
 The current content repositories are [Tidewater](../worlds/tidewater/README.md)
-and the private [Hogwarts-World bridge repository](../worlds/Hogwarts/README.md).
-Both are mounted as Git submodules. The Hogwarts submodule stores bridge code
-and private project documentation. Its own design page records the game-content
-boundary and implementation target.
+and an optional world bridge repository. The public Tidewater submodule is
+always initialized; the local bridge submodule is available only in authorized
+development checkouts and is not fetched by public builds. World repositories
+store their bridge code and project-specific documentation. Their design pages
+record the content boundary and implementation target.
 
 ## Shared package layout
 
@@ -75,13 +76,14 @@ The engine's generic debris renderer receives world-owned geometry factories.
 `lod-source/` contains low-detail village and boat GLBs. See the
 [Tidewater README](../worlds/tidewater/README.md) and its [asset index](../worlds/tidewater/ASSET-INDEX.md).
 
-### Hogwarts-World
+### Optional world repository
 
-`worlds/Hogwarts` is the private `rebroad/Hogwarts-World` submodule. It is an
+`worlds/private-world` is an optional local-only submodule. Its remote is
+configured outside the public superproject. It is an
 engineering workspace for an in-memory, region-streaming bridge to a locally
 installed game. Its own README and bridge-design document describe the
 implementation and content boundary. Game-specific design and status stay in
-the private submodule; see its [bridge design](../worlds/Hogwarts/docs/bridge-design.md).
+the world submodule; see its bridge design in that repository.
 
 ## Regenerating and reviewing a package
 

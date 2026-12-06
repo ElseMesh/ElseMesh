@@ -134,7 +134,7 @@ identity boundary across world packages:
 - The ElseMesh v3 wire and ID namespace migration is complete; see
   [GOAL-done.md](GOAL-done.md). Keep rejecting old protocols and IDs without a
   compatibility parser.
-- Keep Tidewater and Hogwarts authored world data in their world repositories;
+- Keep Tidewater and other authored world data in their respective world repositories;
   the engine supplies generic providers and versioned runtime contracts.
 - Verify Tidewater gameplay against `tidewater/main` where the original game
   exposes the same behavior, using pre-split ElseMesh traces as migration
@@ -454,7 +454,7 @@ rendering path as the static-provider regression baseline. Avoid a renderer or
 engine replacement: keep the existing WebGPU renderer and WebGL fallback, and
 extend their data interfaces for streamed geometry, textures, collision, and
 dynamic entities. Detailed bridge milestones and source-specific constraints
-belong in the applicable private world repository; ElseMesh owns the reusable
+belong in the applicable world repository; ElseMesh owns the reusable
 provider, physics, entity, identity, and compatibility contracts.
 
 

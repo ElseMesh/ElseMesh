@@ -106,7 +106,7 @@ assert.equal( await discoverLocalWorldURL( { pageURL: 'https://elsemesh.org/' } 
 assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:5189/?worldId=elsemesh:explicit' } ), null, 'an explicit world link is not replaced by local daemon discovery' );
 assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:5189/?example=1' } ), null, 'the explicit built-in example route bypasses local daemon discovery' );
 globalThis.ELSEMESH_CONFIG = {
-	localWorld: { provider: 'http://127.0.0.1:38941', map: 'SUB_GreatHall_Int' },
+	localWorld: { provider: 'http://127.0.0.1:38941', map: 'region-one' },
 	localWorldGatewayConfigured: true,
 };
 const localHostedWorldURL = await discoverLocalWorldURL( {
@@ -121,7 +121,7 @@ assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'worldId' ), 'els
 assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'gateway' ), 'http://127.0.0.1:4179' );
 const localHostedRoute = worldLinkFromLocation( { search: new URL( localHostedWorldURL ).search, href: localHostedWorldURL } );
 assert.equal( localHostedRoute.localProvider, 'http://127.0.0.1:38941', 'root-world routing retains the configured loopback bridge provider' );
-assert.equal( localHostedRoute.localMap, 'SUB_GreatHall_Int', 'root-world routing retains the configured region selector' );
+assert.equal( localHostedRoute.localMap, 'region-one', 'root-world routing retains the configured region selector' );
 assert.equal( localHostedRoute.worldId, 'elsemesh:legacy-local-test' );
 assert.equal( localHostedRoute.gateway, 'http://127.0.0.1:4179' );
 globalThis.ELSEMESH_CONFIG.localWorldGatewayConfigured = false;

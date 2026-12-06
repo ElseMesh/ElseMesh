@@ -2,10 +2,10 @@
 
 This document tracks the agreed ElseMesh direction against the current code. It is a progress ledger, not a reduced definition of the project. `elsemesh.` remains the namespace for world contracts; protocol versions identify document structure and interpretation, while authored world content stays in its content repository. ElseMesh is the project and ThruHold is an independently owned world.
 
-## Private world bridge repositories
+## World bridge repositories
 
-Hogwarts-World bridge requirements, design, and implementation status are
-maintained in its private [world subrepository](../worlds/Hogwarts/README.md),
+World bridge requirements, design, and implementation status are maintained in
+the optional [world subrepository](../worlds/private-world/README.md),
 not in this general ElseMesh status ledger.
 
 ## Bridge-driven world selection and entry metadata
@@ -177,7 +177,7 @@ open. The check is part of `npm test`.
 variant was removed; optional ZeroTier joining is a runtime setting of the
 same daemon. `server/worldd` remains an internal Go source/package path. KTX2
 encoding currently uses the reusable native C ABI library in `native/ktx2`;
-HogwartsBridge calls it in process and streams encoded chunks into the GLB
+the world bridge calls it in process and streams encoded chunks into the GLB
 buffer. A `worldd` encoding service and shared cross-visitor texture cache are
 deferred until another world needs centralized encoding. `worldd` should link
 the same library rather than implement a second encoder.

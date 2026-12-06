@@ -39,6 +39,6 @@ the world's inline SVG; `label` is a text alternative. Markers may also set
 
 Worlds own how they create the map and decide what it means. For example,
 Tidewater bakes terrain, water depth, paths, and its pier into a canvas, then
-supplies the player's position, boat, vendors, and fish-finder points. Hogwarts
-can supply a floor plan and its own locations and labels without adding
-Hogwarts-specific behavior to ElseMesh.
+supplies the player's position, boat, vendors, and fish-finder points. Another
+world can supply its own map, locations, and labels without adding
+world-specific behavior to ElseMesh.

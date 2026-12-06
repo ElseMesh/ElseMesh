@@ -1,9 +1,8 @@
 [submodule "tidewater"]
 	path = worlds/tidewater
 	url = https://github.com/ElseMesh/tidewater.git
-[submodule "worlds/Hogwarts"]
-	path = worlds/Hogwarts
-	url = git@github.com:rebroad/Hogwarts-World.git
+[submodule "worlds/private-world"]
+	path = worlds/private-world
 [submodule "third_party/basis_universal"]
 	path = third_party/basis_universal
 	url = https://github.com/BinomialLLC/basis_universal.git

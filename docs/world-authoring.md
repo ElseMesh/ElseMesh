@@ -57,7 +57,7 @@ per-world avatar catalogue or world-specific robe/body asset contract yet.
 Future world-specific appearance options must use bounded, versioned data or
 assets rather than arbitrary downloaded behavior. A live game video bridge
 shows the game's own avatar and does not insert remote ElseMesh avatars. See
-the private [Hogwarts bridge design](../worlds/Hogwarts/docs/bridge-design.md).
+the world-specific [bridge design](../worlds/private-world/docs/bridge-design.md).
 
 The normative JSON Schema is [`schemas/world-source.schema.json`](schemas/world-source.schema.json).
 
@@ -192,7 +192,7 @@ Required safety and quality boundaries:
 
 ## Training and evaluation path
 
-Initially, "teach the AI Blender" means give it good Blender-specific tools, examples, and feedback—not train a foundation model from scratch. Build a curated task set from accepted changes: object placement, transform correction, simple prop creation, portal placement, style matching, and repair of invalid source documents. Each example should pair the request and source snapshot with the accepted patch, Blender operations, preview, and validation results. Exclude rejected/private world data unless its owner opts in.
+Initially, "teach the AI Blender" means give it good Blender-specific tools, examples, and feedback—not train a foundation model from scratch. Build a curated task set from accepted changes: object placement, transform correction, simple prop creation, portal placement, style matching, and repair of invalid source documents. Each example should pair the request and source snapshot with the accepted patch, Blender operations, preview, and validation results. Exclude rejected/bridge-backed world data unless its owner opts in.
 
 Evaluate on held-out worlds and measure schema validity, correct IDs/links, rule compliance, visual review scores, performance budgets, and how often owners accept with no edits. Fine-tuning can be considered later if these evaluations show repeatable tool-use failures that prompting and tools cannot address. Preserve provenance and owner consent for any training data.
 

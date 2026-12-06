@@ -94,7 +94,7 @@ world's repository; the world provider reads that configuration and publishes
 the validated descriptor consumed by `worldd`. Do not put world map IDs or
 titles into shared runtime source. It must not pretend that transiently
 converted game data is the same as an authored static package. Game-specific
-implementation details belong with the private world repository.
+implementation details belong with the owning world repository.
 
 ### Static asset delivery and CDN caching
 
@@ -280,15 +280,13 @@ integrity, declared resource limits, collision readiness, and the same region
 lifecycle.
 
 KTX2 encoding currently runs in the source provider through the reusable,
-format-neutral native library at `native/ktx2`. HogwartsBridge decodes one
-Unreal texture, passes its RGBA buffer to the library through a C ABI, and
-receives encoded output in bounded callback chunks directly into the GLB
-buffer. This avoids a second process boundary, per-texture PNG/KTX2 files, and
-an extra full-size encoded-output copy. The library serializes encode calls
-and caps each Basis job pool at four threads, the measured setting for the
-current Hogwarts workload. The native API is deliberately independent of Unreal, Hogwarts,
-Go, C#, and the renderer, so `worldd` can link the same implementation if
-centralized encoding becomes useful to another world.
+format-neutral native library at `native/ktx2`. A provider may decode a source
+texture, pass bounded RGBA chunks through the C ABI, and write encoded output
+directly into its asset buffer. This avoids a second process boundary and an
+extra full-size encoded-output copy. The library bounds its worker pool and
+serializes encode calls. Its API is independent of the source provider,
+`worldd`, and the renderer, so the daemon can use the same implementation if
+centralized encoding becomes useful.
 
 This is not yet a `worldd` encoding service or content-addressed cross-visitor
 texture cache. The source provider remains responsible for decoding source formats,
@@ -301,15 +299,13 @@ and encoding options. Keep the browser engine responsible for transcoding and
 uploading KTX2 on its active WebGL or WebGPU backend.
 
 The current C ABI streams encoded chunks to its caller in process; no
-inter-process transport is needed for the Hogwarts encoder path. The Hogwarts
-bridge and `worldd` do exchange generated region data, but current profiling
-does not identify that host-local transfer as a material cost ([Hogwarts
-measurements](../worlds/Hogwarts/docs/bridge-issues.md)). If later
-measurements do, start with bounded streaming and measure representative
-payload sizes and concurrent visitor loads before adding shared memory. Shared
-memory can optimize only the same-host bridge-to-`worldd` handoff; `worldd`
-must still deliver content to each visitor. It also adds platform-specific
-allocation, ownership, synchronization, and cleanup rules. Do not maintain a
+inter-process transport is needed for encoding. A dynamic provider and
+`worldd` may exchange generated region data locally, but the daemon still
+delivers selected content to each visitor unless a shared CDN supplies those
+immutable bytes. Measure representative payload sizes and concurrent visitor
+loads before adding shared memory. Shared memory can optimize only a same-host
+provider-to-`worldd` handoff; it adds platform-specific allocation, ownership,
+synchronization, and cleanup rules. Do not maintain a
 second encoder implementation in `worldd`; link this library or deliberately
 move it to a central package when more than one world needs the service.
 Regression acceptance must cover Tidewater package loading and gameplay under
@@ -423,9 +419,8 @@ ranges inside a range-capable asset, fetch only those intervals, rebuild a
 standalone one-level container, and decode it on both the RGBA fallback and
 WebGPU BC7 path. The current world loader still fetches complete GLBs and does
 not yet supply image offsets to this helper or progressively update live
-textures, so world startup does not yet save network bytes. Hogwarts' concrete
-acceptance criteria and current gap are tracked in its
-[bridge design](../worlds/Hogwarts/docs/bridge-design.md#progressive-ktx2-transfer-contract).
+textures, so world startup does not yet save network bytes. Bridge-specific
+acceptance criteria and current gaps belong in the owning world repository.
 
 Cache layers retain different representations and have separate budgets:
 shared host RAM/disk caches retain provider response variants for all visitors;
@@ -474,38 +469,13 @@ eviction must keep actual retained bytes within it. Tune the fraction and
 ceiling using renderer-memory, eviction, and refetch measurements before
 raising them. The shared host cache is a separate budget for all visitors and
 must use the smaller of host and process/container headroom; it must not reuse
-the per-browser budget. The Hogwarts provider currently targets one sixteenth
-of effective RAM, capped at 1 GiB, after reserving at least one eighth of host
-RAM (and at least 1 GiB) for other work. For cgroups it also reserves at least
-512 MiB or one quarter of the cgroup limit, whichever is larger. It recomputes
-the budget on requests and every five seconds, evicting least-recently-used
-entries when the safe budget falls. If reliable host memory data is unavailable,
-the provider keeps no response bytes in RAM; the disk cache remains available.
-This cache is reclaimable storage, not a process memory limit or a guarantee
-that conversion working memory fits. Keep conversion concurrency and service
-cgroup limits as separate controls. Unload releases decoded/GPU
-and RAM state while requested encoded bytes remain in OPFS until normal
-disk-LRU eviction.
-Current Hogwarts implementation status: ElseMesh supports content-addressed
-GLB image references and shares decoded GPU textures across GLBs. HogwartsBridge
-now postprocesses each standalone mesh LOD: it moves embedded KTX2 bytes into
-the provider's shared cache under a SHA-256 asset ID, then serves the mesh GLB
-with an `EXT_elsemesh_asset_reference`. The browser resolves the texture only
-after reading that declared reference and requests its byte ranges under the
-parent mesh-LOD lease. Loopback provider and connector fixtures cover that
-contract; a live installed-game capture measuring cross-region cache hits is
-still open. This is payload sharing, not independently selected Unreal source
-mips: the bridge still chooses one source mip per texture (the largest usable
-at or below 512 pixels per dimension) and Basis generates its smaller mip
-chain. The shared KTX2 C ABI supports encoding only the supplied source level,
-but HogwartsBridge does not yet publish those source-mip alternatives. The
-bounded bridge-worker LRU reuses encoded images by source path and variant
-across cell conversions, but remains separate from the content-addressed
-provider cache. The browser persists requested ranges in bounded RAM and OPFS
-LRUs; these entries are byte ranges, not explicitly identified mip tiers.
-Texture-tier selection, source-mip variants, measured live cache hits, and
-decoded/GPU-tier eviction remain open. See the [Hogwarts bridge design](../worlds/Hogwarts/docs/bridge-design.md)
-for provider-specific evidence and the measured cache limits.
+the per-browser budget. Provider cache limits, conversion concurrency, and
+service cgroup limits are separate controls. A reclaimable cache is not a
+process memory limit or a guarantee that conversion working memory fits.
+Unload releases decoded/GPU and RAM state while requested encoded bytes remain
+in OPFS until normal disk-LRU eviction. Choose host cache targets from the
+owner's workload and hardware constraints, and keep source-format conversion,
+cache tuning, and provider-specific evidence in the owning world repository.
 
 Traversal data may be derived from authored world geometry, collision,
 navigation data, and dynamic links, but the world/provider must expose a
@@ -514,8 +484,7 @@ not yet resolved, the engine must not treat it as traversable; it can prepare
 visible previews at low priority while keeping movement gated. The same engine
 contract applies to static packages and dynamic region providers. See
 [object LOD](world-object-lod.md) for geometry variant selection and
-[the Hogwarts bridge design](../worlds/Hogwarts/docs/bridge-design.md) for the
-game-content bridge application.
+the owning world's bridge design for its game-content application.
 
 Region data declares its collision readiness separately from visual readiness.
 The physics adapter registers/unregisters region colliders with region lifetime,
@@ -549,8 +518,8 @@ an arrival-order heuristic, not occlusion culling: world connectivity and
 collision readiness still govern which regions are reachable, and the depth
 buffer determines the final visibility of fully loaded opaque geometry.
 
-This is a general engine evolution; bridge-specific milestones, source data,
-and acceptance evidence remain in the corresponding private world repository.
+This is a general engine evolution; provider-specific milestones, source data,
+and acceptance evidence remain in the corresponding world repository.
 
 ### World selection and world-authored entry choices
 
@@ -558,7 +527,7 @@ The default ElseMesh launch remains the existing Tidewater world and its
 current signed static-package loading path. A command-line world/profile
 override may select a different world or provider for a host process; it must
 not change the default when omitted. World selection belongs to the launch or
-hosting configuration, not a Hogwarts-specific conditional in the renderer.
+hosting configuration, not a world-specific conditional in the renderer.
 The selected provider still supplies and validates the world's identity,
 revision, entry metadata, and region data through the shared provider boundary.
 
@@ -655,7 +624,7 @@ visible to visitors. Unapproved content is shared directly by the person who
 created or controls it, and only visitors who opt in receive it. That choice
 affects only the visitor's presentation: it does not authorize writes, increase
 server capacity, bypass the owner's admission and transport limits, or make
-hidden content available to everyone. A private world or access-controlled
+hidden content available to everyone. A bridge-backed world or access-controlled
 asset still requires authorization. Clients should clearly identify when they
 are viewing content outside the owner's default presentation policy.
 

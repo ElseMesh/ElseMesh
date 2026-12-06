@@ -1,6 +1,6 @@
 ---
 name: weston-game-review
-description: Review ElseMesh worlds or HogwartsMP in the project's isolated Weston display. Use when launching, inspecting, or stopping a project review browser or game window.
+description: Review ElseMesh worlds or the game bridge in the project's isolated Weston display. Use when launching, inspecting, or stopping a project review browser or game window.
 ---
 
 # Weston game review
@@ -29,8 +29,8 @@ Use the checked-in display setup and browser helper; do not launch Weston with
 1. Inspect relevant Weston, game, Vite, and Chromium processes with an escalated
    shell. Reuse an existing review session only when its purpose and owner are
    clear. Never stop a user's or another agent's process.
-2. Start a project Weston display with
-   `worlds/Hogwarts/tools/hogwartsmp-parity/start-weston-review.sh`. It uses the
+2. Start a project Weston display with the owning world's checked-in review
+   launcher. It uses the
    checked-in `weston.ini`, disables idle blanking, and creates a dedicated
    socket. Keep Weston input disabled (`--no-input`) during reviews. Do not set
    `WESTON_ENABLE_INPUT=1`: host mouse or keyboard input could reach the test

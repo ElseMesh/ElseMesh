@@ -38,7 +38,7 @@ for ( const index of [ 0, levelCount - 1 ] ) {
 	assert( extracted.byteLength < source.byteLength, 'single-level container is smaller than the full mip pyramid' );
 }
 
-// A real Great Hall texture has ten mip entries and a 16-byte coarsest
+// A real game texture has ten mip entries and a 16-byte coarsest
 // payload. Ensure reassembly allocates/copies only the one-entry output index.
 const manyLevelCount = 10;
 const manyLevelIndexEnd = 80 + manyLevelCount * 24;

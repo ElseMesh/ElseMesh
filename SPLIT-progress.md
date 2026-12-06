@@ -322,7 +322,7 @@ profile. Audio and overall separation remain incomplete; no percentage changed.
 | Requirement | Estimate | Evidence and remaining acceptance gate |
 | --- | ---: | --- |
 | Avatar and vehicle portal acceptance, including destination moderation | **70%** | Signed `avatarPolicy.allowedProfiles` and `vehiclePolicy.allowedCombinations` gate portal views, crossings, and owner presence admission. Presence protocol `/3` carries stable avatar-profile and vehicle-type IDs; the server verifies the profile matches the appearance, then enforces allowlists, boat compatibility, speed, and combined complexity. Portal entry substitutes a locally supported allowed stock profile when required, including while aboard only when the destination permits that exact avatar/vehicle pair; it preserves the visitor's other appearance colors and reports the change after arrival. **Remaining:** registry-backed catalogs for arbitrary avatars and vehicles, profile-specific complexity contracts, and authoritative vehicle simulation. The current runtime exposes two stock profiles and one bundled boat. See [world network design](docs/world-network-design.md#desired-avatar-and-vehicle-admission-policy).
-| Keep authored Tidewater and Hogwarts world data in their own repositories | **100%** | Both are mounted as submodules and documented in [`docs/world-repository-layout.md`](docs/world-repository-layout.md). Repository separation is recorded complete in [`GOAL-done.md`](GOAL-done.md). This measures authored-data ownership only; engine-side runtime handlers still need extraction. |
+| Keep authored Tidewater and bridge-backed world world data in their own repositories | **100%** | Both are mounted as submodules and documented in [`docs/world-repository-layout.md`](docs/world-repository-layout.md). Repository separation is recorded complete in [`GOAL-done.md`](GOAL-done.md). This measures authored-data ownership only; engine-side runtime handlers still need extraction. |
 | Reuse immutable content across worlds without duplicate browser transfer or storage | **85%** | World repositories can reference shared SHA-256 assets outside Git; `tools/sync-world-asset-store.mjs` verifies and deduplicates packages into the store used by the converter and `worldd --asset-source`. Signed manifests and `worldd` validate digest-bound CDN URLs. A real isolated Chromium test loaded the same digest URL for two different world asset records, verified size and SHA-256, and observed one transfer. Origin-wide CacheStorage and in-flight request coalescing use that URL, not world ID; decoded ambient-audio buffers also share by content ID. For CDN/edge reuse, all worlds must use the same shared CDN base so the digest maps to one immutable URL/object/cache key; each signed manifest still declares its own asset record. `tools/publish-world-cdn-assets.mjs` dry-runs by default and verifies the owner signature, opted-in URL, file size, and SHA-256 before publishing to the digest key with immutable cache headers; its focused test passes. **Remaining:** publish one opted-in asset referenced by two world manifests to R2 or another CDN, then verify both worlds fetch the same deployed object and that the CDN reuses its single digest cache key. Browser CacheStorage reuse is limited to the same ElseMesh site origin and browser profile. |
 | Host AI Portals worlds from their unchanged source and support Xbox navigation | **50%** | The AI Portals repository is mounted at [`worlds/ai-portals`](worlds/ai-portals) and remains unchanged; ElseMesh has shared Xbox Gamepad input mappings. `src/compat/AIPortals.js` provides an opt-in source-backed Three.js/WebGL route, a world selector, path-start spawning, manual free-flight movement/look/pause/return controls, and a queued next AI world. Route speed stays at zero; the camera enters that next world only after crossing the authored exit portal, with its position and orientation mapped through the doorway transform. In an isolated AMD WebGL review, the actual crossing handler switched `written-range` into `lanterns-under-ice` and mapped the camera to the destination entry. The review used a diagnostic placement immediately before the portal, so ordinary keyboard navigation all the way to the exit remains unverified. The selector now follows the current world after a portal transition. Authored path position drives nearby world animation as the player moves. Vite resolves AI Portals imports through an ElseMesh shim that isolates the submodule's vendored Three.js r170 and supplies one legacy constant alias used by its source. **Remaining:** verify manual movement through the full route and portal, verify mouse and Xbox navigation across worlds, improve non-flight collision/grounded movement if needed, and validate the full catalog without changing the submodule. |
 | Select WebGL or WebGPU per world and transition between them | **15%** | ElseMesh has WebGPU and WebGL presentation paths, but [`App`](src/App.js) selects one backend for the whole app at startup. **Remaining:** per-world renderer capability metadata, lifecycle/state transfer on world entry, and a tested transition path; rendering one backend's world through another backend's portal also needs a compositing contract. |
@@ -1353,7 +1353,7 @@ and matched renderer parity remain engine/world separation gaps.
 Earlier commits ElseMesh `69e8805` and Tidewater `4896050` moved WebGPU
 component installers into Tidewater and dispatched them through the registry.
 The current v3 cleanup removes obsolete local migration aliases in Blender and
-`worldd` profile handling. The Hogwarts submodule is reported dirty and is outside this work;
+`worldd` profile handling. The bridge-backed world submodule is reported dirty and is outside this work;
 preserve it without inspection beyond its pointer/status or staging.
 
 ### Fish-prop ownership boundary
@@ -1577,7 +1577,7 @@ finding changes them.
   shore-arrival field and uses the WebGL water path's run-up timing; the static
   mottled damp term still uses the WebGPU range midpoint (0.36). Focused
   material, terrain-profile, and shore-field tests pass. The shared review
-  display is currently owned by a Hogwarts review, so this change has not had a
+  display is currently owned by a bridge-backed world review, so this change has not had a
   matched visual capture; shoreline/material parity remains open and the
   estimate stays 82%.
 
@@ -1778,7 +1778,7 @@ finding changes them.
   in the browser; component installer extraction and isolated-browser review
   remain open.
 - 2026-10-29: the verified source changes and this ledger were committed and
-  pushed; Hogwarts was not staged.
+  pushed; bridge-backed world was not staged.
 - 2026-10-30: added the generic static-model asset resolver and engine-owned
   WebGPU/WebGL installers. Both consume signed GLB references, share camera
   conversion and the visibility/LOD/shadow planner, and build instanced main
@@ -1793,7 +1793,7 @@ finding changes them.
   and external production build passed. WebGL and `WorldPackage.js` dispatch
   remain unextracted.
 - 2026-10-29: the WebGPU installer extraction and progress update were pushed
-  as ElseMesh `69e8805` and Tidewater `4896050`; Hogwarts was not staged.
+  as ElseMesh `69e8805` and Tidewater `4896050`; bridge-backed world was not staged.
 - 2026-10-29: removed obsolete Blender metadata aliases and Tidewater-named
   data/ZeroTier profile migration aliases. Blender identity checks,
   `go test ./...`, the full client suite, and external build passed.
@@ -1921,7 +1921,7 @@ finding changes them.
   all 577 breaker stations active. The beach capture again shows the turquoise
   shallows and breaking foam from the pre-split WebGPU reference. The production
   build and the client suite passed except the repository-layout test that
-  reads Hogwarts files, which were intentionally not copied into this isolated
+  reads bridge-backed world files, which were intentionally not copied into this isolated
   build. The Tidewater export, terrain decoding, fishing, boat, and WebGL
   content/gameplay checks all passed; remaining visual views and live gameplay
   interactions remain open.
@@ -1999,7 +1999,7 @@ finding changes them.
 - 2026-10-30: external `npm run build` and the full client `npm test` suite pass
   after the production query change. Tidewater's renderer-free rod/game/boat
   tests now use a Tidewater-owned synthetic query fixture; the actual GPU query
-  is covered by the isolated browser parity check. Hogwarts remains dirty and
+  is covered by the isolated browser parity check. bridge-backed world remains dirty and
   was not inspected, staged, or changed.
 - 2026-10-30: tested direct same-browser WebGPU/WebGL query comparison under
   SwiftShader. Chromium exposes a WebGPU adapter, but its four storage textures

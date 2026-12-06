@@ -911,26 +911,26 @@ The isolated prototype lives in
 [`test/babylon-engine-prototype`](../test/babylon-engine-prototype/README.md),
 under ElseMesh rather than a world repository. Its common rendering path uses
 Babylon's WebGPU engine, glTF loader, and the existing world connector. It can
-select either Hogwarts's local bridge provider or a hosted world's signed
+select either a local bridge provider or a hosted world's signed
 manifest and registered provider modules.
 
-The first Hogwarts result rendered through Babylon using separate clones for
+The first bridge-backed result rendered through Babylon using separate clones for
 each placement. Its 7–8 FPS result was not a renderer comparison: it used a
 different loaded snapshot and was not measured under controlled load. The
 initial Tidewater path successfully validated its signed manifest and loaded
 29 nearby GLB placements
 (2.8 MiB), but the view was mostly empty: required terrain, vegetation, and
 village-material presentation are not ported. Its single 17 FPS sample is not
-comparable to the Hogwarts sample because scene complexity and competing host
+comparable to the bridge-backed sample because scene complexity and competing host
 load differed. Those initial runs showed that the shared data boundary can feed
 Babylon; they did not establish renderer parity, a performance gain, or a
 Tidewater migration.
 
-### Matched Great Hall WebGPU run
+### Matched bridge scene WebGPU run
 
 On 2026-11-07, the production ElseMesh WebGPU path and Babylon WebGPU prototype
 were compared sequentially in the same maximized Weston Chromium process. Both
-used the same local Hogwarts provider and browser cache, pose (`[0, 8.62, 90]`,
+used the same local bridge provider and browser cache, pose (`[0, 8.62, 90]`,
 yaw `3.14159`, pitch `-0.1`, time `16.2`), 1588×780 canvas at DPR 1, and GPU.
 Two frozen production snapshots were replayed by exact object/component IDs.
 Each renderer was warmed for 30 seconds before a 45-second sample with 180
@@ -938,8 +938,8 @@ readings at 250 ms intervals.
 
 | Snapshot (objects/components) | Renderer | Median FPS | Median CPU | P90 CPU | Median GPU | P90 GPU |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Great Hall initial (72/77) | ElseMesh WebGPU | 13.47 | 10.0 ms | 15.3 ms | 34.08 ms | 36.04 ms |
-| Great Hall initial (72/77) | Babylon WebGPU | 14.35 | 9.5 ms | 14.3 ms | 26.54 ms | 28.11 ms |
+| Bridge scene initial (72/77) | ElseMesh WebGPU | 13.47 | 10.0 ms | 15.3 ms | 34.08 ms | 36.04 ms |
+| Bridge scene initial (72/77) | Babylon WebGPU | 14.35 | 9.5 ms | 14.3 ms | 26.54 ms | 28.11 ms |
 | Expanded nearby set (76/118) | ElseMesh WebGPU | 12.81 | 11.9 ms | 16.8 ms | 35.45 ms | 36.37 ms |
 | Expanded nearby set (76/118) | Babylon WebGPU | 11.31 | 11.0 ms | 22.6 ms | 48.56 ms | 52.23 ms |
 

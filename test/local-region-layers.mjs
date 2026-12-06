@@ -4,13 +4,13 @@ import { LocalRegionConnector } from '../src/network/LocalRegionConnector.js';
 const descriptor = {
 	schema: 'elsemesh.dynamic-region-provider/1', readOnly: true, sourceRevision: 'test-revision', cacheRevision: 'test-revision:converter-1', worldId: 'elsemesh:test', title: 'Test world', regions: '/v1/regions',
 	entrySelection: {
-		schema: 'elsemesh.world-entry-selection/1', entryPointActionLabel: 'Choose your house', entryPointPrompt: 'Which house?',
-		choices: [ { id: 'gryffindor', label: 'Gryffindor' } ], previewSpawn: { position: [ 0, 8, 0 ], yaw: 0 },
+		schema: 'elsemesh.world-entry-selection/1', entryPointActionLabel: 'Choose an entry point', entryPointPrompt: 'Choose an entry point.',
+		choices: [ { id: 'entry-a', label: 'Entry A' } ], previewSpawn: { position: [ 0, 8, 0 ], yaw: 0 },
 		previewRegion: { cellSizeMeters: 8, maxViewDistanceMeters: 16, layers: [ 'Tech', 'Lighting', 'Collision' ] },
 	},
 };
 const regions = [
-	{ id: 'main', label: 'GreatHall_Int', asset: '/v1/regions/main' },
+	{ id: 'main', label: 'region-one', asset: '/v1/regions/main' },
 	{ id: 'tech', label: 'Tech', asset: '/v1/regions/tech' },
 	{ id: 'lighting', label: 'Lighting', asset: '/v1/regions/lighting' },
 	{ id: 'collision', label: 'Collision', asset: '/v1/regions/collision' },
@@ -35,20 +35,20 @@ globalThis.fetch = async url => {
 };
 
 try {
-	const connector = new LocalRegionConnector( { localProvider: 'http://127.0.0.1:4179', localMap: 'GreatHall_Int' } );
+	const connector = new LocalRegionConnector( { localProvider: 'http://127.0.0.1:4179', localMap: 'region-one' } );
 	const manifest = await connector.getManifest();
 	const cellObjects = manifest.objects.filter( object => object.regionCell );
 	assert.deepEqual( cellObjects.map( object => object.label ), [
-		'GreatHall_Int collision cell 0,1,0', 'GreatHall_Int visual cell 0,1,0',
+		'region-one collision cell 0,1,0', 'region-one visual cell 0,1,0',
 		'Tech collision cell 0,0,0', 'Tech visual cell 0,0,0',
-		'GreatHall_Int collision cell 1,1,0', 'GreatHall_Int visual cell 1,1,0',
+		'region-one collision cell 1,1,0', 'region-one visual cell 1,1,0',
 		'Lighting collision cell 1,0,0', 'Lighting visual cell 1,0,0',
 	], 'the manifest combines only occupied cells from each authored layer' );
 	assert.equal( connector.initialRegionCellObjectIDs.size, 2, 'primary startup collision cells are required before entry' );
 	assert.equal( cellObjects.filter( object => object.priority === 'visible' && ! object.collisionPayload ).length, 2, 'indexed primary startup visuals receive visible priority' );
 	assert.equal( cellObjects.filter( object => object.priority === 'visible' ).length, 4, 'startup collision and visual payloads receive visible priority' );
 	assert.equal( manifest.assets.length, 8, 'only composed occupied collision and visual cells receive streamed assets' );
-	assert.equal( cellObjects.some( object => object.label === 'GreatHall_Int collision cell 0,0,0' ), false, 'an unindexed startup cell does not get a synthetic collision object' );
+	assert.equal( cellObjects.some( object => object.label === 'region-one collision cell 0,0,0' ), false, 'an unindexed startup cell does not get a synthetic collision object' );
 	connector.close();
 } finally {
 	globalThis.fetch = originalFetch;

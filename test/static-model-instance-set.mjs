@@ -63,7 +63,7 @@ assert.throws( () => validateStaticModelInstanceSet( { ...offsetDistanceDocument
 assert.throws( () => validateStaticModelInstanceSet( { ...valid, instances: [ { ...valid.instances[ 0 ], lodDistanceOffset: 20 } ] } ), /LOD distance offset/ );
 const bytes = new TextEncoder().encode( JSON.stringify( valid ) );
 assert.equal( decodeStaticModelInstanceSet( bytes, { availableAssetIDs: new Set( [ hi, low, lowest ] ) } ).instances.length, 1 );
-const providerLocalID = 'local-mesh-lod:great-hall:component:0';
+const providerLocalID = 'local-mesh-lod:region-one:component:0';
 const providerLocalDocument = structuredClone( valid );
 providerLocalDocument.models[ 0 ].lods[ 0 ].assetId = providerLocalID;
 assert.equal( validateStaticModelInstanceSet( providerLocalDocument, { availableAssetIDs: new Set( [ providerLocalID, low, lowest ] ) } ).models[ 0 ].lods[ 0 ].assetId, providerLocalID, 'provider-scoped model IDs require declaration in the connector inventory' );

@@ -5,7 +5,7 @@ import { WorldConnector, worldLinkFromLocation } from '../src/network/WorldConne
 import { defaultHomeWorldURL, discoverLocalWorldURL } from '../src/network/WorldLauncher.js';
 import { chooseWorldAdmission } from '../src/ui/WorldEntryPointPicker.js';
 
-const localPreviewCapabilities = new LocalRegionConnector( { localProvider: 'http://127.0.0.1:41001', localMap: 'Great Hall' } );
+const localPreviewCapabilities = new LocalRegionConnector( { localProvider: 'http://127.0.0.1:41001', localMap: 'Region One' } );
 assert.equal( localPreviewCapabilities.localOnly, true );
 assert.equal( localPreviewCapabilities.dynamicRegions, true );
 assert.doesNotThrow( () => localPreviewCapabilities.close(), 'closing before manifest setup must be safe' );
@@ -112,12 +112,12 @@ let cellFetches = 0;
 let rangeFetches = 0;
 let leaseReleases = 0;
 const regionCatalogRequests = [];
-let descriptorWorldId = 'elsemesh:hogwarts-legacy-local';
-let descriptorRegionIDs = [ 'great-hall' ];
+let descriptorWorldId = 'elsemesh:bridge-fixture';
+let descriptorRegionIDs = [ 'region-one' ];
 let descriptorPreviewLayers = [];
 let omitCacheRevision = false;
 const descriptorAvatarOptions = [ { id: 'short-hair', profileId: 'elsemesh.avatar.stock-male/1', label: 'Short hair' } ];
-let descriptorChoices = [ { id: 'gryffindor', label: 'Gryffindor', avatarOptionId: 'short-hair' }, { id: 'hufflepuff', label: 'Hufflepuff' } ];
+let descriptorChoices = [ { id: 'entry-a', label: 'Entry A', avatarOptionId: 'short-hair' }, { id: 'entry-b', label: 'Entry B' } ];
 let previewVisualComponentPathExclusions = {};
 const payloadFetchOrder = [];
 const cellIndexRequests = [];
@@ -144,8 +144,8 @@ async function waitForDiskWriteQueue( connector ) {
 }
 
 const staticVisualInstance = {
-	componentPath: '/Game/GreatHall/SM_Table.Component0',
-	staticMeshPath: '/Game/GreatHall/SM_Table',
+	componentPath: '/Game/EntryArea/SM_Table.Component0',
+	staticMeshPath: '/Game/EntryArea/SM_Table',
 	materialOverrideKey: '',
 	isSplineMesh: false,
 	instanceIndex: null,
@@ -177,22 +177,22 @@ globalThis.fetch = async ( input, options = {} ) => {
 		leaseReleases++;
 		return new Response( null, { status: 204 } );
 	}
-	if ( url.pathname === '/v1/regions/great-hall' && ( options.method === undefined || options.method === 'GET' ) && url.searchParams.has( 'lease' ) ) {
+	if ( url.pathname === '/v1/regions/region-one' && ( options.method === undefined || options.method === 'GET' ) && url.searchParams.has( 'lease' ) ) {
 		if ( url.searchParams.has( 'mesh' ) ) {
 			requestedRegionMeshLodQuery = new URLSearchParams( url.searchParams );
 		}
 		else payloadFetchOrder.push( url.searchParams.get( 'payload' ) );
 	}
 	if ( url.pathname === '/v1/descriptor' ) return Response.json( {
-		schema: 'elsemesh.dynamic-region-provider/1', worldId: descriptorWorldId, title: 'Hogwarts Legacy',
+		schema: 'elsemesh.dynamic-region-provider/1', worldId: descriptorWorldId, title: 'Bridge Fixture',
 		sourceRevision: 'test-revision', ...( omitCacheRevision ? {} : { cacheRevision: 'test-revision:converter-1' } ), readOnly: true, regions: '/v1/regions',
 		regionScope: { regionIds: descriptorRegionIDs },
 		entrySelection: {
-			schema: 'elsemesh.world-entry-selection/1', entryPointActionLabel: 'Choose your house',
+			schema: 'elsemesh.world-entry-selection/1', entryPointActionLabel: 'Choose an entry point',
 			avatarOptions: descriptorAvatarOptions,
 			playerCapsule: { radiusMeters: 0.42, heightMeters: 1.76 },
 			movementProfiles: { avatars: { 'elsemesh.avatar.stock-male/1': { stepHeightMeters: 0.6 } } },
-			entryPointPrompt: 'Which Hogwarts house will you join?',
+			entryPointPrompt: 'Choose an entry point',
 			previewSpawn: { position: [ 1, 8.62, 9 ], yaw: 0, pitch: - 0.1, basis: 'world-authored camera reference' },
 			previewRegion: { cellSizeMeters: 16, maxViewDistanceMeters: 32, layers: descriptorPreviewLayers, visualComponentPathExclusionsByMap: previewVisualComponentPathExclusions },
 			previewSupport: { status: 'provisional', position: [ 0, 6.75, 8 ], halfExtents: [ 2, 0.25, 3 ], basis: 'synthetic rendered floor bounds' },
@@ -202,18 +202,18 @@ globalThis.fetch = async ( input, options = {} ) => {
 	if ( url.pathname === '/v1/regions' ) {
 		const requestedIDs = url.searchParams.getAll( 'id' );
 		regionCatalogRequests.push( requestedIDs );
-		const regions = [ { id: 'great-hall', label: 'Great Hall', asset: '/v1/regions/great-hall' }, ...descriptorPreviewLayers.map( label => ( { id: label, label, asset: `/v1/regions/${label}` } ) ) ];
+		const regions = [ { id: 'region-one', label: 'Region One', asset: '/v1/regions/region-one' }, ...descriptorPreviewLayers.map( label => ( { id: label, label, asset: `/v1/regions/${label}` } ) ) ];
 		return Response.json( { regions: requestedIDs.map( id => regions.find( item => item.id === id ) || { id, label: id, asset: `/v1/regions/${id}` } ) } );
 	}
 	if ( url.pathname.startsWith( '/v1/regions/' ) && url.pathname.endsWith( '/cells' ) ) {
-		if ( url.pathname !== '/v1/regions/great-hall/cells' ) return Response.json( { sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), collisionSourceInventory: url.searchParams.get( 'sourceInventory' ) === '0' ? null : emptyCollisionSourceInventory, cells: [] } );
+		if ( url.pathname !== '/v1/regions/region-one/cells' ) return Response.json( { sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), collisionSourceInventory: url.searchParams.get( 'sourceInventory' ) === '0' ? null : emptyCollisionSourceInventory, cells: [] } );
 		authenticatedCellRequestOrigins.push( { origin: url.origin, authorization: new Headers( options.headers ).get( 'Authorization' ), scope: url.searchParams.get( 'scope' ) } );
 		cellIndexRequests.push( url.searchParams.getAll( 'cell' ) );
 		cellIndexRequestQueryLengths.push( url.search.slice( 1 ).length );
 		cellInventoryRequests.push( url.searchParams.get( 'sourceInventory' ) );
 		return Response.json( {
 			sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), collisionSourceInventory: url.searchParams.get( 'sourceInventory' ) === '0' ? null : { staticMeshComponents: 3, otherPrimitiveComponents: Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ), unclassifiedOtherPrimitiveComponents: Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ), explicitlyNonQueryOtherPrimitiveComponents: 0, explicitlyNonBlockingForPawnOtherPrimitiveComponents: 0, userVerifiedNonBlockingForPawnOtherPrimitiveComponents: 0, audioOnlyPolicyExcludedOtherPrimitiveComponents: 0, worldPolicyNonBlockingVolumeComponents: 0, noSkeletalCollisionGeometryComponents: 0, unindexedOtherPrimitiveComponents: 0, unindexedSpatialBoundsComponents, unindexedSpatialBoundsFailures: unindexedSpatialBoundsComponents ? [ { objectPath: '/test/oversized-volume', reason: 'bounds exceed index limit' } ] : [], unindexedSpatialBoundsFailuresTruncated: false, landscapeHeightfieldCollisionComponents: 0, unresolvedInstancedMeshComponents, otherPrimitiveStatuses: includeUnknownPrimitiveCell || includeSupportedPrimitiveCell ? { 'BoxComponent/query-collidable-unconverted': Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ) } : {} }, cells: [
-			{ x: 0, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 1, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [], visualInstances: [ staticVisualInstance ], meshLods: [ { staticMeshPath: '/Game/GreatHall/SM_Table', lods: staticMeshLODs } ] },
+			{ x: 0, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 1, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [], visualInstances: [ staticVisualInstance ], meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: staticMeshLODs } ] },
 			{ x: 1, y: 0, z: 0, collisionEvidence: { scope: 'incomplete-collision-source-index', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 1, staticMeshComponentsClassified: false, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [ { objectPath: '/test/unknown', instanceIndex: null, status: 'unknown', bounds: [ 8, 0, 0, 9, 1, 1 ] } ] },
 			{ x: 2, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 1, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [] },
 			...( includeUnknownPrimitiveCell ? [ { x: 3, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 0, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 1, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 1 }, unknownCollisionSources: [ { objectPath: '/test/unknown-primitive', instanceIndex: null, status: 'unknown', bounds: [ 49, 0, 0, 50, 1, 1 ] } ] } ] : [] ),
@@ -221,7 +221,7 @@ globalThis.fetch = async ( input, options = {} ) => {
 		].filter( cell => url.searchParams.getAll( 'cell' ).includes( `${cell.x},${cell.y},${cell.z}` ) ),
 		} );
 	}
-	if ( url.pathname === '/v1/regions/great-hall' && url.searchParams.has( 'lease' ) && options.headers?.Range ) {
+	if ( url.pathname === '/v1/regions/region-one' && url.searchParams.has( 'lease' ) && options.headers?.Range ) {
 		const rangeHeader = new Headers( options.headers ).get( 'Range' );
 		const ranges = rangeHeader.match( /^bytes=(\d+-\d+(?:,\d+-\d+)*)$/ )?.[ 1 ].split( ',' ).map( value => value.split( '-' ).map( Number ) );
 		assert.ok( ranges?.length, 'range requests use closed byte ranges' );
@@ -258,7 +258,7 @@ globalThis.fetch = async ( input, options = {} ) => {
 			'Content-Type': `multipart/byteranges; boundary=${boundary}`, 'Accept-Ranges': 'bytes', ETag: `"sha256-${hash}"`,
 		} } );
 	}
-	if ( url.pathname === '/v1/regions/great-hall' && url.searchParams.get( 'cell' ) === '0,0,0,16' && url.searchParams.get( 'lease' ) === 'a'.repeat( 32 ) ) {
+	if ( url.pathname === '/v1/regions/region-one' && url.searchParams.get( 'cell' ) === '0,0,0,16' && url.searchParams.get( 'lease' ) === 'a'.repeat( 32 ) ) {
 		if ( ! url.searchParams.has( 'mesh' ) ) cellFetches++;
 		if ( abortNextCellFetch ) {
 			abortNextCellFetch = false;
@@ -271,44 +271,44 @@ globalThis.fetch = async ( input, options = {} ) => {
 			'Content-Length': String( body.byteLength ), ETag: `"sha256-${bodyHash}"`,
 		} } );
 	}
-	if ( url.pathname === '/v1/regions/great-hall' && url.searchParams.get( 'cell' ) === '1,0,0,16' && url.searchParams.get( 'payload' ) === 'collision' && url.searchParams.get( 'lease' ) === 'a'.repeat( 32 ) ) {
+	if ( url.pathname === '/v1/regions/region-one' && url.searchParams.get( 'cell' ) === '1,0,0,16' && url.searchParams.get( 'payload' ) === 'collision' && url.searchParams.get( 'lease' ) === 'a'.repeat( 32 ) ) {
 		if ( secondCellCollisionMissing ) return new Response( 'not found', { status: 404 } );
 		return new Response( bytes, { headers: {
 			'Content-Length': String( bytes.byteLength ), ETag: `"sha256-${hash}"`,
 		} } );
 	}
-	if ( url.pathname === '/v1/regions/great-hall' && url.searchParams.get( 'cell' ) === '2,0,0,16' && url.searchParams.get( 'payload' ) === 'collision' && url.searchParams.get( 'lease' ) === 'a'.repeat( 32 ) ) {
+	if ( url.pathname === '/v1/regions/region-one' && url.searchParams.get( 'cell' ) === '2,0,0,16' && url.searchParams.get( 'payload' ) === 'collision' && url.searchParams.get( 'lease' ) === 'a'.repeat( 32 ) ) {
 		if ( knownEmptyCellCollisionMissing ) return new Response( 'not found', { status: 404 } );
 		return new Response( emptyBytes, { headers: {
 			'Content-Length': String( emptyBytes.byteLength ), ETag: `"sha256-${emptyHash}"`,
 		} } );
 	}
-	if ( url.pathname === '/v1/regions/great-hall' && url.searchParams.has( 'cell' ) && url.searchParams.has( 'lease' ) ) return new Response( bytes, { headers: { 'Content-Length': String( bytes.byteLength ), ETag: `"sha256-${hash}"` } } );
+	if ( url.pathname === '/v1/regions/region-one' && url.searchParams.has( 'cell' ) && url.searchParams.has( 'lease' ) ) return new Response( bytes, { headers: { 'Content-Length': String( bytes.byteLength ), ETag: `"sha256-${hash}"` } } );
 	return new Response( 'not found', { status: 404 } );
 };
 
 try {
 	const link = worldLinkFromLocation( {
-		search: '?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Great%20Hall',
-		href: 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Great%20Hall',
+		search: '?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Entry%20Lobby',
+		href: 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Entry%20Lobby',
 	} );
-	assert.deepEqual( link, { localProvider: 'http://127.0.0.1:4179', localMap: 'Great Hall', worldId: '', nodeId: '', gateway: '', directory: '', regionDiagnostics: false } );
-	const localPage = 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Great%20Hall';
+	assert.deepEqual( link, { localProvider: 'http://127.0.0.1:4179', localMap: 'Region One', worldId: '', nodeId: '', gateway: '', directory: '', regionDiagnostics: false } );
+	const localPage = 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Entry%20Lobby';
 	assert.equal( await discoverLocalWorldURL( { pageURL: localPage, fetchImpl: () => { throw new Error( 'must not query the default world for a local bridge link' ); } } ), null );
 	assert.equal( defaultHomeWorldURL( { pageURL: localPage, storage: { getItem: () => '{"worldId":"elsemesh:example-island"}' } } ), null );
 	assert.throws( () => worldLinkFromLocation( {
-		search: '?localProvider=http%3A%2F%2Fexample.com&localMap=Great%20Hall',
+		search: '?localProvider=http%3A%2F%2Fexample.com&localMap=Entry%20Lobby',
 		href: 'http://127.0.0.1:5189/',
 	} ), /loopback/ );
 	assert.throws( () => worldLinkFromLocation( {
-		search: '?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Great%20Hall&worldId=elsemesh%3Atidewater',
+		search: '?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Entry%20Lobby&worldId=elsemesh%3Atidewater',
 		href: 'http://127.0.0.1:5189/',
 	} ), /world ID and gateway/ );
 	const hostedLocalLink = worldLinkFromLocation( {
-		search: '?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Great%20Hall&worldId=elsemesh%3Ahogwarts-legacy-local&nodeId=12345678901234567890&gateway=http%3A%2F%2F127.0.0.1%3A4190',
+		search: '?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=region-one&worldId=elsemesh%3Abridge-fixture&nodeId=12345678901234567890&gateway=http%3A%2F%2F127.0.0.1%3A4190',
 		href: 'http://127.0.0.1:5189/',
 	} );
-	assert.deepEqual( [ hostedLocalLink.worldId, hostedLocalLink.nodeId, hostedLocalLink.gateway ], [ 'elsemesh:hogwarts-legacy-local', '12345678901234567890', 'http://127.0.0.1:4190' ], 'local dynamic regions can be paired with the owner-authenticated worldd presence route' );
+	assert.deepEqual( [ hostedLocalLink.worldId, hostedLocalLink.nodeId, hostedLocalLink.gateway ], [ 'elsemesh:bridge-fixture', '12345678901234567890', 'http://127.0.0.1:4190' ], 'local dynamic regions can be paired with the owner-authenticated worldd presence route' );
 	const invalidIDConnector = new LocalRegionConnector( link );
 	assert.equal( invalidIDConnector.assetCacheBudgetBytes + invalidIDConnector.assetRangeCacheBudgetBytes, 128 * 1024 * 1024, 'browsers without a reported RAM hint use the conservative default cache budget' );
 	const visualPriorityConnector = new LocalRegionConnector( link );
@@ -336,28 +336,28 @@ try {
 		descriptorWorldId = worldId;
 		await assert.rejects( invalidIDConnector.getManifest(), /unsupported descriptor/, `dynamic world providers must reject ${worldId}` );
 	}
-	descriptorWorldId = 'elsemesh:hogwarts-legacy-local';
+	descriptorWorldId = 'elsemesh:bridge-fixture';
 	descriptorRegionIDs = [];
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid authorized region scope/, 'providers must declare at least one authorized region ID' );
 	descriptorRegionIDs = [ 'another-map' ];
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /No local map matches/, 'unscoped selected maps are absent from the returned region metadata' );
-	descriptorRegionIDs = [ 'great-hall' ];
+	descriptorRegionIDs = [ 'region-one' ];
 	omitCacheRevision = true;
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid cache revision/, 'region providers must identify the converter-aware disk-cache revision' );
 	omitCacheRevision = false;
-	descriptorPreviewLayers = Array.from( { length: 10 }, ( _, index ) => `castle-layer-${index}` );
+	descriptorPreviewLayers = Array.from( { length: 10 }, ( _, index ) => `preview-layer-${index}` );
 	const longScopedRegionIDs = Array.from( { length: 40 }, ( _, index ) => `unused-${String( index ).padStart( 2, '0' )}-${'x'.repeat( 240 )}` );
-	descriptorRegionIDs = [ 'great-hall', ...descriptorPreviewLayers, ...longScopedRegionIDs ];
+	descriptorRegionIDs = [ 'region-one', ...descriptorPreviewLayers, ...longScopedRegionIDs ];
 	regionCatalogRequests.length = 0;
 	const multiLayerConnector = new LocalRegionConnector( link );
 	await multiLayerConnector.getManifest();
-	assert.equal( multiLayerConnector.sourceRegions.length, 11, 'the connector accepts all maps of an authored Castle stream group' );
+	assert.equal( multiLayerConnector.sourceRegions.length, 11, 'the connector accepts all maps of an configured stream group' );
 	assert.ok( regionCatalogRequests.length > 1, 'large authorized catalogs are split into bounded provider requests' );
 	assert.ok( regionCatalogRequests.every( ids => ids.length > 0 && ids.length <= 128 && new URLSearchParams( ids.map( id => [ 'id', id ] ) ).toString().length <= 4096 ), 'region catalog requests respect worldd query and ID-count limits' );
 	assert.deepEqual( regionCatalogRequests.flat(), descriptorRegionIDs, 'the browser asks only for region metadata in the descriptor authorized scope' );
 	multiLayerConnector.close();
 	descriptorPreviewLayers = [];
-	descriptorRegionIDs = [ 'great-hall' ];
+	descriptorRegionIDs = [ 'region-one' ];
 	cellIndexRequests.length = 0;
 	cellIndexRequestQueryLengths.length = 0;
 	cellInventoryRequests.length = 0;
@@ -437,24 +437,24 @@ try {
 	await connector.ensureCells( largeCellQuery );
 	assert.ok( cellIndexRequests.length >= 2 && cellIndexRequests.reduce( ( total, cells ) => total + cells.length, 0 ) === 513 && cellIndexRequests.every( cells => cells.length <= 512 ) && cellIndexRequestQueryLengths.every( length => length <= 4096 ), 'large cell queries split by encoded URL size without dropping cells' );
 	assert.equal( connector.knownCells.has( '1512,0,0' ), true, 'the last cell in a multi-batch query is recorded' );
-	assert.equal( manifest.title, 'Hogwarts Legacy · Great Hall' );
+	assert.equal( manifest.title, 'Bridge Fixture · Region One' );
 	assert.deepEqual( manifest.spawn.position, [ 1, 8.62, 9 ] );
-	assert.equal( manifest.entryPointActionLabel, 'Choose your house' );
-	assert.equal( manifest.entryPointPrompt, 'Which Hogwarts house will you join?' );
-	assert.deepEqual( manifest.entryPoints.map( entry => entry.id ), [ 'gryffindor', 'hufflepuff' ] );
+	assert.equal( manifest.entryPointActionLabel, 'Choose an entry point' );
+	assert.equal( manifest.entryPointPrompt, 'Choose an entry point' );
+	assert.deepEqual( manifest.entryPoints.map( entry => entry.id ), [ 'entry-a', 'entry-b' ] );
 	assert.deepEqual( manifest.avatarOptions, descriptorAvatarOptions, 'world-authored avatar options reach the generic local world manifest' );
 	assert.equal( manifest.entryPoints[ 0 ].avatarOptionId, 'short-hair', 'local entry choices preserve their generic avatar option reference' );
 	assert.equal( manifest.rules.physicsProfile, 'default' );
 	assert.deepEqual( manifest.rules.playerCapsule, { radiusMeters: 0.42, heightMeters: 1.76 }, 'local region world-authored capsule dimensions reach the runtime rules' );
 	assert.equal( manifest.rules.movementProfiles.avatars[ 'elsemesh.avatar.stock-male/1' ].stepHeightMeters, 0.6, 'local region avatar step capability comes from world-authored entry metadata' );
-	assert.equal( 'seaLevel' in manifest.rules, false, 'local Hogwarts preview does not activate a default waterline' );
+	assert.equal( 'seaLevel' in manifest.rules, false, 'local local bridge provider preview does not activate a default waterline' );
 	const signedEntryContract = {
 		worldId: descriptorWorldId, ownerPeerId: '12345678901234567890', authorityEpoch: 1,
-		title: 'Hogwarts Legacy', spawn: { position: [ 1, 8.62, 9 ], yaw: 0, pitch: -0.1 },
+		title: 'Bridge Fixture', spawn: { position: [ 1, 8.62, 9 ], yaw: 0, pitch: -0.1 },
 		rules: { playerCapsule: { radiusMeters: 0.42, heightMeters: 1.76 }, movementProfiles: { avatars: { 'elsemesh.avatar.stock-male/1': { stepHeightMeters: 0.6 } } }, maxVisitors: 8, spawnRadius: 8, avatarPolicy: { allowedProfiles: [ 'elsemesh.avatar.stock-male/1' ] } },
 		avatarOptions: descriptorAvatarOptions,
-		entryPoints: [ { id: 'gryffindor', label: 'Gryffindor', avatarOptionId: 'short-hair' }, { id: 'hufflepuff', label: 'Hufflepuff' } ],
-		entryPointPrompt: 'Which Hogwarts house will you join?', entryPointActionLabel: 'Choose your house', experience: null,
+		entryPoints: [ { id: 'entry-a', label: 'Entry A', avatarOptionId: 'short-hair' }, { id: 'entry-b', label: 'Entry B' } ],
+		entryPointPrompt: 'Choose an entry point', entryPointActionLabel: 'Choose an entry point', experience: null,
 	};
 	const hostedRegionConnector = new LocalRegionConnector( { ...link, worldId: descriptorWorldId, nodeId: '12345678901234567890', gateway: 'http://127.0.0.1:4190', createWorldConnector: options => ( {
 		getManifest: async () => { assert.deepEqual( options, { worldId: descriptorWorldId, nodeId: '12345678901234567890', gateway: 'http://127.0.0.1:4190', directory: '' } ); return signedEntryContract; },
@@ -466,7 +466,7 @@ try {
 	assert.equal( hostedRegionManifest.ownerPeerId, signedEntryContract.ownerPeerId );
 	assert.equal( hostedRegionManifest.rules.spawnRadius, 8, 'hosted admission uses the owner-signed spawn policy' );
 	assert.equal( hostedRegionManifest.rules.maxVisitors, 8, 'hosted admission uses the owner-signed visitor limit' );
-	assert.equal( hostedRegionManifest.entryPointActionLabel, 'Choose your house' );
+	assert.equal( hostedRegionManifest.entryPointActionLabel, 'Choose an entry point' );
 	hostedRegionConnector.setContentCapability( 'c'.repeat( 64 ) );
 	await hostedRegionConnector.ensureCells( [ [ 999, 0, 999 ] ] );
 	assert.ok( authenticatedCellRequestOrigins.some( request => request.origin === 'http://127.0.0.1:4190' && request.authorization === `Bearer ${'c'.repeat( 64)}` && request.scope === 'view' ), 'post-admission visible-cell metadata is routed through worldd with its presence capability and view scope' );
@@ -476,9 +476,9 @@ try {
 	const mismatchedSignedContract = { ...signedEntryContract, spawn: { ...signedEntryContract.spawn, position: [ 2, 8.62, 9 ] } };
 	const mismatchedRegionConnector = new LocalRegionConnector( { ...link, worldId: descriptorWorldId, gateway: 'http://127.0.0.1:4190', createWorldConnector: () => ( { getManifest: async () => mismatchedSignedContract, close() {} } ) } );
 	await assert.rejects( mismatchedRegionConnector.getManifest(), /does not match the dynamic region provider/, 'presence refuses an owner manifest whose signed spawn differs from the live provider' );
-	assert.equal( manifest.assets.length, 9, 'the complete Great Hall cell replaces its visual GLB with independently addressable mesh LOD assets' );
+	assert.equal( manifest.assets.length, 9, 'the complete Region One cell replaces its visual GLB with independently addressable mesh LOD assets' );
 	assert.equal( manifest.objects.length, 6, 'the instance-set cell has no duplicate whole-cell visual GLB object' );
-	assert.equal( manifest.assets[ 0 ].id, 'local-region:great-hall:16:0,0,0:collision' );
+	assert.equal( manifest.assets[ 0 ].id, 'local-region:region-one:16:0,0,0:collision' );
 	assert.equal( manifest.objects[ 0 ].assetId, manifest.assets[ 0 ].id );
 	assert.equal( manifest.objects[ 0 ].regionCell, true );
 	assert.equal( manifest.objects[ 0 ].collisionPayload, true );
@@ -519,10 +519,10 @@ try {
 	assert.equal( connector.isCollisionPathReady( [ 15, 0, 1 ], [ 17, 0, 1 ], { loadedObjects: new Set( [ collisionIDs[ 0 ] ] ) } ), false, 'movement stops until collision data for every crossed cell has loaded' );
 	assert.equal( connector.isCollisionPathReady( [ 15, 0, 1 ], [ 17, 0, 1 ], { loadedObjects: new Set( collisionIDs ) } ), false, 'a missing collision response remains unknown and blocks the swept path even if the loader has an empty placeholder' );
 	secondCellCollisionMissing = false;
-	const secondCellCollisionAssetID = manifest.assets.find( asset => asset.id === 'local-region:great-hall:16:1,0,0:collision' ).id;
+	const secondCellCollisionAssetID = manifest.assets.find( asset => asset.id === 'local-region:region-one:16:1,0,0:collision' ).id;
 	await connector.getAsset( secondCellCollisionAssetID );
 	assert.equal( connector.isCollisionPathReady( [ 15, 0, 1 ], [ 17, 0, 1 ], { loadedObjects: new Set( collisionIDs ) } ), false, 'a shape-bearing response cannot clear source coverage that the provider marked unknown' );
-	const emptyCellCollisionAsset = manifest.assets.find( asset => asset.id === 'local-region:great-hall:16:2,0,0:collision' );
+	const emptyCellCollisionAsset = manifest.assets.find( asset => asset.id === 'local-region:region-one:16:2,0,0:collision' );
 	assert.ok( emptyCellCollisionAsset );
 	assert.equal( connector.isCollisionPathReady( [ 33, 0, 1 ], [ 34, 0, 1 ], { loadedObjects: new Set( [ emptyCollisionID ] ) } ), false, 'an absent payload remains unknown even when index evidence predicts a collision-empty cell' );
 	knownEmptyCellCollisionMissing = false;
@@ -565,7 +565,7 @@ try {
 	const primitiveCoverageManifest = await primitiveCoverageConnector.getManifest();
 	const unknownPrimitiveCollisionID = [ ...primitiveCoverageConnector.collisionObjectIDsByCell.get( '3,0,0' ) ][ 0 ];
 	assert.equal( primitiveCoverageConnector.emptyCollisionCellsAreVerified, true, 'bounded unclassified primitives preserve coverage for absent cells elsewhere' );
-	const unknownPrimitiveCollisionAsset = primitiveCoverageManifest.assets.find( asset => asset.id === 'local-region:great-hall:16:3,0,0:collision' );
+	const unknownPrimitiveCollisionAsset = primitiveCoverageManifest.assets.find( asset => asset.id === 'local-region:region-one:16:3,0,0:collision' );
 	await primitiveCoverageConnector.getAsset( unknownPrimitiveCollisionAsset.id );
 	assert.equal( primitiveCoverageConnector.isCollisionPathReady( [ 49, 0, 1 ], [ 50, 0, 1 ], { loadedObjects: new Set( [ unknownPrimitiveCollisionID ] ) } ), false, 'a bounded but unconverted primitive blocks only its indexed cell' );
 	assert.equal( primitiveCoverageConnector.isCollisionPathReady( [ 65, 0, 1 ], [ 66, 0, 1 ], { loadedObjects: new Set() } ), false, 'unrequested collision cells remain fail-closed outside the speed-bounded prefetch horizon' );
@@ -578,7 +578,7 @@ try {
 	await supportedPrimitiveConnector.getManifest();
 	await supportedPrimitiveConnector.ensureCells( [ [ 4, 0, 0 ] ] );
 	const supportedPrimitiveCollisionID = [ ...supportedPrimitiveConnector.collisionObjectIDsByCell.get( '4,0,0' ) ][ 0 ];
-	const supportedPrimitiveCollisionAsset = supportedPrimitiveConnector.manifest.assets.find( asset => asset.id === 'local-region:great-hall:16:4,0,0:collision' );
+	const supportedPrimitiveCollisionAsset = supportedPrimitiveConnector.manifest.assets.find( asset => asset.id === 'local-region:region-one:16:4,0,0:collision' );
 	await supportedPrimitiveConnector.getAsset( supportedPrimitiveCollisionAsset.id );
 	assert.equal( supportedPrimitiveConnector.isCollisionPathReady( [ 65, 0, 1 ], [ 66, 0, 1 ], { loadedObjects: new Set( [ supportedPrimitiveCollisionID ] ) } ), true, 'a query-enabled Pawn-blocking primitive with converted geometry permits movement after its collision cell loads' );
 	supportedPrimitiveConnector.close();
@@ -613,7 +613,7 @@ try {
 	const cellIndexFetchesBeforeDiskCache = cellIndexRequests.length;
 	const diskCacheManifest = await diskCacheConnector.getManifest();
 	assert.ok( cellIndexRequests.length > cellIndexFetchesBeforeDiskCache, 'the first provider session downloads its cell-index batches' );
-	const visualAssetID = diskCacheManifest.assets.find( asset => asset.id === 'local-region:great-hall:16:0,0,0:collision' ).id;
+	const visualAssetID = diskCacheManifest.assets.find( asset => asset.id === 'local-region:region-one:16:0,0,0:collision' ).id;
 	const providerFetchesBeforeDiskCache = cellFetches;
 	assert.deepEqual( await diskCacheConnector.getAsset( visualAssetID ), bytes );
 	assert.equal( cellFetches, providerFetchesBeforeDiskCache + 1, 'first request gets bytes from the local provider' );
@@ -632,7 +632,7 @@ try {
 	const diskCacheReloadedConnector = new LocalRegionConnector( link );
 	const diskCacheReloadedManifest = await diskCacheReloadedConnector.getManifest();
 	assert.equal( cellIndexRequests.length, cellIndexFetchesAfterDiskCache, 'a new connector reuses cell-index batches from the persistent browser disk cache' );
-	assert.equal( diskCacheReloadedConnector.collisionSourceInventories.has( 'great-hall' ), true, 'the cached first cell-index batch restores the per-region collision inventory' );
+	assert.equal( diskCacheReloadedConnector.collisionSourceInventories.has( 'region-one' ), true, 'the cached first cell-index batch restores the per-region collision inventory' );
 	const reloadedVisualAssetID = diskCacheReloadedManifest.assets.find( asset => asset.id === visualAssetID ).id;
 	assert.deepEqual( await diskCacheReloadedConnector.getAsset( reloadedVisualAssetID ), bytes );
 	assert.equal( cellFetches, providerFetchesBeforeDiskCache + 1, 'a new connector reuses the persistent cache without a provider request' );

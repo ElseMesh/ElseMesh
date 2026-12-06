@@ -93,12 +93,10 @@ async function createRenderer() {
 function openConnector() {
 	const link = worldLinkFromLocation( location );
 	if ( link?.localProvider ) {
-		const source = new LocalRegionConnector( link );
-		if ( sourceMode === 'hogwarts' && ! /great.?hall/i.test( link.localMap ) ) throw new Error( 'Use the Great Hall map for the Hogwarts provider.' );
-		return source;
+		return new LocalRegionConnector( link );
 	}
-	if ( sourceMode === 'hogwarts' ) throw new Error( 'Hogwarts requires a loopback localProvider and localMap.' );
-	if ( ! link?.worldId && ! link?.zeroTierNodeId ) throw new Error( 'Supply a worldId and gateway invite, or select the Hogwarts local provider.' );
+	if ( sourceMode === 'bridge' ) throw new Error( 'A local bridge source requires its configured provider URL and map ID.' );
+	if ( ! link?.worldId && ! link?.zeroTierNodeId ) throw new Error( 'Supply a worldId and gateway invite, or select a local bridge source.' );
 	return new WorldConnector( {
 		...link,
 		loadWorldProviders: async manifest => ( await import( 'virtual:elsemesh-world-providers' ) ).loadWorldProviders( manifest ),

@@ -7,8 +7,8 @@ const profiles = [
 	{ index: 2, usable: true, screenSize: 0.02498 },
 ];
 const source = ( instanceIndex, x ) => ( {
-	componentPath: '/Game/GreatHall/SM_Table.Component0',
-	staticMeshPath: '/Game/GreatHall/SM_Table',
+	componentPath: '/Game/EntryArea/SM_Table.Component0',
+	staticMeshPath: '/Game/EntryArea/SM_Table',
 	materialOverrideKey: '',
 	isSplineMesh: false,
 	instanceIndex,
@@ -18,7 +18,7 @@ const source = ( instanceIndex, x ) => ( {
 } );
 const cell = {
 	visualInstances: [ source( 0, 0 ), source( 1, 4 ) ],
-	meshLods: [ { staticMeshPath: '/Game/GreatHall/SM_Table', lods: profiles } ],
+	meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: profiles } ],
 };
 const options = { regionID: 'a'.repeat( 64 ), cellSizeMeters: 16, coordinates: [ 1, 2, 3 ], priority: 'visible', maxDistanceMeters: 120 };
 const sets = localRegionStaticModelSets( cell, options );
@@ -29,18 +29,18 @@ const overlap = localRegionStaticModelSets( cell, { ...options, coordinates: [ 2
 assert.deepEqual( overlap.document.instances.map( i => i.placementId ), sets[ 0 ].document.instances.map( i => i.placementId ), 'overlapping cells derive the same source placement identities' );
 const colocated = localRegionStaticModelSets( { ...cell, visualInstances: [ source( 0, 0 ), source( 1, 0 ) ] }, options )[ 0 ];
 assert.notEqual( colocated.document.instances[ 0 ].placementId, colocated.document.instances[ 1 ].placementId, 'distinct source instance indices remain distinct at identical transforms' );
-const otherComponent = { ...source( 0, 0 ), componentPath: '/Game/GreatHall/Other.Component0' };
+const otherComponent = { ...source( 0, 0 ), componentPath: '/Game/EntryArea/Other.Component0' };
 const otherSet = localRegionStaticModelSets( { ...cell, visualInstances: [ otherComponent ] }, options )[ 0 ];
 assert.notEqual( sets[ 0 ].document.instances[ 0 ].placementId, otherSet.document.instances[ 0 ].placementId, 'distinct source components remain distinct at identical transforms' );
 assert.deepEqual( otherSet.document.models[ 0 ].lods, sets[ 0 ].document.models[ 0 ].lods, 'same source mesh and material overrides reuse LOD asset IDs across components' );
 const otherRegion = localRegionStaticModelSets( cell, { ...options, regionID: 'b'.repeat( 64 ), coordinates: [ 9, 9, 9 ] } )[ 0 ];
 assert.deepEqual( otherRegion.document.models[ 0 ].lods, sets[ 0 ].document.models[ 0 ].lods, 'source mesh LOD IDs are independent of region and cell placement' );
-const duplicateMeshComponents = [ source( 0, 0 ), { ...source( 0, 4 ), componentPath: '/Game/GreatHall/Other.Component0' } ];
+const duplicateMeshComponents = [ source( 0, 0 ), { ...source( 0, 4 ), componentPath: '/Game/EntryArea/Other.Component0' } ];
 const deduplicated = localRegionStaticModelSets( { ...cell, visualInstances: duplicateMeshComponents }, options )[ 0 ];
 assert.equal( deduplicated.document.models.length, 1, 'components using the same mesh and material overrides share one per-cell LOD asset group' );
 assert.equal( deduplicated.document.instances.length, 2, 'sharing mesh assets retains both authored placements' );
 assert.notEqual( deduplicated.document.instances[ 0 ].placementId, deduplicated.document.instances[ 1 ].placementId, 'shared mesh assets do not merge distinct placed components' );
-const materialVariant = { ...source( 0, 4 ), componentPath: '/Game/GreatHall/Other.Component0', materialOverrideKey: '0=/Game/Materials/Blue' };
+const materialVariant = { ...source( 0, 4 ), componentPath: '/Game/EntryArea/Other.Component0', materialOverrideKey: '0=/Game/Materials/Blue' };
 const materialVariants = localRegionStaticModelSets( { ...cell, visualInstances: [ source( 0, 0 ), materialVariant ] }, options );
 assert.equal( materialVariants.length, 2, 'different authored material overrides retain independent streaming components' );
 assert.ok( materialVariants.every( set => set.document.models.length === 1 ), 'each streaming component contains one visibility-bounded mesh group' );
@@ -72,6 +72,6 @@ assert.deepEqual( doubleMirrorSet.document.instances[ 0 ].rotation, [ 0, 0, 1, 0
 assert.equal( localRegionStaticModelSets( { ...cell, visualInstances: [ { ...source( 0, 0 ), isSplineMesh: true } ] }, options ), null, 'spline-deformed meshes stay on the whole-cell GLB path' );
 assert.equal( localRegionStaticModelSets( { ...cell, meshLods: [] }, options ), null, 'incomplete mesh profiles keep the whole-cell fallback' );
 const invalidProfiles = [ { ...profiles[ 0 ], screenSize: 0.05 }, { ...profiles[ 1 ], screenSize: 0.02 }, { ...profiles[ 2 ], screenSize: 0.04 } ];
-assert.equal( localRegionStaticModelSets( { ...cell, meshLods: [ { staticMeshPath: '/Game/GreatHall/SM_Table', lods: invalidProfiles } ] }, options ), null, 'non-monotonic authored thresholds do not produce a guessed LOD policy' );
+assert.equal( localRegionStaticModelSets( { ...cell, meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: invalidProfiles } ] }, options ), null, 'non-monotonic authored thresholds do not produce a guessed LOD policy' );
 
 console.info( 'local-region static model instance-set synthesis checks passed' );

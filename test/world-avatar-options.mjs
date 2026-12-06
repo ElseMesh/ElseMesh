@@ -4,9 +4,13 @@ import { AVATAR_STYLES, DEFAULT_APPEARANCE, loadWorldAppearance, saveAppearance 
 import { createWorldSource, validateWorldEntryPoints, validateWorldSource } from '../src/network/WorldSource.js';
 import { chooseWorldAdmission, selectedWorldAppearance } from '../src/ui/WorldEntryPointPicker.js';
 
-const hogwarts = JSON.parse( await readFile( new URL( '../worlds/Hogwarts/entry-point-selection.json', import.meta.url ), 'utf8' ) );
-assert.equal( hogwarts.entryPointChoicesEnabled, false, 'avatar catalogues do not re-enable the Hogwarts house prompt' );
-assert.deepEqual( hogwarts.avatarOptions.map( option => option.id ), [ 'short-hair', 'ponytail' ], 'Hogwarts exposes only generic registered avatar options while house entry choices are disabled' );
+try {
+	const worldEntry = JSON.parse( await readFile( new URL( '../worlds/private-world/entry-point-selection.json', import.meta.url ), 'utf8' ) );
+	assert.equal( worldEntry.entryPointChoicesEnabled, false, 'avatar catalogs do not re-enable the world entry prompt' );
+	assert.deepEqual( worldEntry.avatarOptions.map( option => option.id ), [ 'short-hair', 'ponytail' ], 'the world exposes only registered avatar options while world-authored entry choices are disabled' );
+} catch ( error ) {
+	if ( error.code !== 'ENOENT' ) throw error;
+}
 const schema = JSON.parse( await readFile( new URL( '../docs/schemas/world-source.schema.json', import.meta.url ), 'utf8' ) );
 assert.deepEqual( schema.properties.avatarOptions.items.properties.profileId.enum.slice().sort(), Object.values( AVATAR_STYLES ).map( profile => profile.profileId ).sort(), 'the published schema profile allowlist matches the browser registry' );
 

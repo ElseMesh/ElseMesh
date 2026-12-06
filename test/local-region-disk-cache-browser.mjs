@@ -35,8 +35,8 @@ const server = createServer( ( request, response ) => {
 	}
 } );
 
-const profile = mkdtempSync( join( '/var/tmp', 'elsemesh-hogwarts-opfs-' ) );
-const profilePrefix = resolve( '/var/tmp' ) + '/elsemesh-hogwarts-opfs-';
+const profile = mkdtempSync( join( '/var/tmp', 'elsemesh-dynamic-region-opfs-' ) );
+const profilePrefix = resolve( '/var/tmp' ) + '/elsemesh-dynamic-region-opfs-';
 const browsers = new Set();
 
 function wait( milliseconds ) { return new Promise( resolveWait => setTimeout( resolveWait, milliseconds ) ); }
@@ -142,7 +142,7 @@ async function checkCache( base, mode ) {
 			const { LocalRegionDiskCache } = await import(${JSON.stringify( `${base}LocalRegionDiskCache.js` )});
 			const cache = await LocalRegionDiskCache.open({ worldId: 'elsemesh:opfs-browser-test', cacheRevision: 'browser-restart-1' });
 			if (!cache) throw new Error('OPFS unavailable');
-			const bytes = new TextEncoder().encode('Hogwarts local-region persistence check');
+			const bytes = new TextEncoder().encode('dynamic-region persistence check');
 			const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
 			if (${JSON.stringify( mode )} === 'write') {
 				const hashed = await cache.put('cell-3,4,5:visual', bytes, digest);

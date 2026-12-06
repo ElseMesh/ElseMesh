@@ -507,13 +507,13 @@ func TestPresenceEnforcesWorldAvatarAndEntrySelection(t *testing.T) {
 	d.world.Rules.AvatarPolicy = &avatarPolicy{AllowedProfiles: []string{"elsemesh.avatar.stock-male/1", "elsemesh.avatar.stock-female/1"}}
 	shirt := "#8b1c2b"
 	trousers := "#3e2434"
-	d.world.AvatarOptions = []worldAvatarOption{{ID: "gryffindor", ProfileID: "elsemesh.avatar.stock-female/1", Label: "Gryffindor uniform", Palette: &worldAvatarPalette{Shirt: &shirt}}}
-	d.world.EntryPoints = []worldEntryPoint{{ID: "gryffindor-start", Label: "Gryffindor", Position: []float64{1, 2, 3}, AvatarOptionID: "gryffindor", Uniform: &worldUniform{Shirt: shirt, Trousers: trousers}}}
+	d.world.AvatarOptions = []worldAvatarOption{{ID: "entry-a", ProfileID: "elsemesh.avatar.stock-female/1", Label: "Entry A uniform", Palette: &worldAvatarPalette{Shirt: &shirt}}}
+	d.world.EntryPoints = []worldEntryPoint{{ID: "entry-a-start", Label: "Entry A", Position: []float64{1, 2, 3}, AvatarOptionID: "entry-a", Uniform: &worldUniform{Shirt: shirt, Trousers: trousers}}}
 
 	pose := presenceTestPose()
 	pose.AvatarProfileID = "elsemesh.avatar.stock-female/1"
-	pose.AvatarOptionID = "gryffindor"
-	pose.EntryPointID = "gryffindor-start"
+	pose.AvatarOptionID = "entry-a"
+	pose.EntryPointID = "entry-a-start"
 	pose.Appearance = avatarAppearance{Style: "female", Shirt: shirt, Trousers: trousers, Skin: "#c68c67", Hair: "#33251c"}
 	if err := d.validatePresenceAdmission(pose); err != nil {
 		t.Fatalf("world-authored avatar choice was rejected: %v", err)
@@ -607,7 +607,7 @@ func TestPresenceCannotChangeWorldAvatarSelectionMidSession(t *testing.T) {
 func TestWorldDoorStateIsRangeCheckedAndReplicated(t *testing.T) {
 	d := presenceTestDaemon(t)
 	d.world.Components = []worldComponent{{
-		ID:   "elsemesh-component:great-hall-door",
+		ID:   "elsemesh-component:starting-area-door",
 		Type: interactiveDoorComponentType,
 		Data: json.RawMessage(`{"position":[1,2,3],"interactionRadiusMeters":2,"initialOpen":false,"locked":false}`),
 	}}
@@ -624,7 +624,7 @@ func TestWorldDoorStateIsRangeCheckedAndReplicated(t *testing.T) {
 			t.Fatalf("admit visitor: %v", err)
 		}
 		request.Type = "world.door.set"
-		request.DoorID = "elsemesh-component:great-hall-door"
+		request.DoorID = "elsemesh-component:starting-area-door"
 		return request, reply
 	}
 	first, joined := join([]float64{1, 2, 3})
@@ -667,21 +667,21 @@ func TestWorldDoorStateEnforcesHouseEntryRangeAndLock(t *testing.T) {
 		wantError  string
 	}{
 		{name: "another house", position: []float64{1, 2, 3}, entryPoint: "slytherin", wantError: "world_door_access_denied"},
-		{name: "out of range", position: []float64{4, 2, 3}, entryPoint: "gryffindor", wantError: "world_door_out_of_range"},
-		{name: "locked", position: []float64{1, 2, 3}, entryPoint: "gryffindor", locked: true, wantError: "world_door_locked"},
+		{name: "out of range", position: []float64{4, 2, 3}, entryPoint: "entry-a", wantError: "world_door_out_of_range"},
+		{name: "locked", position: []float64{1, 2, 3}, entryPoint: "entry-a", locked: true, wantError: "world_door_locked"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			d := presenceTestDaemon(t)
 			d.world.EntryPoints = []worldEntryPoint{
-				{ID: "gryffindor", Label: "Gryffindor", Position: []float64{1, 2, 3}, AvatarOptionID: "gryffindor-avatar"},
+				{ID: "entry-a", Label: "Entry A", Position: []float64{1, 2, 3}, AvatarOptionID: "entry-a-avatar"},
 				{ID: "slytherin", Label: "Slytherin", Position: []float64{1, 2, 3}, AvatarOptionID: "slytherin-avatar"},
 			}
 			d.world.AvatarOptions = []worldAvatarOption{
-				{ID: "gryffindor-avatar", ProfileID: "elsemesh.avatar.stock-male/1", Label: "Gryffindor"},
+				{ID: "entry-a-avatar", ProfileID: "elsemesh.avatar.stock-male/1", Label: "Entry A"},
 				{ID: "slytherin-avatar", ProfileID: "elsemesh.avatar.stock-male/1", Label: "Slytherin"},
 			}
-			raw := fmt.Sprintf(`{"position":[1,2,3],"interactionRadiusMeters":2,"initialOpen":false,"locked":%t,"allowedEntryPointIds":["gryffindor"]}`, test.locked)
+			raw := fmt.Sprintf(`{"position":[1,2,3],"interactionRadiusMeters":2,"initialOpen":false,"locked":%t,"allowedEntryPointIds":["entry-a"]}`, test.locked)
 			d.world.Components = []worldComponent{{ID: "elsemesh-component:house-door", Type: interactiveDoorComponentType, Data: json.RawMessage(raw)}}
 			pose := presenceTestPose()
 			pose.Position = test.position

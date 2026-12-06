@@ -212,32 +212,32 @@ await unavailableSession.pending;
 assert.deepEqual( unavailablePlayer.position.toArray(), [ 0, 1, -0.5 ], 'a transport failure preserves local movement instead of snapping back to the last confirmed position' );
 assert.equal( unavailablePlayer.worldMovementAuthorityBlocked, false, 'a transport failure does not latch an owner movement block' );
 unavailableSession.dispose();
-const houseUniform = {...DEFAULT_APPEARANCE, shirt:'#8b1c2b', trousers:'#3e2434'};
+const entryUniform = {...DEFAULT_APPEARANCE, shirt:'#8b1c2b', trousers:'#3e2434'};
 const restrictedWorld = {...connector, manifest:{...connector.manifest, rules:{...connector.manifest.rules,
  avatarPolicy:{allowedProfiles:['elsemesh.avatar.stock-female/1']}}}};
-const restrictedSession = new WorldPresenceSession({connector:restrictedWorld,parent:{add(){}},appearance:houseUniform,
+const restrictedSession = new WorldPresenceSession({connector:restrictedWorld,parent:{add(){}},appearance:entryUniform,
  createConnector(){return {close(){}}}});
 assert.equal(restrictedSession.appearance.style,'female','engine admission selects a profile allowed by the destination world');
-assert.equal(restrictedSession.appearance.shirt,houseUniform.shirt,'profile substitution preserves the world-selected house uniform');
-assert.equal(restrictedSession.appearance.trousers,houseUniform.trousers,'profile substitution preserves the rest of the house palette');
-assert.equal(restrictedSession.appearance.skin,houseUniform.skin,'profile substitution preserves the saved skin appearance');
-assert.equal(restrictedSession.appearance.hair,houseUniform.hair,'profile substitution preserves the saved hair appearance');
+assert.equal(restrictedSession.appearance.shirt,entryUniform.shirt,'profile substitution preserves the world-selected house uniform');
+assert.equal(restrictedSession.appearance.trousers,entryUniform.trousers,'profile substitution preserves the rest of the house palette');
+assert.equal(restrictedSession.appearance.skin,entryUniform.skin,'profile substitution preserves the saved skin appearance');
+assert.equal(restrictedSession.appearance.hair,entryUniform.hair,'profile substitution preserves the saved hair appearance');
 assert.equal(restrictedSession.appearanceSubstituted,true,'the session exposes when the world profile policy changed the saved preference');
 assert.equal(makePresencePose(player,0,restrictedSession.appearance).avatarProfileId,'elsemesh.avatar.stock-female/1','initial presence carries the world-allowed profile with the selected house uniform');
 restrictedSession.dispose();
 const houseManifest = { ...connector.manifest,
  rules: { ...connector.manifest.rules, avatarPolicy: { allowedProfiles: ['elsemesh.avatar.stock-female/1'] } },
- avatarOptions: [{ id: 'gryffindor', profileId: 'elsemesh.avatar.stock-female/1', label: 'Gryffindor uniform', palette: { shirt: '#8b1c2b' } }],
- entryPoints: [{ id: 'gryffindor-start', label: 'Gryffindor', position: [1, 2, 3], yaw: 0, avatarOptionId: 'gryffindor', uniform: { shirt: '#8b1c2b', trousers: '#3e2434' } }],
+ avatarOptions: [{ id: 'entry-a', profileId: 'elsemesh.avatar.stock-female/1', label: 'Entry A uniform', palette: { shirt: '#8b1c2b' } }],
+ entryPoints: [{ id: 'entry-a-start', label: 'Entry A', position: [1, 2, 3], yaw: 0, avatarOptionId: 'entry-a', uniform: { shirt: '#8b1c2b', trousers: '#3e2434' } }],
 };
-const houseWorld = { ...connector, manifest: houseManifest };
-const houseSession = new WorldPresenceSession({ connector: houseWorld, parent: { add() {} }, appearance: { ...houseUniform, style: 'female' }, avatarOptionId: 'gryffindor', entryPointId: 'gryffindor-start', createConnector() { return { close() {} }; } });
-const housePose = makePresencePose(player, 0, houseSession.appearance, undefined, { avatarOptionId: houseSession.avatarOptionId, entryPointId: houseSession.entryPointId });
-assert.equal(housePose.avatarOptionId, 'gryffindor', 'presence carries the world-authored avatar option selected at entry');
-assert.equal(housePose.entryPointId, 'gryffindor-start', 'presence carries the world-authored entry point selected by the visitor');
-assert.throws(() => new WorldPresenceSession({ connector: houseWorld, parent: { add() {} }, appearance: { ...houseUniform, style: 'female' }, avatarOptionId: 'gryffindor', entryPointId: 'wrong-entry', createConnector() { throw new Error('must reject a mismatched entry before transport setup'); } }), /selected world entry point/);
-houseSession.dispose();
-const doorId = 'elsemesh-component:great-hall-door';
+const entryWorld = { ...connector, manifest: houseManifest };
+const entrySession = new WorldPresenceSession({ connector: entryWorld, parent: { add() {} }, appearance: { ...entryUniform, style: 'female' }, avatarOptionId: 'entry-a', entryPointId: 'entry-a-start', createConnector() { return { close() {} }; } });
+const entryPose = makePresencePose(player, 0, entrySession.appearance, undefined, { avatarOptionId: entrySession.avatarOptionId, entryPointId: entrySession.entryPointId });
+assert.equal(entryPose.avatarOptionId, 'entry-a', 'presence carries the world-authored avatar option selected at entry');
+assert.equal(entryPose.entryPointId, 'entry-a-start', 'presence carries the world-authored entry point selected by the visitor');
+assert.throws(() => new WorldPresenceSession({ connector: entryWorld, parent: { add() {} }, appearance: { ...entryUniform, style: 'female' }, avatarOptionId: 'entry-a', entryPointId: 'wrong-entry', createConnector() { throw new Error('must reject a mismatched entry before transport setup'); } }), /selected world entry point/);
+entrySession.dispose();
+const doorId = 'elsemesh-component:region-one-door';
 const doorSound = 'sha256:' + 'c'.repeat(64);
 const doorUpdates = [], doorTransitions = [];
 let doorRequestOpen = false;
@@ -278,7 +278,7 @@ assert.throws(() => new WorldPresenceSession({
  parent: { add() {} }, createConnector() { throw new Error('palette-bound choices must be selected before transport'); },
 }), /world-authored avatar option/);
 assert.throws(()=>new WorldPresenceSession({connector:{...connector,manifest:{...connector.manifest,rules:{...connector.manifest.rules,
- avatarPolicy:{allowedProfiles:[]}}}},parent:{add(){}},appearance:houseUniform,createConnector(){throw new Error('must reject before creating a transport')}}),
+ avatarPolicy:{allowedProfiles:[]}}}},parent:{add(){}},appearance:entryUniform,createConnector(){throw new Error('must reject before creating a transport')}}),
  /does not permit any supported avatar profile/,'an empty world avatar profile policy rejects admission before transport setup');
 const boatPose=makePresencePose({...player,mode:'boat',boat:{getYaw:()=>1,speed:7.5},helmYaw:.2,helmPitch:.4},4,DEFAULT_APPEARANCE,'elsemesh.test-vehicle/1');
 assert.ok(Math.abs(boatPose.yaw-Math.atan2(Math.sin(1+Math.PI+.2),Math.cos(1+Math.PI+.2)))<1e-9);

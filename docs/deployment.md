@@ -65,7 +65,7 @@ provider locator.
 
 This ticket currently gates presence admission. The browser obtains the signed
 manifest and ordinary package assets before presence admission, so it is not
-private-world access control for those routes. Keep non-public assets on the
+owner-defined access control for those routes. Keep non-public assets on the
 admission-gated region-provider path until manifest and asset authorization
 uses the same invite/account policy. See the
 [wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).

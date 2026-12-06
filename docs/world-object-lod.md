@@ -152,9 +152,9 @@ texture identity, then range-fetch finer levels from the standalone asset
 without retransmitting geometry or earlier levels. Synthetic range and
 isolated Chromium WebGPU tests cover that path. This gives separate geometry
 variants a way to share one encoded texture asset; it does not make a provider
-emit or deduplicate those assets automatically. The Hogwarts provider still
-embeds textures and selects one Unreal source mip per texture, so Hogwarts
-cross-GLB reuse and independent source-mip tiers remain unimplemented. WebGPU
+emit or deduplicate those assets automatically. Providers that embed texture
+data may still need to expose shared texture assets and independently selected
+source-mip tiers. WebGPU
 can retain block-aligned BC-compressed KTX2 data when the adapter supports it;
 otherwise it decodes RGBA. That affects GPU storage and upload, not encoded
 network or disk-cache size.
