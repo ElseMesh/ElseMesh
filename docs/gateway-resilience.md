@@ -215,10 +215,16 @@ continuous operation is what preserves ZeroTier's own active overlay paths.
 This port alternation is not implemented or externally validated. Re-igniting
 restores the optional ZeroTier route; it does not preserve Pion's separate
 browser ICE mapping or guarantee a public NAT mapping for non-ZeroTier peers.
-`worldd` should keep its Worker signaling session available and let each
-visiting browser and worldd perform ICE connectivity checks for that visitor.
-Verify that a new browser can establish a fresh direct pair after idle. ICE
-connectivity checks and nomination follow
+Prefer the direct HTTPS/WSS gateway when the signed provider record advertises
+one; the browser already tries secure gateway providers before Worker
+rendezvous. Keep the Durable Object rendezvous as a bounded fallback, not a
+required signaling dependency. On 2026-12-06, the deployed signaling endpoint
+returned Cloudflare's `Exceeded allowed volume of requests in Durable Objects
+free tier` error, so rendezvous was unavailable while directory announcements
+continued to succeed. Any fallback retry policy must back off after platform
+quota errors and account for setup messages and reconnects. Verify that a new
+browser can establish a fresh direct pair after idle. ICE connectivity checks
+and nomination follow
 [RFC 8445](https://www.rfc-editor.org/rfc/rfc8445.html).
 Cloudflare describes Quick Tunnels as temporary testing endpoints, not durable
 invite gateways. See Cloudflare's [partial DNS setup](https://developers.cloudflare.com/dns/zone-setups/partial-setup/), [Tunnel FAQ](https://developers.cloudflare.com/cloudflare-one/faq/cloudflare-tunnels-faq/),
