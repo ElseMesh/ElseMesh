@@ -24,6 +24,26 @@ network remained `OK` before and after the test. The browser was launched with
 Chromium's `default_public_interface_only` ICE policy. The local `worldd` had
 no `--zerotier-network` configured and gathered ICE only on `wlo1`.
 
+## Production invite retest — 2026-12-06
+
+A separate test opened the deployed ElseMesh invite in standard headless
+Chromium 92 on pi3, with the browser restricted to the public network
+interface and the device not joined to the advertised ElseMesh ZeroTier
+network. The deployed page loaded the JavaScript Ed25519 compatibility chunk,
+looked up the invited provider, and continued without a signature or invite
+resolution error. The page then reported that it could not establish the
+direct UDP connection and displayed the shared ZeroTier onboarding.
+
+This establishes that the older browser passed the signed-record and invite
+resolution stages, but it does not establish why the direct ICE connection
+failed: this run did not capture a selected candidate pair or browser-side ICE
+failure details. Treat the UI message as the observed outcome, not proof that
+pi3's network blocks UDP. The successful December 5 probe above used a separate
+disposable page and a different `worldd` process/configuration; its nominated
+server-reflexive pair does not prove that the deployed invite path works.
+Capture `RTCPeerConnection.getStats()` and the ICE state transitions on the
+deployed invite path before attributing the failure to the visitor network.
+
 ## Paths used
 
 ```mermaid
