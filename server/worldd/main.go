@@ -1722,7 +1722,7 @@ type peerResponse struct {
 	RegionBodyLength    int               `json:"regionBodyLength,omitempty"`
 	RegionBodyChunks    int               `json:"regionBodyChunks,omitempty"`
 	RegionBodyChunkSize int               `json:"regionBodyChunkSize,omitempty"`
-	RegionChunkIndex    int               `json:"regionChunkIndex,omitempty"`
+	RegionChunkIndex    *int              `json:"regionChunkIndex,omitempty"`
 	RegionBodyChunk     string            `json:"regionBodyChunk,omitempty"`
 }
 

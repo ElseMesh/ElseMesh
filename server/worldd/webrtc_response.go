@@ -58,9 +58,10 @@ func encodeWebRTCResponseFrames(response peerResponse, negotiatedMax uint32) ([]
 		if end > len(response.RegionBody) {
 			end = len(response.RegionBody)
 		}
+		chunkIndex := index
 		frame, marshalErr := json.Marshal(peerResponse{
 			Type: "region.response.chunk", WorldID: response.WorldID, RequestID: response.RequestID,
-			RegionChunkIndex: index, RegionBodyChunk: response.RegionBody[offset:end],
+			RegionChunkIndex: &chunkIndex, RegionBodyChunk: response.RegionBody[offset:end],
 		})
 		if marshalErr != nil {
 			return nil, marshalErr

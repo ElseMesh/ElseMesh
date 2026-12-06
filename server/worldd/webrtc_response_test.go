@@ -51,7 +51,7 @@ func TestEncodeWebRTCResponseFramesChunksLargeRegionBodies(t *testing.T) {
 				if err := json.Unmarshal(frame, &chunk); err != nil {
 					t.Fatalf("decode response chunk %d: %v", index, err)
 				}
-				if chunk.Type != "region.response.chunk" || chunk.RequestID != response.RequestID || chunk.RegionChunkIndex != index {
+				if chunk.Type != "region.response.chunk" || chunk.RequestID != response.RequestID || chunk.RegionChunkIndex == nil || *chunk.RegionChunkIndex != index {
 					t.Fatalf("invalid response chunk %d: %+v", index, chunk)
 				}
 				assembled.WriteString(chunk.RegionBodyChunk)
