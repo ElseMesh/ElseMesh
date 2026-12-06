@@ -480,15 +480,25 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 		if err != nil {
 			response = peerResponse{Type: "error", WorldID: session.worldID, RequestID: request.RequestID, Error: err.Error()}
 		}
-		encoded, err := json.Marshal(response)
-		if err != nil || len(encoded) > maxWebRTCMessageBytes {
+		var negotiatedMax uint32
+		if sctp := session.peer.SCTP(); sctp != nil {
+			negotiatedMax = sctp.GetCapabilities().MaxMessageSize
+		}
+		frames, err := encodeWebRTCResponseFrames(response, negotiatedMax)
+		if err != nil {
+			log.Printf("worldd WebRTC response encode failed: request_id=%q type=%q error=%q", request.RequestID, response.Type, err)
 			_ = channel.Close()
 			return
 		}
 		session.writeMu.Lock()
 		defer session.writeMu.Unlock()
 		if channel.ReadyState() == webrtc.DataChannelStateOpen {
-			_ = channel.SendText(string(encoded))
+			for _, frame := range frames {
+				if err := channel.SendText(string(frame)); err != nil {
+					log.Printf("worldd WebRTC response send failed: request_id=%q type=%q frame_bytes=%d error=%q", request.RequestID, response.Type, len(frame), err)
+					return
+				}
+			}
 		}
 	}()
 }

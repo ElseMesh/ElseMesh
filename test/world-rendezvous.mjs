@@ -68,6 +68,8 @@ let rejectPublicGateway = false;
 let rejectAllConnections = false;
 let gatheringStaysOpenAfterPublicCandidate = false;
 let emitLateCandidate = false;
+const largeRegionBytes = Uint8Array.from( { length: 278_063 }, ( _, index ) => index % 251 );
+const largeRegionBody = Buffer.from( largeRegionBytes ).toString( 'base64' );
 
 globalThis.fetch = async ( input ) => {
 	const url = new URL( input );
@@ -110,8 +112,27 @@ class FakeChannel extends EventTarget {
 	constructor() { super(); this.readyState = 'connecting'; this.label = 'elsemesh.world/1'; this.ordered = true; }
 	send( raw ) {
 		const request = JSON.parse( raw );
-		assert.equal( request.type, 'manifest.get' );
-		queueMicrotask( () => emit( this, 'message', JSON.stringify( { type: 'manifest', worldId, requestId: request.requestId, document: manifest } ) ) );
+		if ( request.type === 'manifest.get' ) {
+			queueMicrotask( () => emit( this, 'message', JSON.stringify( { type: 'manifest', worldId, requestId: request.requestId, document: manifest } ) ) );
+			return;
+		}
+		assert.equal( request.type, 'region.get' );
+		const chunkSize = 32 << 10;
+		const chunkCount = Math.ceil( largeRegionBody.length / chunkSize );
+		queueMicrotask( () => {
+			emit( this, 'message', JSON.stringify( {
+				type: 'region.response', worldId, requestId: request.requestId, regionStatus: 200,
+				regionHeaders: { 'Content-Type': 'application/octet-stream' }, regionBody: '',
+				regionBodyLength: largeRegionBody.length, regionBodyChunks: chunkCount, regionBodyChunkSize: chunkSize,
+			} ) );
+			for ( let regionChunkIndex = 0; regionChunkIndex < chunkCount; regionChunkIndex ++ ) {
+				const offset = regionChunkIndex * chunkSize;
+				emit( this, 'message', JSON.stringify( {
+					type: 'region.response.chunk', worldId, requestId: request.requestId, regionChunkIndex,
+					regionBodyChunk: largeRegionBody.slice( offset, offset + chunkSize ),
+				} ) );
+			}
+		} );
 	}
 }
 
@@ -148,6 +169,9 @@ try {
 	assert.equal( connector.gateway, '', 'a gateway-less record uses the signaling rendezvous' );
 	assert.deepEqual( socketURLs, [ `wss://resolver.example/v1/signal/e3918db4832a3056/0123456789/${encodeURIComponent( worldId )}` ] );
 	assert.deepEqual( socketFrames, [ 'connect', 'webrtc.offer' ], 'the Worker receives signaling only; manifest data travels over the WebRTC channel' );
+	const regionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' );
+	assert.equal( regionResponse.status, 200 );
+	assert.deepEqual( new Uint8Array( await regionResponse.arrayBuffer() ), largeRegionBytes, 'large region responses are reassembled from ordered WebRTC chunks' );
 	connector.close();
 	gatheringStaysOpenAfterPublicCandidate = true;
 	socketFrames.length = 0;

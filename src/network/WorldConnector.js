@@ -15,6 +15,9 @@ export { verifySignedDocument } from './SignedDocument.js';
 
 const ASSET_CHUNK_BYTES = 128 * 1024;
 const MAX_REGION_PROVIDER_ASSET_BYTES = 768 * 1024 * 1024;
+const MAX_WEBRTC_REGION_RESPONSE_BYTES = 1 << 20;
+const MAX_WEBRTC_REGION_RESPONSE_CHUNK_CHARS = 32 << 10;
+const MAX_WEBRTC_REGION_RESPONSE_BASE64_CHARS = Math.ceil( MAX_WEBRTC_REGION_RESPONSE_BYTES / 3 ) * 4;
 const MAX_ASSET_BYTES = 2 * 1024 * 1024 * 1024;
 const PRIORITY_ORDER = Object.freeze( [ 'portal-preview', 'visible', 'nearby', 'background' ] );
 const DIRECT_WORLD_PATH_ERROR_CODE = 'DIRECT_WORLD_PATH_UNAVAILABLE';
@@ -965,11 +968,46 @@ export class WorldConnector {
 			} catch { this.#failRTCPending( new Error( 'Invalid response from world data channel' ) ); return; }
 			const pending = this.rtcPending.get( response.requestId );
 			if ( ! pending ) return;
-			this.rtcPending.delete( response.requestId );
-			clearTimeout( pending.timeout );
-			if ( response.worldId !== this.worldId ) { pending.reject( new Error( 'World data channel response mismatch' ) ); return; }
-			if ( response.type === 'error' ) pending.reject( worldResponseError( response ) );
-			else pending.resolve( response );
+			const rejectPending = error => {
+				this.rtcPending.delete( response.requestId );
+				clearTimeout( pending.timeout );
+				pending.reject( error );
+			};
+			const resolvePending = value => {
+				this.rtcPending.delete( response.requestId );
+				clearTimeout( pending.timeout );
+				pending.resolve( value );
+			};
+			if ( response.worldId !== this.worldId ) { rejectPending( new Error( 'World data channel response mismatch' ) ); return; }
+			if ( response.type === 'region.response.chunk' ) {
+				const assembly = pending.regionResponse;
+				const expectedLength = assembly && Math.min( assembly.chunkSize, assembly.bodyLength - assembly.chunks.length * assembly.chunkSize );
+				if ( ! assembly || response.regionChunkIndex !== assembly.chunks.length || typeof response.regionBodyChunk !== 'string' || response.regionBodyChunk.length !== expectedLength ) {
+					rejectPending( new Error( 'Invalid WebRTC region response chunk sequence' ) );
+					return;
+				}
+				assembly.chunks.push( response.regionBodyChunk );
+				if ( assembly.chunks.length === assembly.chunkCount ) {
+					const complete = { ...assembly.response, regionBody: assembly.chunks.join( '' ) };
+					if ( complete.regionBody.length !== assembly.bodyLength ) rejectPending( new Error( 'Incomplete WebRTC region response body' ) );
+					else resolvePending( complete );
+				}
+				return;
+			}
+			if ( response.type === 'region.response' && response.regionBodyLength !== undefined ) {
+				const bodyLength = response.regionBodyLength, chunkCount = response.regionBodyChunks, chunkSize = response.regionBodyChunkSize;
+				if ( pending.regionResponse || ( response.regionBody !== undefined && response.regionBody !== '' ) || ! Number.isSafeInteger( bodyLength ) || bodyLength < 1 || bodyLength > MAX_WEBRTC_REGION_RESPONSE_BASE64_CHARS
+					|| ! Number.isSafeInteger( chunkCount ) || chunkCount < 1 || chunkCount > 2048
+					|| ! Number.isSafeInteger( chunkSize ) || chunkSize < 4 || chunkSize > MAX_WEBRTC_REGION_RESPONSE_CHUNK_CHARS || chunkSize % 4
+					|| chunkCount !== Math.ceil( bodyLength / chunkSize ) ) {
+					rejectPending( new Error( 'Invalid WebRTC region response chunk metadata' ) );
+					return;
+				}
+				pending.regionResponse = { response, bodyLength, chunkCount, chunkSize, chunks: [] };
+				return;
+			}
+			if ( response.type === 'error' ) rejectPending( worldResponseError( response ) );
+			else resolvePending( response );
 		} );
 		channel.addEventListener( 'close', () => this.#closeRTC( new Error( 'Direct WebRTC data channel closed' ) ), { once: true } );
 		peer.addEventListener( 'connectionstatechange', () => {
