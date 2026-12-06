@@ -25,6 +25,11 @@
 	<div id="app"></div>
 	<div id="fps">-- fps</div>
 	<div id="build-commit" aria-label="Build commit %ELSEMESH_COMMIT%" title="Build commit %ELSEMESH_COMMIT%">%ELSEMESH_COMMIT%</div>
+	<script>
+		// Chromium 92 on Raspberry Pi lacks Object.hasOwn. Install it before
+		// evaluating the module graph, which uses it in world and asset validators.
+		if ( ! Object.hasOwn ) Object.hasOwn = ( object, property ) => Object.prototype.hasOwnProperty.call( object, property );
+	</script>
 	<div id="loader" role="status" aria-live="polite" aria-label="Loading ThruHold">
 		<div class="loader-inner">
 			<picture class="loader-picture">
