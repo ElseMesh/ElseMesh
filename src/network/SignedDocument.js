@@ -6,20 +6,34 @@ export async function verifySignedDocument( document, protocol ) {
 	invariant( protobufKey.length === 36 && protobufKey[ 0 ] === 8 && protobufKey[ 1 ] === 1 && protobufKey[ 2 ] === 18 && protobufKey[ 3 ] === 32, 'Unsupported world signing key' );
 	invariant( peerIdFromEd25519( protobufKey ) === document.signer, 'World signer does not match its public key' );
 	const unsigned = { protocol: document.protocol, signer: document.signer, publicKey: document.publicKey, payload: document.payload };
-	let key;
-	let valid;
-	try {
-		key = await crypto.subtle.importKey( 'raw', protobufKey.subarray( 4 ), { name: 'Ed25519' }, false, [ 'verify' ] );
-		valid = await crypto.subtle.verify( 'Ed25519', key, decodeBase64( document.signature ), new TextEncoder().encode( canonicalJSON( unsigned ) ) );
-	} catch ( error ) {
-		if ( error?.name === 'NotSupportedError' ) {
-			const unsupported = new Error( 'This browser cannot verify Ed25519-signed ElseMesh records. Update to a current browser.', { cause: error } );
-			unsupported.code = 'ELSEMESH_ED25519_UNSUPPORTED';
-			throw unsupported;
-		}
-		throw error;
-	}
+	const signature = decodeBase64( document.signature );
+	const message = new TextEncoder().encode( canonicalJSON( unsigned ) );
+	const publicKey = protobufKey.subarray( 4 );
+	const valid = await verifyEd25519Signature( signature, message, publicKey );
 	invariant( valid, 'World signature verification failed' );
+}
+
+async function verifyEd25519Signature( signature, message, publicKey ) {
+
+	try {
+		const key = await crypto.subtle.importKey( 'raw', publicKey, { name: 'Ed25519' }, false, [ 'verify' ] );
+		return await crypto.subtle.verify( 'Ed25519', key, signature, message );
+	} catch ( error ) {
+		if ( error?.name !== 'NotSupportedError' ) throw error;
+	}
+
+	// Older Chromium versions have SHA-512 but lack native Ed25519 WebCrypto.
+	// Keep the signed-document format and use strict RFC 8032 verification.
+	let verifyAsync;
+	try { ( { verifyAsync } = await import( '@noble/ed25519' ) ); }
+	catch ( error ) {
+		const unsupported = new Error( 'This browser could not load the Ed25519 verification fallback.' );
+		unsupported.code = 'ELSEMESH_ED25519_UNSUPPORTED';
+		unsupported.cause = error;
+		throw unsupported;
+	}
+	return verifyAsync( signature, message, publicKey, { zip215: false } );
+
 }
 
 function decodeBase64( value ) {
