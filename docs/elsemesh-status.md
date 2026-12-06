@@ -349,6 +349,18 @@ Still open:
 - **10% done — Cross-NAT WebRTC:** verify direct data transport between peers
   behind independent restrictive NATs. The direct WebRTC code and local POC
   exist, but public cross-NAT behavior is unverified.
+- **0% done — Quota-independent invite signaling:** make invited-browser
+  setup work without a hard dependency on the signaling Worker's Durable Object
+  free-tier request budget, or reduce setup, retry, and keepalive traffic enough
+  to stay within the intended daily allowance. On 2026-12-06, the deployed
+  signaling endpoint returned Cloudflare's `Exceeded allowed volume of
+  requests in Durable Objects free tier` error before the browser reached
+  `worldd`. Evaluate a direct signed WSS gateway, including the existing tunnel
+  approach, while keeping route lookup separate from the world-data path.
+  Measure per-session setup messages and retry behavior. Acceptance requires a
+  valid invite to connect from both a public-only browser and a browser on the
+  shared ZeroTier network, tested from independent networks with the selected
+  ICE path recorded, without TURN or recurring service costs.
 
 Direct browser-to-standalone-daemon WebRTC is implemented: headless Chromium
 uses a separate loopback signaling gateway and target `worldd`, retrieves its
