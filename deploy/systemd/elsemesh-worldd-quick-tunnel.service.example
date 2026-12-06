@@ -1,0 +1,15 @@
+[Unit]
+Description=ElseMesh worldd with a supervised Cloudflare Quick Tunnel
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/elsemesh/worldd-cloudflared-supervisor.py --cloudflared /usr/local/bin/cloudflared --worldd /usr/local/bin/worldd --target http://127.0.0.1:45465 -- --worlds-dir /home/elsemesh/.config/elsemesh/worlds --world-profile example-world --http 127.0.0.1:45465 --directory-url https://directory.example --allow-browser-origin https://elsemesh.org
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

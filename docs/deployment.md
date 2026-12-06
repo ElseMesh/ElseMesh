@@ -49,19 +49,29 @@ four-second timeout and reports service unavailability separately from an
 invalid or expired session. Account-service failure does not disable guest
 visits or unexpired bearer tickets.
 
-For ordinary visitors, publish a stable HTTPS/WSS gateway hostname, commonly
-through a named reverse tunnel whose client connects outbound from the owner's
-network. The tunnel carries the HTTPS/WSS signaling connection; WebRTC carries
-the world data directly between browser and `worldd` when ICE succeeds. The
-[WebRTC POC](browser-webrtc-pi3-poc.md) records the verified path and its
-limits. A temporary Quick Tunnel hostname is unsuitable for a shareable
-invite. Keep the resolver and stable tunnel/rendezvous service available for
-the invite's 24-hour lifetime. `worldd` publishes its signed provider data at
-startup, when that data changes, and every 29 days; the resolver removes entries
-that have not been updated in 30 days. A stable tunnel hostname hides changes
-to the owner's public IP, so those do not require a resolver write. The
-invite's ticket expiry and any host-grant expiry remain independent from the
-provider locator.
+For ordinary visitors, a stable HTTPS/WSS gateway hostname is simplest,
+commonly through a named reverse tunnel whose client connects outbound from the
+owner's network. The tunnel carries the HTTPS/WSS signaling connection; WebRTC
+carries world data directly between browser and `worldd` when ICE succeeds.
+The [WebRTC POC](browser-webrtc-pi3-poc.md) records the verified path and its
+limits.
+
+A Cloudflare Quick Tunnel can support a 24-hour invite when its process is
+supervised for the same lifetime as `worldd`. The example
+[`elsemesh-worldd-quick-tunnel.service`](../deploy/systemd/elsemesh-worldd-quick-tunnel.service.example)
+starts `cloudflared` first, passes its generated HTTPS origin to `worldd`, and
+stops/restarts both together if either exits. A restart can produce a different
+hostname; `worldd` then republishes its signed provider record under the same
+HostID, so the invite's directory lookup can find the current gateway. Links
+that already resolved the previous hostname may need to retry discovery.
+Quick Tunnels remain temporary endpoints, so use a stable named tunnel for
+deployments that need a fixed hostname. Keep the resolver and gateway service
+available for the invite's 24-hour lifetime. `worldd` publishes its signed
+provider data at startup, when that data changes, and every 29 days; the
+resolver removes entries that have not been updated in 30 days. A stable tunnel
+hostname hides changes to the owner's public IP, so those do not require a
+resolver write. The invite's ticket expiry and any host-grant expiry remain
+independent from the provider locator.
 
 This ticket currently gates presence admission. The browser obtains the signed
 manifest and ordinary package assets before presence admission, so it is not
