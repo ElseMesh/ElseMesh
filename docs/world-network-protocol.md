@@ -179,10 +179,15 @@ With ZeroTier disabled, the default `--p2p-port 0` selects ephemeral libp2p
 ports; use a fixed port if those direct peer addresses must remain stable
 across restarts. The optional WebTransport listener has its own UDP port, and
 WebRTC may use its configured UDP port range. Those are transport endpoints,
-not fields in the invite. `worldd` signs a fresh provider record every five
-minutes, and each record expires after 15 minutes. A stable port avoids endpoint
-changes; the resolver refresh keeps address or port changes discoverable
-without changing the invite URL.
+not fields in the invite. Provider records are signed locators with a 30-day
+directory lifetime. `worldd` publishes on startup, when signed provider data
+changes, and every 29 days to keep the entry alive. Changed data includes an
+advertised address, gateway, or authorization manifest. It does not send
+frequent periodic liveness refreshes. A stable port and gateway hostname avoid
+locator changes; if the public IP changes behind a stable tunnel hostname, the
+resolver entry does not need to change. An offline provider can remain in
+lookup for up to 30 days, so clients must report an unreachable provider and
+try other listed providers when available.
 
 For the ordinary-browser tunnel path, publish a stable HTTPS/WSS hostname and
 keep the tunnel client and `worldd` online. The tunnel client opens an
@@ -193,9 +198,10 @@ tunnel carries page/signaling requests only; after negotiation, browser and
 channel. Do not use a temporary Quick Tunnel URL for a shareable invite: its
 hostname can change when restarted. A 24-hour invite requires the resolver and
 stable tunnel/rendezvous endpoint to remain available for those 24 hours. The
-signed provider record itself remains short-lived (15 minutes) and is renewed
-every five minutes while `worldd` is online; record expiry does not consume or
-invalidate the invite.
+signed provider locator remains in the resolver until replaced or until 30
+days pass without an update; that lifetime does not consume or invalidate the
+invite. A time-limited host grant remains enforced separately by the signed
+world manifest.
 
 ElseMesh uses one shared public ZeroTier network across worlds and invites;
 joining a different world must not require joining another network. Its

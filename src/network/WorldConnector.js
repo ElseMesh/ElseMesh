@@ -440,8 +440,7 @@ export class WorldConnector {
 				continue;
 			}
 			const node = document.payload;
-			const now = Date.now() / 1000;
-			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || ! node.worldIds?.includes( this.worldId ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === this.zeroTierNetworkId ) || node.issuedAt > now + 300 || node.issuedAt < now - 86400 || node.expiresAt <= now || node.expiresAt > node.issuedAt + 172800 ) continue;
+			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || ! node.worldIds?.includes( this.worldId ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === this.zeroTierNetworkId ) ) continue;
 			if ( validSecureGateway( node.gateway ) ) providers.push( { nodeId: node.nodeId, gateway: node.gateway, rendezvous: false } );
 			if ( node.rendezvous === true && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === this.zeroTierNetworkId ) providers.push( { nodeId: node.nodeId, gateway: '', rendezvous: true, zeroTierNodeId: node.zeroTierNodeId, zeroTierNetworkId: node.zeroTierNetworkId } );
 		}
@@ -465,8 +464,7 @@ export class WorldConnector {
 				continue;
 			}
 			const node = document.payload;
-			const now = Date.now() / 1000;
-			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || node.zeroTierNodeId !== this.zeroTierNodeId || node.zeroTierNetworkId !== this.zeroTierNetworkId || ! Array.isArray( node.worldIds ) || node.worldIds.length !== 1 || ! isWorldID( node.worldIds[ 0 ] ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' ) || node.issuedAt > now + 300 || node.issuedAt < now - 86400 || node.expiresAt <= now || node.expiresAt > node.issuedAt + 172800 || node.zeroTierGateway && ! validZeroTierGateway( node.zeroTierGateway ) ) continue;
+			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || node.zeroTierNodeId !== this.zeroTierNodeId || node.zeroTierNetworkId !== this.zeroTierNetworkId || ! Array.isArray( node.worldIds ) || node.worldIds.length !== 1 || ! isWorldID( node.worldIds[ 0 ] ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' ) || node.zeroTierGateway && ! validZeroTierGateway( node.zeroTierGateway ) ) continue;
 			const common = { nodeId: node.nodeId, zeroTierGateway: node.zeroTierGateway || '', zeroTierNodeId: node.zeroTierNodeId, zeroTierNetworkId: node.zeroTierNetworkId, worldIds: node.worldIds };
 			if ( validSecureGateway( node.gateway ) ) providers.push( { ...common, gateway: node.gateway, rendezvous: false } );
 			if ( node.rendezvous === true ) providers.push( { ...common, gateway: '', rendezvous: true } );
@@ -476,7 +474,7 @@ export class WorldConnector {
 
 	async #discoverDirectZeroTierProvider( signal ) {
 		throwIfAborted( signal );
-		// The private gateway comes from a share URL. Verify the embedded short-lived
+		// The private gateway comes from a share URL. Verify the embedded signed
 		// node record before requesting that address, so edits to the advertised
 		// gateway, HostID, or world fail before socket creation. The provider's
 		// owner grant is still checked against the signed manifest after connection.
@@ -485,8 +483,7 @@ export class WorldConnector {
 		await verifySignedDocument( document, 'elsemesh.node/1' );
 		throwIfAborted( signal );
 		const node = document.payload;
-		const now = Date.now() / 1000;
-	invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && node.zeroTierNodeId === this.zeroTierNodeId && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === this.zeroTierGateway && Array.isArray( node.worldIds ) && node.worldIds.length === 1 && isWorldID( node.worldIds[ 0 ] ) && ( ! this.worldId || node.worldIds[ 0 ] === this.worldId ) && node.issuedAt <= now + 300 && node.issuedAt >= now - 900 && node.expiresAt > now && node.expiresAt <= now + 900, 'Direct ZeroTier node record does not match the invited world and host identity' );
+	invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && node.zeroTierNodeId === this.zeroTierNodeId && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === this.zeroTierGateway && Array.isArray( node.worldIds ) && node.worldIds.length === 1 && isWorldID( node.worldIds[ 0 ] ) && ( ! this.worldId || node.worldIds[ 0 ] === this.worldId ), 'Direct ZeroTier node record does not match the invited world and host identity' );
 	this.worldId = node.worldIds[ 0 ];
 		return { nodeId: node.nodeId };
 	}

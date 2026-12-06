@@ -56,9 +56,12 @@ the world data directly between browser and `worldd` when ICE succeeds. The
 [WebRTC POC](browser-webrtc-pi3-poc.md) records the verified path and its
 limits. A temporary Quick Tunnel hostname is unsuitable for a shareable
 invite. Keep the resolver and stable tunnel/rendezvous service available for
-the invite's 24-hour lifetime, and keep `worldd` online so it refreshes its
-15-minute provider record every five minutes. The short provider-record lease
-is independent from ticket expiry.
+the invite's 24-hour lifetime. `worldd` publishes its signed provider data at
+startup, when that data changes, and every 29 days; the resolver removes entries
+that have not been updated in 30 days. A stable tunnel hostname hides changes
+to the owner's public IP, so those do not require a resolver write. The
+invite's ticket expiry and any host-grant expiry remain independent from the
+provider locator.
 
 This ticket currently gates presence admission. The browser obtains the signed
 manifest and ordinary package assets before presence admission, so it is not

@@ -28,12 +28,13 @@ import (
 )
 
 const (
-	nodeProtocol      = "elsemesh.node/1"
-	manifestProtocol  = "elsemesh.world/1"
-	authorityProtocol = "elsemesh.authority/2"
-	maxRecordBytes    = 1 << 20
-	maxDirectorySize  = 1024
-	maxRegistryBytes  = 64 << 20
+	nodeProtocol           = "elsemesh.node/1"
+	manifestProtocol       = "elsemesh.world/1"
+	authorityProtocol      = "elsemesh.authority/2"
+	maxRecordBytes         = 1 << 20
+	maxDirectorySize       = 1024
+	maxRegistryBytes       = 64 << 20
+	providerRecordLifetime = 30 * 24 * time.Hour
 )
 
 var worldIDPattern = regexp.MustCompile(`^elsemesh:[a-zA-Z0-9._-]{1,128}$`)
@@ -107,6 +108,7 @@ type provider struct {
 	AuthorityLease *signedDocument `json:"authorityLease,omitempty"`
 	WorldID        string          `json:"worldId"`
 	ExpiresAt      int64           `json:"expiresAt"`
+	UpdatedAt      int64           `json:"updatedAt"`
 }
 
 type directory struct {
@@ -141,6 +143,15 @@ func run() error {
 	if err := d.load(); err != nil {
 		return fmt.Errorf("load directory registry: %w", err)
 	}
+	d.mu.Lock()
+	if d.pruneLocked(time.Now()) {
+		if err := d.saveLocked(); err != nil {
+			d.mu.Unlock()
+			return fmt.Errorf("remove expired directory entries: %w", err)
+		}
+	}
+	d.mu.Unlock()
+	go d.expireEntriesLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", d.handleHealth)
@@ -237,8 +248,8 @@ func validateAnnouncement(record announcement, now time.Time) (provider, string,
 	if err := json.Unmarshal(record.Node.Payload, &node); err != nil {
 		return provider{}, "", err
 	}
-	if node.Protocol != nodeProtocol || node.NodeID != record.Node.Signer || len(node.WorldIDs) != 1 || node.IssuedAt > now.Add(5*time.Minute).Unix() || node.IssuedAt < now.Add(-24*time.Hour).Unix() || node.ExpiresAt <= now.Unix() || node.ExpiresAt > now.Add(48*time.Hour).Unix() || node.ExpiresAt > node.IssuedAt+48*60*60 || !validGateway(node.Gateway) {
-		return provider{}, "", errors.New("invalid or expired node record")
+	if node.Protocol != nodeProtocol || node.NodeID != record.Node.Signer || len(node.WorldIDs) != 1 || !validGateway(node.Gateway) {
+		return provider{}, "", errors.New("invalid node record")
 	}
 	if (node.ZeroTierNodeID == "") != (node.ZeroTierNetworkID == "") || node.ZeroTierNodeID != "" && (!zeroTierNodeIDPattern.MatchString(node.ZeroTierNodeID) || !zeroTierNetworkIDPattern.MatchString(node.ZeroTierNetworkID)) {
 		return provider{}, "", errors.New("invalid ZeroTier identity locator")
@@ -268,7 +279,7 @@ func validateAnnouncement(record announcement, now time.Time) (provider, string,
 	}
 	authorizedUntil := int64(0)
 	if manifest.OwnerPeerID == node.NodeID {
-		authorizedUntil = node.ExpiresAt
+		authorizedUntil = 9007199254740991
 	}
 	for _, grant := range manifest.Hosts {
 		if grant.PeerID != node.NodeID || grant.ExpiresAt <= now.Unix() || grant.ExpiresAt <= authorizedUntil {
@@ -295,7 +306,7 @@ func validateAnnouncement(record announcement, now time.Time) (provider, string,
 	if authorizedUntil <= now.Unix() {
 		return provider{}, "", errors.New("node has no active content-serving or failover-authority authorization")
 	}
-	return provider{Node: record.Node, Manifest: record.Manifest, AuthorityLease: activeLease, WorldID: worldID, ExpiresAt: min(node.ExpiresAt, authorizedUntil)}, node.NodeID, nil
+	return provider{Node: record.Node, Manifest: record.Manifest, AuthorityLease: activeLease, WorldID: worldID, ExpiresAt: authorizedUntil, UpdatedAt: now.Unix()}, node.NodeID, nil
 }
 
 func validateDirectoryFailoverWindows(hosts []hostGrant) error {
@@ -408,12 +419,26 @@ func (d *directory) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 func (d *directory) pruneLocked(now time.Time) bool {
 	pruned := false
 	for id, entry := range d.entries {
-		if entry.ExpiresAt <= now.Unix() {
+		if entry.UpdatedAt == 0 || !time.Unix(entry.UpdatedAt, 0).Add(providerRecordLifetime).After(now) || entry.ExpiresAt <= now.Unix() {
 			delete(d.entries, id)
 			pruned = true
 		}
 	}
 	return pruned
+}
+
+func (d *directory) expireEntriesLoop() {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for range ticker.C {
+		d.mu.Lock()
+		if d.pruneLocked(time.Now()) {
+			if err := d.saveLocked(); err != nil {
+				log.Printf("could not persist expired-provider cleanup: %v", err)
+			}
+		}
+		d.mu.Unlock()
+	}
 }
 
 func (d *directory) handleWorld(w http.ResponseWriter, r *http.Request) {
@@ -437,7 +462,7 @@ func (d *directory) handleWorld(w http.ResponseWriter, r *http.Request) {
 	pruned := d.pruneLocked(now)
 	entries := make([]provider, 0)
 	for _, entry := range d.entries {
-		if entry.WorldID == worldID {
+		if entry.WorldID == worldID && entry.ExpiresAt > now.Unix() {
 			entries = append(entries, entry)
 		}
 	}
@@ -483,7 +508,7 @@ func (d *directory) handleZeroTier(w http.ResponseWriter, r *http.Request) {
 	providers := make([]provider, 0)
 	for _, entry := range d.entries {
 		var node nodePayload
-		if json.Unmarshal(entry.Node.Payload, &node) == nil && node.ZeroTierNodeID == parts[1] && node.ZeroTierNetworkID == parts[0] {
+		if entry.ExpiresAt > now.Unix() && json.Unmarshal(entry.Node.Payload, &node) == nil && node.ZeroTierNodeID == parts[1] && node.ZeroTierNetworkID == parts[0] {
 			providers = append(providers, entry)
 		}
 	}
@@ -550,8 +575,9 @@ func (d *directory) handleNodes(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.RLock()
 	providers := make([]signedDocument, 0, len(d.entries))
+	now := time.Now()
 	for _, entry := range d.entries {
-		if entry.ExpiresAt > time.Now().Unix() {
+		if entry.ExpiresAt > now.Unix() && entry.UpdatedAt != 0 && time.Unix(entry.UpdatedAt, 0).Add(providerRecordLifetime).After(now) {
 			providers = append(providers, entry.Node)
 		}
 	}

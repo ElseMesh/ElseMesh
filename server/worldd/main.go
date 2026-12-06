@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -40,6 +41,7 @@ import (
 
 const worldProtocol protocol.ID = "/elsemesh/world/1.0.0"
 const worldDHTProtocolPrefix = "/elsemesh/kad/1.0.0"
+const directoryRecordRefreshInterval = 30 * 24 * time.Hour
 
 var buildRevision = "development"
 
@@ -1296,8 +1298,7 @@ func (d *daemon) handleNodeRecord(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	now := time.Now()
-	doc, err := signDocument("elsemesh.node/1", d.nodeRecordPayload(now), d.key)
+	doc, err := signDocument("elsemesh.node/1", d.nodeRecordPayload(), d.key)
 	if err != nil {
 		http.Error(w, "could not sign node record", http.StatusInternalServerError)
 		return
@@ -1305,8 +1306,8 @@ func (d *daemon) handleNodeRecord(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, doc)
 }
 
-func (d *daemon) nodeRecordPayload(now time.Time) map[string]any {
-	record := map[string]any{"protocol": "elsemesh.node/1", "nodeId": d.host.ID().String(), "addresses": d.peerAddresses(), "worldIds": []string{d.world.WorldID}, "gateway": d.publicGateway, "issuedAt": now.Unix(), "expiresAt": now.Add(15 * time.Minute).Unix()}
+func (d *daemon) nodeRecordPayload() map[string]any {
+	record := map[string]any{"protocol": "elsemesh.node/1", "nodeId": d.host.ID().String(), "addresses": d.peerAddresses(), "worldIds": []string{d.world.WorldID}, "gateway": d.publicGateway}
 	if d.rendezvous {
 		record["rendezvous"] = true
 	}
@@ -1351,6 +1352,10 @@ func (d *daemon) publishDirectory() {
 		return
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
+	var lastPublished, lastFailed []byte
+	retryDelay := time.Duration(0)
+	var retryAt time.Time
+	var nextRefresh time.Time
 	for d.ctx.Err() == nil {
 		if !d.canAnnounceWorld(time.Now()) {
 			log.Printf("directory publishing stopped: node is no longer authorized to announce %s", d.world.WorldID)
@@ -1366,35 +1371,39 @@ func (d *daemon) publishDirectory() {
 				continue
 			}
 		}
-		now := time.Now()
-		nodeDocument, err := signDocument("elsemesh.node/1", d.nodeRecordPayload(now), d.key)
+		nodeDocument, err := signDocument("elsemesh.node/1", d.nodeRecordPayload(), d.key)
 		if err == nil {
 			body, marshalErr := json.Marshal(map[string]any{"node": nodeDocument, "manifest": d.manifest, "authorityLease": d.currentAuthorityLease()})
 			if marshalErr == nil {
-				ctx, cancel := context.WithTimeout(d.ctx, 15*time.Second)
-				request, requestErr := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(d.directoryURL, "/")+"/v1/announce", bytes.NewReader(body))
-				if requestErr == nil {
-					request.Header.Set("Content-Type", "application/json")
-					response, postErr := client.Do(request)
-					if postErr != nil {
-						log.Printf("directory publish failed: %v", postErr)
+				needsPublish := !bytes.Equal(body, lastPublished) || !time.Now().Before(nextRefresh)
+				shouldRetry := !bytes.Equal(body, lastFailed) || time.Now().After(retryAt)
+				if needsPublish && shouldRetry {
+					if publishErr := d.publishDirectoryRecord(client, body); publishErr == nil {
+						lastPublished = append(lastPublished[:0], body...)
+						lastFailed = nil
+						retryDelay = 0
+						nextRefresh = time.Now().Add(directoryRecordRefreshInterval)
 					} else {
-						response.Body.Close()
-						if response.StatusCode != http.StatusAccepted {
-							log.Printf("directory publish rejected: HTTP %d", response.StatusCode)
+						log.Printf("directory publish failed: %v", publishErr)
+						lastFailed = append(lastFailed[:0], body...)
+						if retryDelay == 0 {
+							retryDelay = 30 * time.Second
+						} else {
+							retryDelay *= 2
+							if retryDelay > 10*time.Minute {
+								retryDelay = 10 * time.Minute
+							}
 						}
+						retryAt = time.Now().Add(retryDelay)
 					}
-				} else {
-					log.Printf("directory publish request failed: %v", requestErr)
 				}
-				cancel()
 			} else {
 				log.Printf("directory publish encode failed: %v", marshalErr)
 			}
 		} else {
 			log.Printf("directory node record signing failed: %v", err)
 		}
-		timer := time.NewTimer(5 * time.Minute)
+		timer := time.NewTimer(30 * time.Second)
 		select {
 		case <-d.ctx.Done():
 			timer.Stop()
@@ -1404,11 +1413,31 @@ func (d *daemon) publishDirectory() {
 	}
 }
 
+func (d *daemon) publishDirectoryRecord(client *http.Client, body []byte) error {
+	ctx, cancel := context.WithTimeout(d.ctx, 15*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(d.directoryURL, "/")+"/v1/announce", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("create directory publish request: %w", err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("send directory publish request: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("directory rejected announcement with HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
 func (d *daemon) peerAddresses() []string {
 	addresses := make([]string, 0, len(d.host.Addrs()))
 	for _, addr := range d.host.Addrs() {
 		addresses = append(addresses, addr.Encapsulate(mustP2PAddr(d.host.ID())).String())
 	}
+	sort.Strings(addresses)
 	return addresses
 }
 

@@ -77,7 +77,7 @@ func (d *daemon) runRendezvousSession() error {
 	if err := conn.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
 		return err
 	}
-	node, err := signDocument("elsemesh.node/1", d.nodeRecordPayload(time.Now()), d.key)
+	node, err := signDocument("elsemesh.node/1", d.nodeRecordPayload(), d.key)
 	if err != nil {
 		return fmt.Errorf("sign rendezvous node record: %w", err)
 	}
