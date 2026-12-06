@@ -56,15 +56,22 @@ carries world data directly between browser and `worldd` when ICE succeeds.
 The [WebRTC POC](browser-webrtc-pi3-poc.md) records the verified path and its
 limits.
 
-A Cloudflare Quick Tunnel can support a 24-hour invite when its process is
-supervised for the same lifetime as `worldd`. The example
+A Cloudflare Quick Tunnel's process must be supervised for at least the
+invite's 24-hour lifetime. The example
 [`elsemesh-worldd-quick-tunnel.service`](../deploy/systemd/elsemesh-worldd-quick-tunnel.service.example)
 starts `cloudflared` first, passes its generated HTTPS origin to `worldd`, and
 stops/restarts both together if either exits. A restart can produce a different
 hostname; `worldd` then republishes its signed provider record under the same
 HostID, so the invite's directory lookup can find the current gateway. Links
-that already resolved the previous hostname may need to retry discovery.
-Quick Tunnels remain temporary endpoints, so use a stable named tunnel for
+that already resolved the previous hostname may need to retry discovery. This
+supervision does not provide an uptime guarantee: Quick Tunnels are temporary
+testing endpoints, and Cloudflare documents that they have no uptime
+guarantee. On 2026-12-06, the service-managed tunnel's current hostname and
+resolver record returned HTTP 200 from `pi3`; a request to the superseded
+hostname returned error 1033. This verifies fresh HostID lookup across
+networks, not 24-hour availability or the WebRTC data path. Do not rely on a
+Quick Tunnel as the sole route for an invite until independent visitors can
+reach it reliably throughout the invite window. Use a stable named tunnel for
 deployments that need a fixed hostname. Keep the resolver and gateway service
 available for the invite's 24-hour lifetime. `worldd` publishes its signed
 provider data at startup, when that data changes, and every 29 days; the
