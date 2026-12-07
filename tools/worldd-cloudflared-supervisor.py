@@ -8,7 +8,7 @@ import os
 import re
 import signal
 import sys
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 
 QUICK_TUNNEL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
@@ -86,6 +86,7 @@ def accountd_loopback_origin(address):
 async def wait_accountd_ready(process, origin, shutdown_requested):
 	loop = asyncio.get_running_loop()
 	deadline = loop.time() + 15
+	health_opener = build_opener(ProxyHandler({}))
 	while loop.time() < deadline:
 		if shutdown_requested.is_set():
 			return False
@@ -93,7 +94,7 @@ async def wait_accountd_ready(process, origin, shutdown_requested):
 			raise RuntimeError(f"accountd exited before becoming ready ({process.returncode})")
 		try:
 			def check_health():
-				with urlopen(origin + "/healthz", timeout=1) as response:
+				with health_opener.open(origin + "/healthz", timeout=1) as response:
 					return response.status == 200
 			if await asyncio.to_thread(check_health):
 				return True
