@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	worldInviteProtocol    = "elsemesh.world-invites/2"
+	worldInviteProtocol    = "elsemesh.world-invites/3"
+	worldInviteProtocolV2  = "elsemesh.world-invites/2"
 	worldInviteSecretBytes = 16
 	worldInviteCodePrefix  = "i1-"
 	worldInviteCodeChars   = 36
@@ -41,6 +42,7 @@ type worldInviteRecord struct {
 type worldInviteStore struct {
 	Protocol string                       `json:"protocol"`
 	Invites  map[string]worldInviteRecord `json:"invites"`
+	Claims   map[string]worldInviteRecord `json:"claims,omitempty"`
 }
 
 func encodeWorldInviteTicket(ticket worldInviteTicket) (string, error) {
@@ -96,7 +98,7 @@ func createWorldInvite(dataDir, zeroTierNodeID string, playerNumber uint16, expi
 	}
 	secretHash := sha256.Sum256(secret)
 	key := hex.EncodeToString(secretHash[:])
-	err = updateWorldInviteStore(dataDir, func(store *worldInviteStore) error {
+	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		for _, existing := range store.Invites {
 			if existing.PlayerNumber == playerNumber && !existing.Revoked && existing.ExpiresAt > now.Unix() && existing.BoundVisitor == "" {
 				return errors.New("an active unclaimed invite already exists for this player number")
@@ -124,8 +126,11 @@ func validateWorldInvite(dataDir, zeroTierNodeID, code, visitorSubject string, n
 	key := hex.EncodeToString(secretHash[:])
 	var playerNumber uint16
 	valid := false
-	err = updateWorldInviteStore(dataDir, func(store *worldInviteStore) error {
+	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		record, exists := store.Invites[key]
+		if !exists {
+			record, exists = store.Claims[key]
+		}
 		valid = exists && !record.Revoked && record.BoundVisitor == visitorSubject && (record.ExpiresAt > now.Unix() || visitorSubject != "")
 		if valid {
 			playerNumber = record.PlayerNumber
@@ -151,13 +156,21 @@ func bindWorldInviteVisitor(dataDir, zeroTierNodeID, code, visitorSubject string
 	key := hex.EncodeToString(secretHash[:])
 	var playerNumber uint16
 	valid := false
-	err = updateWorldInviteStore(dataDir, func(store *worldInviteStore) error {
+	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		if record, exists := store.Claims[key]; exists {
+			if !record.Revoked && record.BoundVisitor == visitorSubject {
+				playerNumber = record.PlayerNumber
+				valid = true
+			}
+			return nil
+		}
 		record, exists := store.Invites[key]
 		if !exists || record.Revoked || record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundVisitor == "" && record.ExpiresAt <= now.Unix() {
 			return nil
 		}
 		record.BoundVisitor = visitorSubject
-		store.Invites[key] = record
+		delete(store.Invites, key)
+		store.Claims[key] = record
 		playerNumber = record.PlayerNumber
 		valid = true
 		return nil
@@ -168,7 +181,7 @@ func bindWorldInviteVisitor(dataDir, zeroTierNodeID, code, visitorSubject string
 	return playerNumber, nil
 }
 
-func updateWorldInviteStore(dataDir string, update func(*worldInviteStore) error) error {
+func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInviteStore) error) error {
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return fmt.Errorf("create world invite data directory: %w", err)
 	}
@@ -185,17 +198,32 @@ func updateWorldInviteStore(dataDir string, update func(*worldInviteStore) error
 		return fmt.Errorf("lock world invite state: %w", err)
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	store := worldInviteStore{Protocol: worldInviteProtocol, Invites: map[string]worldInviteRecord{}}
+	store := worldInviteStore{Protocol: worldInviteProtocol, Invites: map[string]worldInviteRecord{}, Claims: map[string]worldInviteRecord{}}
 	contents, err := os.ReadFile(path)
 	if err == nil {
 		if len(contents) > worldInviteMaxBytes {
 			return errors.New("world invite store exceeds its size limit")
 		}
-		if err := json.Unmarshal(contents, &store); err != nil || store.Protocol != worldInviteProtocol || store.Invites == nil {
+		if err := json.Unmarshal(contents, &store); err != nil {
 			return errors.New("world invite store is invalid")
 		}
+		if store.Protocol != worldInviteProtocol && store.Protocol != worldInviteProtocolV2 || store.Invites == nil {
+			return errors.New("world invite store is invalid")
+		}
+		if store.Claims == nil {
+			store.Claims = map[string]worldInviteRecord{}
+		}
+		store.Protocol = worldInviteProtocol
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read world invite store: %w", err)
+	}
+	for key, record := range store.Invites {
+		if record.BoundVisitor != "" {
+			store.Claims[key] = record
+			delete(store.Invites, key)
+		} else if record.Revoked || record.ExpiresAt <= now.Unix() {
+			delete(store.Invites, key)
+		}
 	}
 	if err := update(&store); err != nil {
 		return err
@@ -240,4 +268,8 @@ func updateWorldInviteStore(dataDir string, update func(*worldInviteStore) error
 		return fmt.Errorf("sync world invite directory: %w", err)
 	}
 	return nil
+}
+
+func pruneExpiredWorldInvites(dataDir string, now time.Time) error {
+	return updateWorldInviteStore(dataDir, now, func(*worldInviteStore) error { return nil })
 }

@@ -1265,10 +1265,11 @@ async function requestWebTransport( session, message, signal ) {
 	return response;
 }
 
-function worldResponseError( response ) {
-	const error = new Error( response.error || response.code || 'World request failed' );
+export function worldResponseError( response ) {
+	const message = response.code === 'invite_invalid' ? 'This invite is invalid or expired.' : response.error || response.code || 'World request failed';
+	const error = new Error( message );
 	error.gatewayResponse = true;
-	if ( typeof response.code === 'string' ) error.code = response.code;
+	if ( typeof response.code === 'string' ) error.code = response.code === 'invite_invalid' ? 'INVITE_INVALID' : response.code;
 	return error;
 }
 

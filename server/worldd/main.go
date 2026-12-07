@@ -748,6 +748,7 @@ func run() error {
 		}
 	}
 	go d.maintainPresenceExpiry(ctx)
+	go d.maintainWorldInviteExpiry(ctx)
 	if regionProvider != nil {
 		log.Printf("local region provider proxy enabled for world %s", world.WorldID)
 	}
@@ -890,6 +891,25 @@ func run() error {
 			return nil
 		}
 		return err
+	}
+}
+
+func (d *daemon) maintainWorldInviteExpiry(ctx context.Context) {
+	prune := func() {
+		if err := pruneExpiredWorldInvites(d.inviteDataDir, time.Now()); err != nil {
+			log.Printf("prune expired world invites: %v", err)
+		}
+	}
+	prune()
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			prune()
+		}
 	}
 }
 

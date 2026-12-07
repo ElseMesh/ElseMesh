@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { assetConcurrencyForConnection, WorldConnector } from '../src/network/WorldConnector.js';
+import { assetConcurrencyForConnection, WorldConnector, worldResponseError } from '../src/network/WorldConnector.js';
 import { isVegetationWorldComponent, selectWorldComponentsForView, selectWorldObjectsForView } from '../src/network/WorldStreaming.js';
 import { PerspectiveCamera } from '../src/engine/scene/Camera.js';
 import { projectedBoundsScreenFraction } from '../src/network/WorldPackage.js';
 await import( '../worlds/tidewater/register-components.js' );
 
 const connector = new WorldConnector( { worldId: 'elsemesh:stream-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
+const invalidInviteError = worldResponseError( { code: 'invite_invalid', error: 'invite_invalid' } );
+assert.equal( invalidInviteError.message, 'This invite is invalid or expired.', 'unknown and expired invite codes get a clear player-facing message' );
+assert.equal( invalidInviteError.code, 'INVITE_INVALID', 'invite errors retain a stable machine-readable code' );
 const alreadyAborted = new AbortController();
 alreadyAborted.abort( new DOMException( 'Portal is no longer in view', 'AbortError' ) );
 await assert.rejects( connector.preparePortal( { enabled: true, destinationWorldId: 'elsemesh:destination' }, { signal: alreadyAborted.signal } ), { name: 'AbortError' }, 'a world-ID portal honors cancellation before provider discovery starts' );

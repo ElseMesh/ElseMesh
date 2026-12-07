@@ -50,9 +50,6 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	if _, err := validateWorldInvite(dataDir, "8e23729743", "invalid-ticket", "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("malformed invite returned %v, want invite_invalid", err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", code, "", now.Add(24*time.Hour)); err == nil || err.Error() != "invite_invalid" {
-		t.Fatalf("expired unbound invite returned %v, want invite_invalid", err)
-	}
 	if _, err := bindWorldInviteVisitor(dataDir, "8e23729743", code, "account:world:alice", now.Add(time.Second)); err != nil {
 		t.Fatalf("bind authenticated visitor: %v", err)
 	}
@@ -64,6 +61,9 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	}
 	if _, err := validateWorldInvite(dataDir, "8e23729743", code, "account:world:bob", now.Add(25*time.Hour)); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("different visitor reused expired invite: %v", err)
+	}
+	if _, err := validateWorldInvite(dataDir, "8e23729743", code, "", now.Add(25*time.Hour)); err == nil || err.Error() != "invite_invalid" {
+		t.Fatalf("bearer-only visitor reused expired invite: %v", err)
 	}
 	info, err := os.Stat(dataDir)
 	if err != nil {
@@ -78,6 +78,7 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	}
 	var encoded struct {
 		Invites map[string]worldInviteRecord `json:"invites"`
+		Claims  map[string]worldInviteRecord `json:"claims"`
 	}
 	if err := json.Unmarshal(contents, &encoded); err != nil {
 		t.Fatal(err)
@@ -85,12 +86,41 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	ticket, _ := decodeWorldInviteTicket(code)
 	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
 	digest := sha256.Sum256(secret)
-	record, ok := encoded.Invites[hex.EncodeToString(digest[:])]
+	record, ok := encoded.Claims[hex.EncodeToString(digest[:])]
 	if !ok || record.PlayerNumber != 42 || record.BoundVisitor != "account:world:alice" {
 		t.Fatalf("invite record = %+v, found=%t; expected player and identity binding", record, ok)
 	}
 	if string(contents) == "" || strings.Contains(string(contents), ticket.Secret) {
 		t.Fatal("invite store persisted bearer ticket material")
+	}
+}
+
+func TestWorldInvitePrunesExpiredAndMigratesBoundClaims(t *testing.T) {
+	dataDir := t.TempDir()
+	now := time.Unix(1_800_000_000, 0)
+	expired := worldInviteRecord{PlayerNumber: 3, CreatedAt: now.Add(-48 * time.Hour).Unix(), ExpiresAt: now.Add(-24 * time.Hour).Unix()}
+	claimed := worldInviteRecord{PlayerNumber: 4, CreatedAt: now.Add(-48 * time.Hour).Unix(), ExpiresAt: now.Add(-24 * time.Hour).Unix(), BoundVisitor: "account:world:alice"}
+	legacy := worldInviteStore{Protocol: worldInviteProtocolV2, Invites: map[string]worldInviteRecord{"expired": expired, "claimed": claimed}}
+	contents, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "invites.json"), contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneExpiredWorldInvites(dataDir, now); err != nil {
+		t.Fatal(err)
+	}
+	contents, err = os.ReadFile(filepath.Join(dataDir, "invites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got worldInviteStore
+	if err := json.Unmarshal(contents, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Protocol != worldInviteProtocol || len(got.Invites) != 0 || got.Claims["claimed"].BoundVisitor != claimed.BoundVisitor {
+		t.Fatalf("migrated/pruned invite store = %+v", got)
 	}
 }
 
