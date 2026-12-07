@@ -361,6 +361,37 @@ Still open:
   valid invite to connect from both a public-only browser and a browser on the
   shared ZeroTier network, tested from independent networks with the selected
   ICE path recorded, without TURN or recurring service costs.
+- **0% done — Compact route-first invite tickets:** replace the current text
+  ticket with a versioned base64url encoding that carries only the fields
+  needed to route and authorize the invite. The shared network is
+  `172.22.0.0/16`, so its direct IPv4 locator can use the two-byte host part
+  plus the two-byte `worldd` TCP port; keep the prefix and network ID in shared
+  configuration. Preserve a five-byte ZeroTier HostID when the same link must
+  fall back to the resolver for visitors outside the overlay. This is a HostID
+  lookup key, not a five-byte world ID. Validate the provider identity before
+  sending any bearer ticket to a direct address, since an expired or reassigned
+  managed IP could reach another node. Keep the 24-hour public bearer secret
+  at 128 random bits (16 bytes), with only its hash stored by `worldd`. A
+  public bearer invite carries the existing 16-bit player number, but
+  `worldd` must validate it against the server-side invite record after
+  checking the secret; the number alone is never authority. A
+  pre-bound-identity invite omits both the bearer secret and player number
+  only when `worldd` requires the matching authenticated provider or verified
+  ZeroTier peer identity on every redemption and derives the player from that
+  identity's server-side association. Keep provider subjects and credentials
+  out of the URL. Expiry and revocation remain server-side. Acceptance requires a
+  shared-ZeroTier browser to use the direct route without a resolver request,
+  a public-only browser to resolve the same invite successfully, and both
+  paths to reach the intended world without exposing the bearer secret to an
+  unverified provider. The normal owner workflow is to pre-register the
+  invited person's known authentication identities against one world-local
+  player, then send an auth-required route link with neither a player number
+  nor bearer secret. `worldd` derives the player only after a provider or
+  ZeroTier peer proves a registered identity; reject an unknown identity with
+  a clear recovery path. Admin-entered email addresses, profile URLs,
+  usernames, and phone numbers can be matched when the same value appears in a
+  cryptographically verified provider response. On first match, bind the
+  provider's stable subject to that world-local player for future logins.
 
 Direct browser-to-standalone-daemon WebRTC is implemented: headless Chromium
 uses a separate loopback signaling gateway and target `worldd`, retrieves its

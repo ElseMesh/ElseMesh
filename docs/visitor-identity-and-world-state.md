@@ -277,6 +277,47 @@ identity that the invite authorizes for that same player; a login from an
 unrelated account at an allowed provider is not enough. Provider verification
 must establish the association before admission.
 
+The normal owner workflow is to pre-register the authentication identifiers
+they know for one world-local player, then send an authentication-required
+world link. After the visitor signs in, the broker verifies the provider's
+response and `worldd` matches the returned, verified claim to the registered
+identifier. Any registered method for that player can select the same player;
+the link does not need a bearer secret or a player number. If none of the
+verified methods match, deny entry with a clear message that the world does
+not recognize the player and explain how to use another registered method or
+ask the owner to add one. Do not silently create a guest or a second player.
+The world-local pre-registration record carries the 24-hour initial claim
+deadline; the route link itself is not a bearer credential. Once a matching
+identity claims the player and binds the account, that account can return
+after the deadline.
+
+Provider-specific matching rules:
+
+- **Google:** an administrator can pre-register an exact Gmail address. Match
+  it only against the email claim in a verified Google ID token when
+  `email_verified` is true. On a successful match, bind Google's stable `sub`
+  to the world-local player for future logins. Google says email can change
+  and should not be the durable account key; do not guess Gmail dot or plus
+  aliases. See [Google's OpenID Connect reference](https://developers.google.com/identity/openid-connect/reference).
+- **Facebook:** an administrator can pre-register a profile URL only if the
+  authenticated Graph API response for this app returns the corresponding
+  profile `link`/`user_link` field and the visitor grants any required
+  permission. The field may be unavailable, so use Facebook's app-scoped user
+  `id` as the durable subject after a successful match. Never treat a URL
+  copied into a login form as provider proof. See [Meta's Graph API User
+  reference](https://developers.facebook.com/docs/graph-api/reference/user).
+- **Telegram:** the current OIDC login can return a verified stable `sub`, a
+  username with the `profile` scope, and a verified phone number with the
+  `phone` scope after user consent. An administrator may pre-register a
+  Telegram ID, username, or phone; compare it only to the corresponding
+  verified login claim, then use `sub` for future matching. Usernames can
+  change, and the legacy Telegram Login Widget does not return a phone number.
+  See [Telegram Login](https://core.telegram.org/bots/telegram-login).
+
+Pre-registered contact identifiers and the provider subjects learned after a
+successful match are private world/account data. Do not place them in the
+invite URL or expose them when reporting an unknown identity.
+
 After authentication, the visitor must be asked which one of their verified
 Facebook, Google, or Telegram identities they want other players to see. This
 is a public-identity choice, separate from which provider authenticated the

@@ -717,28 +717,88 @@ using its own timeout. No atomic inter-owner membership commit is required.
 
 World owners may opt into invitation admission. The desired share URL is a
 short root URL such as `https://elsemesh.org/?invite=<opaque-ticket>`. Keep
-ticket encoding and its security parameters in the private resolver design;
-do not publish those details in this repository. `worldd` validates each
-ticket against persistent player/invite state, including expiry, revocation,
-replay, and account requirements. A player number or route claim supplied
-separately by the browser is not authority. A path-form URL may be supported
-as an alias. See the protocol design and [gateway resilience](gateway-resilience.md)
-for route selection.
+`worldd` validates each ticket against persistent player/invite state,
+including expiry, revocation, replay, and account requirements. A player
+number or route claim supplied separately by the browser is not authority. A
+path-form URL may be supported as an alias. The compact ticket work below is a
+roadmap item (**0% done**);
+the current `i1-` format and its 128-bit bearer secret are documented in
+[`zerotier-worldd.md`](zerotier-worldd.md).
 
-Use the stable ZeroTier HostID in the ticket rather than managed IPv4/IPv6
-addresses. Managed addresses are short and could remove lookup, but may be
-reassigned; the HostID is the more durable locator. The Worker resolves it
-against the latest signed `worldd` registration and returns current private
-address data. This requires no ZeroTier Central API token because worldd
-already observes its libzt-assigned addresses and publishes its private
-gateway. The browser connects directly to the resolved private IP and ticket
-port after the visitor joins the shared network. The Worker remains outside
-the world-data path. Include both address families in the registration when
-available so the client can try IPv4 or IPv6; the current signed record
-publishes one selected private gateway and needs extension for full dual-stack
-lookup. Invite onboarding shows the shared network ID only when the normal
-route has failed and ZeroTier may provide an alternative. Browser-side ztlib
-remains unnecessary.
+#### Compact route-first ticket roadmap
+
+The shared ElseMesh ZeroTier IPv4 range is `172.22.0.0/16`. With that prefix
+available in shared client configuration, a private route needs only the two
+host octets (16 bits) and the `worldd` TCP port (16 bits). The shared network
+ID and subnet prefix do not need to be repeated in every invite. This locator
+lets a browser whose device is already on the shared network try `worldd`
+directly before making a resolver request.
+
+The same invite must continue to work for a browser outside ZeroTier. For that
+fallback, the ticket needs the world's five-byte ZeroTier HostID, which is the
+resolver's current node lookup key. It is not a five-byte `worldId`: actual
+world IDs are manifest identifiers, and the signed provider record and world
+manifest establish which world the host serves. Keep the stable HostID even
+when embedding the short-lived managed IPv4 locator, because managed IPs can
+change or be reassigned. The client tries the encoded private address first
+only when its connection succeeds and the peer/world identity is verified;
+otherwise it resolves the HostID and uses the signed provider record. Do not
+send a bearer ticket to an unverified endpoint. A valid shared-network route
+should avoid the resolver entirely; a public-only route uses it as fallback.
+The resolver remains outside the world-data path.
+
+Use a versioned binary ticket with canonical base64url text and fixed-width
+fields. With a one-byte version/mode header, a public 24-hour bearer invite
+that supports both routes needs 28 bytes: 5 for HostID, 4 for the private
+IPv4 suffix and port, 2 for the player number, 16 for the random secret, and 1
+for the header. That encodes to 38 base64url characters before the fixed
+`?invite=` URL prefix. `worldd` checks the player number against the
+server-side invite record after validating the secret; the number is not
+authority by itself. A pre-bound identity invite can use the same 5-byte
+HostID, optional 4-byte direct locator, and 1-byte header, with no player
+number or bearer secret: 10 bytes (14 base64url characters) when both routes
+are included. The header distinguishes an authentication-required invite from
+a bearer invite; the world-side player record determines which registered
+identities can claim it. Keep
+24-hour expiry and revocation server-side. Anyone who has a bearer invite link
+can redeem it during that window, so keep at least 128 random bits (16 bytes),
+as the current implementation does, and store only its hash in `worldd`. The
+24-hour lifetime does not make a short guessable code safe. A ticket pre-bound
+to a specific Google, Facebook, Telegram, or verified ZeroTier NodeID identity
+can omit both the bearer secret and player number only if every redemption
+proves that identity and `worldd` derives the player from its server-side
+association. The normal owner workflow is to pre-register the authentication
+methods they know for one world-local player, then send that player an
+authentication-required route link. If the visitor proves any registered
+method, `worldd` selects that player; if none match, deny entry with a clear
+message that this world does not recognize the player and explain how to
+recover access (use another linked method or ask the owner to add one). Keep
+provider subjects, OAuth tokens, and session tokens out of the URL. An
+administrator's typed email, profile URL, username, or phone number is not
+proof by itself. It can be used to match the visitor only when that same value
+is returned in a cryptographically verified login response from the relevant
+provider. On the first successful match, bind the provider's stable subject
+to the world-local player for future logins. Google can return the email claim
+with `email_verified`; Facebook can return `user_link` if the app has the
+required permission and the field is available; Telegram OIDC can return a
+username with `profile` or a verified phone with the user's `phone` consent.
+For durable identity use the provider subject (`sub`/`id`) once bound, because
+email addresses, profile URLs, and usernames may change or may not be exposed
+to every application. Never infer identity by normalizing or guessing aliases.
+For ZeroTier identity, verify the visitor's NodeID from the authenticated
+libzt peer path; never treat the encoded server IPv4 address as the visitor's
+identity. After an authorized first claim, `worldd` can preserve the account
+association so the same visitor can return after the initial ticket expiry.
+For this flow the server-side pre-registration record holds the initial
+24-hour claim deadline; the URL itself is a route, not a bearer credential.
+After the visitor claims the player with a matching identity, the saved account
+association permits later visits after that deadline.
+
+This compacts route and authorization data without weakening a public bearer
+invite. The route fields are a locator, not permission to enter the world.
+Invite onboarding shows the shared network ID only after the normal route has
+failed and ZeroTier may provide an alternative. Browser-side ztlib remains
+unnecessary.
 
 Treat the private HTTP/WebSocket route as best-effort from an HTTPS browser.
 A live hosted-browser check reached the production HostID lookup and loaded
