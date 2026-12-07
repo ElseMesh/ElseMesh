@@ -51,7 +51,10 @@ enabled systemd user service. The supervisor passes the generated Quick Tunnel
 origin to `worldd`, which republishes its signed provider record under the
 stable HostID. The visitor browser was run on pi3 with
 `default_public_interface_only`, so its ICE policy excluded ZeroTier and other
-non-public interfaces.
+non-public interfaces. A controlled termination of the service supervisor
+caused systemd to restart the unit (`NRestarts=1`); the resolver then returned a
+new gateway for the same HostID, and pi3 fetched its `/healthz` response. This
+verifies restart and locator refresh, not a Quick Tunnel uptime guarantee.
 
 The first retest exposed a host configuration problem: `worldd` advertised no
 ICE servers, Chromium gathered only a host candidate, and ICE did not connect.
