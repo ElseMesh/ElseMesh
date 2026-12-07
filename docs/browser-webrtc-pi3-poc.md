@@ -70,8 +70,8 @@ in Chromium 92. `LocalRegionConnector` now copies its validated JSON experience
 without that newer API, and the deployed bundle no longer contains the call.
 The next capture had no connection error and reached the graphics-backend
 startup screen, but the full scene did not finish rendering in this headless
-browser run. Visual scene parity and completion in a current desktop browser
-remain unverified. The earlier December 6 ZeroTier-onboarding screen was caused
+browser run. Visual scene completion in a current desktop browser remains
+unverified (**0% done**). The earlier December 6 ZeroTier-onboarding screen was caused
 by the missing server STUN configuration; it was not evidence that pi3's public
 network blocks UDP.
 
