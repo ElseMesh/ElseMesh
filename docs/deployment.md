@@ -41,13 +41,25 @@ valid, that account can continue using the same code after expiry. Google is
 the only implemented social sign-in provider; Facebook and visitor ZeroTier
 NodeID association are not implemented. The client removes the ticket query
 from browser history after parsing it, and link-preview GETs do not redeem it.
-`accountd` is a separate process and is not launched by `worldd`. One centrally
-managed instance can serve multiple worlds; keep it running under the host's
-service manager or deployment supervisor. When a visitor submits an account
-session for invite binding, `worldd` checks it against `accountd` with a
-four-second timeout and reports service unavailability separately from an
-invalid or expired session. Account-service failure does not disable guest
-visits or unexpired bearer tickets.
+`accountd` remains a separate process; `worldd` does not embed it. One centrally
+managed instance can serve multiple worlds. For a colocated deployment, the
+[`elsemesh-worldd-accountd.service`](../deploy/systemd/elsemesh-worldd-accountd.service.example)
+uses the service supervisor's optional `--accountd` mode to launch accountd as
+a separate child process, wait for `/healthz` before starting `worldd`, and
+restart the service group if accountd exits. Configure the Google client ID
+and exact allowed origin in a protected environment file; see
+[`accountd.env.example`](../deploy/systemd/accountd.env.example). Install that
+file so the service account can read it (for example, mode `0640` owned by
+`root:elsemesh`). It contains a public client ID and allowed origin, not a
+client secret. The
+supervisor passes a loopback accountd URL to `worldd`. The browser still needs
+a stable HTTPS reverse-proxy URL configured in `public/elsemesh-config.js`;
+the loopback listener and the worldd Quick Tunnel do not provide that public
+account endpoint. When a visitor submits an account session for invite
+binding, `worldd` checks it against accountd with a four-second timeout and
+reports service unavailability separately from an invalid or expired session.
+Account-service failure does not disable guest visits or unexpired bearer
+tickets.
 
 For ordinary visitors, a stable HTTPS/WSS gateway hostname is simplest,
 commonly through a named reverse tunnel whose client connects outbound from the

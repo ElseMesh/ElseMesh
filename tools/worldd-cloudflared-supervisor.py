@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Run cloudflared Quick Tunnel and worldd as one supervised service."""
+"""Run cloudflared and worldd together, with optional supervised accountd."""
 
 import argparse
 import asyncio
+import ipaddress
+import os
 import re
 import signal
 import sys
+from urllib.request import urlopen
 
 
 QUICK_TUNNEL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
@@ -16,6 +19,10 @@ def arguments():
 	parser.add_argument("--cloudflared", required=True)
 	parser.add_argument("--worldd", required=True)
 	parser.add_argument("--target", required=True, help="local HTTP origin served by worldd")
+	parser.add_argument("--accountd",
+	                    help="optional accountd binary; requires its environment configuration")
+	parser.add_argument("--accountd-http", default="127.0.0.1:39102", help="loopback accountd listener")
+	parser.add_argument("--accountd-data", help="optional accountd private data directory")
 	parser.add_argument("worldd_args", nargs=argparse.REMAINDER,
 	                    help="worldd arguments, preceded by --; --public-gateway is supplied automatically")
 	args = parser.parse_args()
@@ -23,18 +30,32 @@ def arguments():
 		args.worldd_args = args.worldd_args[1:]
 	if "--public-gateway" in args.worldd_args:
 		parser.error("do not set --public-gateway; the Quick Tunnel URL is supplied automatically")
+	if args.accountd and any(arg == "--accountd-url" or arg.startswith("--accountd-url=")
+	                         for arg in args.worldd_args):
+		parser.error("--accountd-url is supplied automatically when --accountd is enabled")
 	return args
 
 
 async def stop_process(process):
 	if process is None or process.returncode is not None:
 		return
-	process.terminate()
+	try:
+		process.terminate()
+	except ProcessLookupError:
+		await process.wait()
+		return
 	try:
 		await asyncio.wait_for(process.wait(), timeout=10)
 	except asyncio.TimeoutError:
-		process.kill()
+		try:
+			process.kill()
+		except ProcessLookupError:
+			pass
 		await process.wait()
+
+
+async def stop_processes(processes):
+	await asyncio.gather(*(stop_process(process) for process in reversed(processes)))
 
 
 async def read_tunnel_output(stream, url_ready):
@@ -47,22 +68,90 @@ async def read_tunnel_output(stream, url_ready):
 			url_ready.set_result(match.group(0))
 
 
+def accountd_loopback_origin(address):
+	from urllib.parse import urlsplit
+
+	parsed = urlsplit(f"//{address}")
+	try:
+		host = ipaddress.ip_address(parsed.hostname or "")
+		port = parsed.port
+	except ValueError as exc:
+		raise RuntimeError("--accountd-http must be a loopback IP and explicit port") from exc
+	if (not host.is_loopback or port is None or not 1 <= port <= 65535 or
+			parsed.path or parsed.query or parsed.fragment or parsed.username is not None):
+		raise RuntimeError("--accountd-http must be a loopback IP and explicit port")
+	return f"http://{parsed.netloc}"
+
+
+async def wait_accountd_ready(process, origin, shutdown_requested):
+	loop = asyncio.get_running_loop()
+	deadline = loop.time() + 15
+	while loop.time() < deadline:
+		if shutdown_requested.is_set():
+			return False
+		if process.returncode is not None:
+			raise RuntimeError(f"accountd exited before becoming ready ({process.returncode})")
+		try:
+			def check_health():
+				with urlopen(origin + "/healthz", timeout=1) as response:
+					return response.status == 200
+			if await asyncio.to_thread(check_health):
+				return True
+		except (OSError, TimeoutError):
+			pass
+		await asyncio.sleep(0.1)
+	raise RuntimeError("timed out waiting for accountd health endpoint")
+
+
 async def main():
 	args = arguments()
-	tunnel = await asyncio.create_subprocess_exec(
-		args.cloudflared, "tunnel", "--url", args.target, "--no-autoupdate",
-		stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
 	loop = asyncio.get_running_loop()
+	shutdown_requested = asyncio.Event()
 	for sig in (signal.SIGINT, signal.SIGTERM):
-		loop.add_signal_handler(sig, lambda: asyncio.create_task(stop_process(tunnel)))
-	tunnel_exit = asyncio.create_task(tunnel.wait())
-	url_ready = loop.create_future()
-	reader = asyncio.create_task(read_tunnel_output(tunnel.stdout, url_ready))
+		loop.add_signal_handler(sig, shutdown_requested.set)
+	shutdown_task = asyncio.create_task(shutdown_requested.wait())
+	children = []
+	accountd = None
+	accountd_exit = None
+	tunnel = None
+	tunnel_exit = None
+	worldd_exit = None
+	reader = None
 	worldd = None
+	url_ready = loop.create_future()
 	try:
-		done, _ = await asyncio.wait(
-			(url_ready, tunnel_exit), timeout=120,
-			return_when=asyncio.FIRST_COMPLETED)
+		accountd_origin = ""
+		if args.accountd:
+			if (not os.environ.get("ELSEMESH_GOOGLE_CLIENT_ID", "").strip() or
+					 not os.environ.get("ELSEMESH_ACCOUNT_ALLOWED_ORIGINS", "").strip()):
+				raise RuntimeError("supervised accountd requires ELSEMESH_GOOGLE_CLIENT_ID and ELSEMESH_ACCOUNT_ALLOWED_ORIGINS")
+			accountd_origin = accountd_loopback_origin(args.accountd_http)
+			accountd_args = [args.accountd, "--http", args.accountd_http]
+			if args.accountd_data:
+				accountd_args.extend(("--data", args.accountd_data))
+			accountd = await asyncio.create_subprocess_exec(*accountd_args)
+			children.append(accountd)
+			accountd_exit = asyncio.create_task(accountd.wait())
+			if not await wait_accountd_ready(accountd, accountd_origin, shutdown_requested):
+				return 0
+
+		if shutdown_requested.is_set():
+			return 0
+		tunnel = await asyncio.create_subprocess_exec(
+			args.cloudflared, "tunnel", "--url", args.target, "--no-autoupdate",
+			stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+		children.append(tunnel)
+		tunnel_exit = asyncio.create_task(tunnel.wait())
+		reader = asyncio.create_task(read_tunnel_output(tunnel.stdout, url_ready))
+		initial_wait = [url_ready, tunnel_exit, shutdown_task]
+		if accountd_exit is not None:
+			initial_wait.append(accountd_exit)
+		done, _ = await asyncio.wait(initial_wait, timeout=120,
+		                             return_when=asyncio.FIRST_COMPLETED)
+		if shutdown_task in done:
+			return 0
+		if accountd_exit is not None and accountd_exit in done:
+			raise RuntimeError(f"accountd exited while waiting for the tunnel ({accountd.returncode})")
 		if not done:
 			raise RuntimeError("timed out waiting for cloudflared Quick Tunnel URL")
 		if tunnel_exit in done and not url_ready.done():
@@ -70,33 +159,40 @@ async def main():
 		url = await url_ready
 
 		print(f"Starting worldd with public gateway {url}", flush=True)
+		worldd_args = list(args.worldd_args)
+		if accountd_origin:
+			worldd_args.extend(("--accountd-url", accountd_origin))
 		worldd = await asyncio.create_subprocess_exec(
-			args.worldd, *args.worldd_args, "--public-gateway", url)
-		for sig in (signal.SIGINT, signal.SIGTERM):
-			loop.add_signal_handler(sig, lambda: asyncio.create_task(stop_process(worldd)))
+			args.worldd, *worldd_args, "--public-gateway", url)
+		children.append(worldd)
 		worldd_exit = asyncio.create_task(worldd.wait())
-		try:
-			done, _ = await asyncio.wait(
-				(tunnel_exit, worldd_exit), return_when=asyncio.FIRST_COMPLETED)
-			if tunnel_exit in done:
-				print("cloudflared exited; stopping worldd so systemd can restart both", flush=True)
-				await stop_process(worldd)
-				return 1
-			await stop_process(tunnel)
-			return worldd.returncode or 0
-		finally:
-			if not worldd_exit.done():
-				await stop_process(worldd)
-				worldd_exit.cancel()
+		runtime_wait = [tunnel_exit, worldd_exit, shutdown_task]
+		if accountd_exit is not None:
+			runtime_wait.append(accountd_exit)
+		done, _ = await asyncio.wait(runtime_wait, return_when=asyncio.FIRST_COMPLETED)
+		if shutdown_task in done:
+			return 0
+		if accountd_exit is not None and accountd_exit in done:
+			print("accountd exited; stopping the other services so systemd can restart them", flush=True)
+			await stop_process(worldd)
+			return 1
+		if tunnel_exit in done:
+			print("cloudflared exited; stopping worldd so systemd can restart both", flush=True)
+			await stop_process(worldd)
+			return 1
+		await stop_process(tunnel)
+		return worldd.returncode or 0
 	finally:
-		if not reader.done():
+		if reader is not None and not reader.done():
 			reader.cancel()
 			await asyncio.gather(reader, return_exceptions=True)
-		if not tunnel_exit.done():
-			await stop_process(tunnel)
-			tunnel_exit.cancel()
-		if worldd is not None:
-			await stop_process(worldd)
+		await stop_processes(children)
+		pending_tasks = [task for task in (worldd_exit, tunnel_exit, accountd_exit, shutdown_task)
+		                 if task is not None and not task.done()]
+		for task in pending_tasks:
+			task.cancel()
+		if pending_tasks:
+			await asyncio.gather(*pending_tasks, return_exceptions=True)
 
 
 if __name__ == "__main__":
