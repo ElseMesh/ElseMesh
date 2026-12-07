@@ -76,6 +76,11 @@ function canonicalJSON( value ) {
 	return JSON.stringify( value );
 }
 
+function cloneWorldExperience( experience ) {
+	// This validated value is JSON data; avoid requiring structuredClone in older Chromium.
+	return JSON.parse( JSON.stringify( validateWorldExperience( experience ) ) );
+}
+
 function isSpatialBoundsArray( bounds ) {
 	return Array.isArray( bounds ) && bounds.length === 6 && bounds.every( Number.isFinite )
 		&& bounds[ 0 ] <= bounds[ 3 ] && bounds[ 1 ] <= bounds[ 4 ] && bounds[ 2 ] <= bounds[ 5 ];
@@ -319,7 +324,7 @@ export class LocalRegionConnector {
 			const support = selection.previewSupport;
 			requireValue( support?.status === 'provisional' && typeof support.basis === 'string' && support.basis.length <= 500 && Array.isArray( support.position ) && support.position.length === 3 && support.position.every( value => Number.isFinite( value ) && Math.abs( value ) <= 1e6 ) && Array.isArray( support.halfExtents ) && support.halfExtents.length === 3 && support.halfExtents.every( value => Number.isFinite( value ) && value > 0 && value <= 1000 ) && ( support.yaw === undefined || Number.isFinite( support.yaw ) && Math.abs( support.yaw ) <= 360 ), 'Local provider has invalid provisional preview support' );
 		}
-		const providerExperience = selection.experience ? structuredClone( validateWorldExperience( selection.experience ) ) : null;
+		const providerExperience = selection.experience ? cloneWorldExperience( selection.experience ) : null;
 		let ownerManifest = this.ownerManifest;
 		if ( this.presenceEnabled && ! ownerManifest ) {
 			const ownerConnector = this.createWorldConnector( {
@@ -346,7 +351,7 @@ export class LocalRegionConnector {
 				&& ownerManifest.entryPointActionLabel === selection.entryPointActionLabel
 				&& ownerManifest.ownerPeerId, 'Signed worldd entry contract does not match the dynamic region provider' );
 		}
-		const experience = ownerManifest?.experience ? structuredClone( validateWorldExperience( ownerManifest.experience ) ) : providerExperience;
+		const experience = ownerManifest?.experience ? cloneWorldExperience( ownerManifest.experience ) : providerExperience;
 		const experienceBase = ownerManifest && this.gateway ? `${this.gateway}/v1` : base;
 		if ( experience?.theme?.logo?.src.startsWith( '/' ) ) experience.theme.logo.src = new URL( experience.theme.logo.src, `${experienceBase}/` ).href;
 		const map = experience?.navigation?.map;
