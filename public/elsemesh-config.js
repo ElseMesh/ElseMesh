@@ -3,5 +3,5 @@
 globalThis.ELSEMESH_CONFIG = Object.freeze( {
 	accountd: '', // HTTPS URL of the accountd reverse proxy, e.g. https://accounts.example.org
 	worldResolver: 'https://elsemesh-world-resolver.rebroad.workers.dev', // HTTPS bootstrap lookup for ThruHold IDs and ZeroTier node IDs; world traffic stays on provider gateways
-	googleClientId: '', // OAuth web client ID for this site's exact origin
+	googleClientId: '1089585481027-6n7vumlpjc4f1ahkkvrplno6if7jvojo.apps.googleusercontent.com', // OAuth web client ID for this site's exact origin
 } );
