@@ -5,7 +5,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /usr/local/lib/elsemesh/worldd-cloudflared-supervisor.py --cloudflared /usr/local/bin/cloudflared --worldd /usr/local/bin/worldd --target http://127.0.0.1:45465 -- --worlds-dir /home/elsemesh/.config/elsemesh/worlds --world-profile example-world --http 127.0.0.1:45465 --directory-url https://directory.example --allow-browser-origin https://elsemesh.org
+ExecStart=/usr/bin/python3 /usr/local/lib/elsemesh/worldd-cloudflared-supervisor.py --cloudflared /usr/local/bin/cloudflared --worldd /usr/local/bin/worldd --target http://127.0.0.1:45465 -- --worlds-dir /home/elsemesh/.config/elsemesh/worlds --world-profile example-world --http 127.0.0.1:45465 --directory-url https://directory.example --webrtc-stun-server stun:stun.l.google.com:19302 --allow-browser-origin https://elsemesh.org
 Restart=on-failure
 RestartSec=5s
 KillMode=mixed
