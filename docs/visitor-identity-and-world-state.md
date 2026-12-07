@@ -286,6 +286,9 @@ the link does not need a bearer secret or a player number. If none of the
 verified methods match, deny entry with a clear message that the world does
 not recognize the player and explain how to use another registered method or
 ask the owner to add one. Do not silently create a guest or a second player.
+Each registered provider identifier must resolve to exactly one player in
+that world; reject duplicate or ambiguous registrations rather than selecting
+one arbitrarily.
 The world-local pre-registration record carries the 24-hour initial claim
 deadline; the route link itself is not a bearer credential. Once a matching
 identity claims the player and binds the account, that account can return
