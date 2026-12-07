@@ -124,6 +124,31 @@ NodeID lookup uses libzt's authenticated source-peer statistics for traffic
 that actually traverses its ZeroTier transport; it must not infer identity
 from an arbitrary IP address or public Internet connection.
 
+**Roadmap — 0% done — compact, identity-bound invites:** the normal owner
+workflow is to pre-register one or more verified authentication methods on a
+world-local player. The friend receives an authentication-required route link;
+`worldd` selects the player only when a validated provider identity matches
+that record. The link needs neither a player number nor a bearer secret. The
+server-side player record carries the 24-hour initial claim deadline; after a
+successful claim, the account association permits later visits. Reject
+unknown or ambiguous identities with a recovery explanation. A separate,
+less common “anyone with this link” invite carries the 16-bit player number
+and at least 128 random secret bits; `worldd` validates both against its
+server-side invite record. The player number is not authority by itself.
+
+For a versioned compact ticket that supports both direct ZeroTier access and
+public fallback, encode the two-byte host portion of `172.22.0.0/16`, the
+two-byte `worldd` TCP port, and the five-byte ZeroTier HostID used for resolver
+fallback. The subnet prefix and network ID come from shared configuration;
+the HostID is not a five-byte world ID. A one-byte version/mode header
+distinguishes ticket types. The “anyone with this link” mode adds a two-byte
+player number and 16-byte random secret; the authentication-required mode
+omits both. Verify the target daemon and signed world identity before sending
+a bearer secret to an encoded private address. Keep provider identifiers,
+emails, and authentication credentials out of the ticket. The current `i1-`
+wire format below remains HostID plus bearer secret until this roadmap is
+implemented.
+
 For `i1-` links, the configured HTTPS resolver uses the HostID to find current
 provider routing information; the browser then connects to the selected
 provider. The resolver handles lookup/signaling only, while world data flows
@@ -135,11 +160,14 @@ browser history after parsing it.
 
 ### Invite resolution and connection ports
 
-The invite contains no IP address or port. Its HostID is looked up through the
-configured HTTPS resolver, which returns current signed provider records. The
-browser verifies a record, uses its world and gateway information to select a
-route, then connects to the provider. The resolver is not in the live content
-or simulation path.
+The current `i1-` invite contains no IP address or port. Its HostID is looked
+up through the configured HTTPS resolver, which returns current signed
+provider records. The browser verifies a record, uses its world and gateway
+information to select a route, then connects to the provider. The resolver is
+not in the live content or simulation path. The compact ticket roadmap above
+adds a direct private locator so a visitor already on the shared ZeroTier
+network can try the encoded address without a resolver request, then fall back
+to HostID lookup when that route is unavailable.
 
 ```mermaid
 flowchart LR
@@ -378,22 +406,23 @@ must never be used to merge accounts. Use destination-specific account subjects
 so a world can recognize a returning visitor without exposing a globally
 correlatable identifier to every other world.
 
-The initial invitation flow must present the visitor with the permitted
-Facebook, Google, and Telegram sign-in choices. When `worldd` is configured
-for ZeroTier, ZeroTier identity association is enabled by default and remains
-separate from the invitation's social-provider allowlist. The owner need not
-know the visitor's ZeroTier Host ID when issuing the invite. `worldd`'s ztlib
-identity proves the server's network node, not the visitor's. For traffic
-through libzt, `worldd` may associate the physical UDP source address-and-port
-pair with the authenticated remote NodeID using libzt's port-source peer
-statistics API; do not infer identity from an arbitrary IP or public Internet
-connection. Tell the visitor that the NodeID for this device will be
-remembered, and recommend linking a persistent account to recover access from
-another device. Add that account as a separate verified identity on the same
-player record. Do not expose ZeroTier identity secrets to browser code. The
-browser WebAssembly path remains an unverified benchmark target described
-above. The exact association and account-linking lifecycle remains an
-implementation design gate. After authentication, a
+The planned auth-bound invitation flow (**0% done**) offers supported
+Facebook, Google, and Telegram sign-in. Owners pre-register the identifiers
+they know for one world-local player; after login, the validated provider
+claims must match one of those registrations to select the player. When
+`worldd` is configured for ZeroTier, an authenticated visitor NodeID can also
+be a registered identity, but the ZeroTier address is only a route. The
+owner need not know the visitor's NodeID if the visitor can use another
+registered method, such as Google. `worldd`'s ztlib identity proves the
+server's network node, not the visitor's. For traffic through libzt, `worldd`
+may associate the physical UDP source address-and-port pair with the
+authenticated remote NodeID using libzt's port-source peer statistics API; do
+not infer identity from an arbitrary IP or public Internet connection. After
+entry through a recognized method, allow additional identities to be linked
+to the same player only after separate proof of control. Do not expose
+ZeroTier identity secrets to browser code. The browser WebAssembly path
+remains an unverified benchmark target described above. The exact association
+and account-linking lifecycle remains an implementation design gate. After authentication, a
 separate consent record selects at most one provider profile and link for the
 public player card, or selects no public link. This choice need not be the
 method used for sign-in, but any other provider identity selected must already
