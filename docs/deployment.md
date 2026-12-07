@@ -34,9 +34,12 @@ player number, expiry, revocation state, and optional bound account identity.
 The resolver looks up the HostID and returns current signed provider records;
 it does not redeem tickets or carry world data.
 
-Google account binding requires `accountd` to be configured in the client and
-`worldd --accountd-url` to point to that service. The browser prompts the
-visitor to sign in before world startup. If they bind while the ticket is
+Google account binding requires the host to enable `accountd` and `worldd` to
+point to its loopback listener. The client can use the connected world's
+secure gateway as the browser-facing account endpoint; an explicit global
+`accountd` URL in `public/elsemesh-config.js` remains an override. The client
+offers sign-in after the world connection is available, so a failed account
+service does not prevent guest entry. If visitors bind while the ticket is
 valid, that account can continue using the same code after expiry. Google is
 the only implemented social sign-in provider; Facebook and visitor ZeroTier
 NodeID association are not implemented. The client removes the ticket query
@@ -52,11 +55,12 @@ and exact allowed origin in a protected environment file; see
 file so the service account can read it (for example, mode `0640` owned by
 `root:elsemesh`). It contains a public client ID and allowed origin, not a
 client secret. The
-supervisor passes a loopback accountd URL to `worldd`. The browser still needs
-a stable HTTPS reverse-proxy URL configured in `public/elsemesh-config.js`;
-the loopback listener and the worldd Quick Tunnel do not provide that public
-account endpoint. When a visitor submits an account session for invite
-binding, `worldd` checks it against accountd with a four-second timeout and
+supervisor passes a loopback accountd URL to `worldd`, which proxies only the
+browser-facing account API paths through its own HTTPS gateway. The browser
+derives the endpoint from the connected world's HTTPS/WSS gateway, so it does
+not need a host-specific URL in the static site. When a visitor submits an
+account session for invite binding, `worldd` checks it against accountd with a
+four-second timeout and
 reports service unavailability separately from an invalid or expired session.
 Account-service failure does not disable guest visits or unexpired bearer
 tickets.
