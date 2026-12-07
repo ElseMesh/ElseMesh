@@ -805,6 +805,13 @@ func run() error {
 	mux.HandleFunc("/api/world/roles/revocations", d.handleRoleRevocations)
 	mux.HandleFunc("/api/world/proposals", d.handleWorldProposalSubmission)
 	mux.HandleFunc("/api/assets/", d.handleAsset)
+	if accountdProxy, proxyErr := newAccountdBrowserProxy(d.accountdURL); proxyErr != nil {
+		return proxyErr
+	} else if accountdProxy != nil {
+		for _, path := range []string{"/api/challenge", "/api/session", "/api/me", "/api/me/key", "/api/logout", "/api/account"} {
+			mux.Handle(path, accountdProxy)
+		}
+	}
 	if d.regionProvider != nil && d.directoryURL == "" && d.publicGateway == "" && d.zeroTierNetworkID == "" {
 		mux.Handle("/v1/", d.regionProvider)
 	}

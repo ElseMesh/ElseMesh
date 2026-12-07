@@ -173,8 +173,8 @@ to HostID lookup when that route is unavailable.
 flowchart LR
     Browser[Friend's browser]
     Pages[GitHub Pages<br/>ElseMesh app files]
-    Resolver[HTTPS resolver / directory]
-    Tunnel[Stable HTTPS/WSS tunnel<br/>signaling only]
+    Resolver[HTTPS resolver / directory<br/>lookup and WebRTC signaling]
+    Tunnel[World host HTTPS/WSS gateway<br/>Cloudflare Tunnel or local gateway]
     Worldd[worldd<br/>world-aware content coordinator<br/>and live state authority]
     Accountd[accountd<br/>Google account identity]
     CDN[HTTPS CDN<br/>explicitly publishable assets]
@@ -182,17 +182,24 @@ flowchart LR
     Browser -->|GET app| Pages
     Browser -->|GET HostID provider record| Resolver
     Resolver -->|signed PeerID, gateway and addresses| Browser
-    Browser -->|HTTPS/WSS signaling| Tunnel
+    Browser -->|HTTPS/WSS world requests and account API| Tunnel
     Tunnel -->|owner's outbound tunnel connection| Worldd
     Browser <-->|direct WebRTC data channel over UDP| Worldd
     Browser -->|optional direct ZeroTier TCP gateway| Worldd
     Worldd -->|signed manifest, asset IDs, URLs and streaming bounds| Browser
     Browser -->|fetch selected bytes when cdnURL is present| CDN
     Browser -->|presence, doors, vehicles and live world state| Worldd
-    Browser -->|Google sign-in, if binding the invite| Accountd
+    Worldd -->|reverse proxy for account API requests| Accountd
     Browser -->|invite ticket plus short-lived session token| Worldd
-    Worldd -->|resolve world-scoped visitor identity| Accountd
+    Worldd -->|resolve world-scoped visitor identity over loopback| Accountd
 ```
+
+When a host enables supervised `accountd`, `worldd` exposes only the broker's
+browser API paths through the same public HTTPS/WSS gateway and forwards them to
+the separate loopback `accountd` process. The browser selects that endpoint
+from the connected world's secure gateway; the static ElseMesh site does not
+need a per-host tunnel URL. This also keeps the OAuth credential exchange on an
+HTTPS origin while avoiding another public service or tunnel.
 
 For ZeroTier access, `--p2p-port` is the stable TCP port advertised on the
 managed ZeroTier address. The libp2p TCP/QUIC listeners and the ZeroTier TCP

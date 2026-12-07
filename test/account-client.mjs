@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { accountConfiguration, createAccountProofMessage, createWorldProposalSubmission } from '../src/network/AccountClient.js';
+import { accountConfiguration, accountdEndpointForConnector, createAccountProofMessage, createWorldProposalSubmission } from '../src/network/AccountClient.js';
 
 assert.equal( accountConfiguration(), null, 'account sign-in stays disabled without explicit deployment config' );
 assert.equal( accountConfiguration( { accountd: 'http://accounts.example.org', googleClientId: 'client' } ), null, 'account broker must use HTTPS' );
@@ -9,6 +9,12 @@ assert.equal( accountConfiguration( { accountd: 'https://accounts.example.org/ap
 assert.deepEqual( accountConfiguration( { accountd: 'https://accounts.example.org/accountd/', googleClientId: '  client-id  ' } ), {
 	accountd: 'https://accounts.example.org/accountd', googleClientId: 'client-id',
 }, 'valid account settings are normalized' );
+assert.deepEqual( accountConfiguration( { accountd: '', googleClientId: 'client-id' }, 'https://world.example' ), {
+	accountd: 'https://world.example', googleClientId: 'client-id',
+}, 'world gateway can supply the accountd endpoint when deployment config leaves it dynamic' );
+assert.equal( accountdEndpointForConnector( { gateway: 'http://172.22.1.2:42901', providers: [ { gateway: 'https://world.example' } ] } ), 'https://world.example', 'accountd does not use a private HTTP ZeroTier gateway' );
+assert.equal( accountdEndpointForConnector( { gateway: 'wss://world.example', providers: [] } ), 'https://world.example', 'secure WebSocket gateway maps to the same HTTPS account origin' );
+assert.equal( accountdEndpointForConnector( { gateway: 'http://world.example', providers: [] } ), '', 'accountd credentials are not sent to an insecure public gateway' );
 
 const challenge = { challengeId: 'one-time-id', nonce: 'fresh-nonce' };
 const message = createAccountProofMessage( challenge, 'https://game.example' );

@@ -8,9 +8,9 @@ const PROOF_DOMAIN = 'elsemesh.account-proof/1\n';
 const WORLD_PROPOSAL_DOMAIN = 'elsemesh.world-proposal-submission/1\n';
 const WORLD_PROPOSAL_PROTOCOL = 'elsemesh.world-proposal-submission/1';
 
-export function accountConfiguration( config = globalThis.ELSEMESH_CONFIG ) {
+export function accountConfiguration( config = globalThis.ELSEMESH_CONFIG, worldAccountd = '' ) {
 	if ( ! config || typeof config !== 'object' ) return null;
-	const accountd = String( config.accountd || '' ).trim();
+	const accountd = String( config.accountd || worldAccountd || '' ).trim();
 	const googleClientId = String( config.googleClientId || '' ).trim();
 	if ( ! accountd || ! googleClientId ) return null;
 	let endpoint;
@@ -18,6 +18,23 @@ export function accountConfiguration( config = globalThis.ELSEMESH_CONFIG ) {
 	if ( endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ) return null;
 	endpoint.pathname = endpoint.pathname.replace( /\/+$/, '' );
 	return Object.freeze( { accountd: endpoint.href.replace( /\/$/, '' ), googleClientId } );
+}
+
+export function accountdEndpointForConnector( connector ) {
+	// Account credentials go only to a secure gateway selected by the connected
+	// world. Prefer its signed provider records over a private ZeroTier route.
+	const candidates = [
+		connector?.gateway,
+		...( connector?.providers || [] ).map( provider => provider.gateway ),
+	];
+	for ( const value of candidates ) {
+		try {
+			const endpoint = new URL( value );
+			if ( endpoint.protocol === 'wss:' ) endpoint.protocol = 'https:';
+			if ( endpoint.protocol === 'https:' && ! endpoint.username && ! endpoint.password && [ '', '/' ].includes( endpoint.pathname ) && ! endpoint.search && ! endpoint.hash ) return endpoint.origin;
+		} catch {}
+	}
+	return '';
 }
 
 export function createAccountProofMessage( challenge, origin ) {

@@ -191,8 +191,14 @@ presence identities and are not stored in the invite URL.
 Google only. A Google Web client has been created with the `https://elsemesh.org`
 JavaScript origin, and its public client ID is configured in
 `public/elsemesh-config.js`; public account sign-in is still disabled until a
-public HTTPS `accountd` endpoint is configured. Keep Google scopes to basic
-identity (`openid`, `email`, `profile`) for sign-in. Google's 100-user testing
+world host enables the supervised `accountd` process. The browser reaches that
+separate process through the selected world's secure HTTPS gateway; `worldd`
+proxies only the account API paths, and its existing Cloudflare tunnel can carry
+both the world gateway and account API. The browser derives the account endpoint
+from the connected world's HTTPS/WSS gateway, so it does not need a global
+account service or a host-specific tunnel URL embedded in the static site. Keep
+Google scopes to basic identity (`openid`, `email`, `profile`) for sign-in.
+Google's 100-user testing
 allowlist cap is not a production visitor cap, and Google's current docs exempt
 basic sign-in from the test-user allowlist; unapproved sensitive/restricted
 scopes have separate verification and user-cap rules. See [Google OAuth app

@@ -4,7 +4,7 @@ import { G } from '../core/Globals.js';
 import { GroundBounce } from '../materials/GroundBounce.js';
 import { createWorldInviteURL, verifySignedDocument } from '../network/WorldConnector.js';
 import { browserHostSocketURL, createBrowserHostWorker, pickBrowserWorldProfile } from '../network/BrowserHost.js';
-import { AccountClient, accountConfiguration } from '../network/AccountClient.js';
+import { AccountClient, accountConfiguration, accountdEndpointForConnector } from '../network/AccountClient.js';
 
 // Binds the ElseMesh UI (panel + HUD) to the running app.
 const SEA = {
@@ -201,7 +201,7 @@ export class AppUI {
 			}
 
 		} } );
-		const accountConfig = accountConfiguration();
+		const accountConfig = accountConfiguration( undefined, accountdEndpointForConnector( app.worldConnector ) );
 		if ( accountConfig ) {
 
 			const accountFolder = worldTab.addFolder( 'Account', { icon: 'user' } );
