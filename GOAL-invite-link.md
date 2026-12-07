@@ -2,6 +2,8 @@ Serve reusable static application files from the website host and publish eligib
 
 Prepare an invite URL on `elsemesh.org` that lets a friend enter the selected world in a standard browser. The invite is initially valid for 24 hours. Once claimed through a stronger identity such as a Google account or the visitor's ZeroTier node ID, the associated account should be able to reuse the invitation after the ticket expires. If the visitor later changes ZeroTier node, recommend binding another identity so the invitation remains recoverable. Keep world-specific names and authored identifiers out of the public ElseMesh repository; world behavior and selection belong in world-owned configuration.
 
+Set up production OAuth applications/clients for Google, Facebook, and Telegram, and configure the corresponding provider credentials and callback/origin settings in ElseMesh `accountd`. Implement and verify each provider login so world admins can pre-register verified provider identities and issue identity-bound invites. Do not treat the Google testing-mode 100-user cap as a production visitor limit; use provider verification/review paths needed for public login, and record any provider-specific user limits or prerequisites in the design docs.
+
 For restrictive networks that cannot establish direct UDP, explain that the visitor needs the shared ElseMesh ZeroTier network. The browser must show this onboarding only after it has evidence that direct connectivity failed, and the invite flow must not require a separate ZeroTier network per world.
 
 `docs/browser-webrtc-pi3-poc.md` for reference on connectivity to the worldd. clients or servers behind particularly restrictive firewalls will need to use zerotier (elsemesh network) for connectivity.
