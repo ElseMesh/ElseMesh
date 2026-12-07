@@ -187,6 +187,40 @@ association are not implemented. `accountd` validates the short-lived account
 session when `worldd` binds the identity; accountd sessions are not persistent
 presence identities and are not stored in the invite URL.
 
+**Roadmap — 33% done — public sign-in providers:** `accountd` currently verifies
+Google only. A Google Web client has been created with the `https://elsemesh.org`
+JavaScript origin, and its public client ID is configured in
+`public/elsemesh-config.js`; public account sign-in is still disabled until a
+public HTTPS `accountd` endpoint is configured. Keep Google scopes to basic
+identity (`openid`, `email`, `profile`) for sign-in. Google's 100-user testing
+allowlist cap is not a production visitor cap, and Google's current docs exempt
+basic sign-in from the test-user allowlist; unapproved sensitive/restricted
+scopes have separate verification and user-cap rules. See [Google OAuth app
+states](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview)
+and [Google's audience and user-cap settings](https://support.google.com/cloud/answer/15549945).
+
+An ElseMesh Meta app has been created with the Facebook Login use case, but it
+is unpublished and its login settings are not complete. The creation wizard
+listed business verification and App Review as publishing requirements; in
+Development mode, Meta limits access to app roles. The reviewed Meta docs do not
+state a numeric Live-mode visitor cap; absence of a published cap is not a
+guarantee of unlimited use. The app ID is public, while
+the app secret and any access tokens must stay private. Meta's Graph API can
+update supported app fields with an app access token; this uses app credentials,
+not a Facebook password. See [Meta's app lifecycle guide](https://developers.facebook.com/docs/apps/managing-development-cycle/),
+[App Review](https://developers.facebook.com/docs/resp-plat-initiatives/app-review/introduction/),
+and [Application API](https://developers.facebook.com/docs/graph-api/reference/application/).
+The current browser session could not open the Facebook Login customization
+page because the browser site-access approval timed out; do not use password
+files or another route to bypass that gate.
+
+Telegram login is not registered yet. Its OIDC setup requires a Telegram bot,
+client credentials, and pre-registered website origins/redirect URIs through
+BotFather. The reviewed Telegram login documentation states no numeric visitor
+cap; that is not evidence of unlimited use. See [Telegram Login](https://core.telegram.org/bots/telegram-login).
+Finish provider application setup, implement provider-specific verification
+and account linking in `accountd`, then verify public sign-in for each provider.
+
 ## ZeroTier sign-in and player association
 
 When `worldd` is configured for ZeroTier, its ztlib network transport is
