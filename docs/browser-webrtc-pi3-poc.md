@@ -44,6 +44,37 @@ server-reflexive pair does not prove that the deployed invite path works.
 Capture `RTCPeerConnection.getStats()` and the ICE state transitions on the
 deployed invite path before attributing the failure to the visitor network.
 
+## Service-managed invite retest — 2026-12-07
+
+The invite host now runs `cloudflared` and `worldd` as child processes of one
+enabled systemd user service. The supervisor passes the generated Quick Tunnel
+origin to `worldd`, which republishes its signed provider record under the
+stable HostID. The visitor browser was run on pi3 with
+`default_public_interface_only`, so its ICE policy excluded ZeroTier and other
+non-public interfaces.
+
+The first retest exposed a host configuration problem: `worldd` advertised no
+ICE servers, Chromium gathered only a host candidate, and ICE did not connect.
+Adding the same STUN endpoint used in the December 5 POC produced a different
+result. On the invite route, Chromium received HTTP 101 for the WSS upgrade,
+the `connected` response and WebRTC answer, then reached ICE `connected`. The
+selected candidate pair was nominated and `succeeded`, with server-reflexive
+candidates at both ends. The WebRTC data channel opened and returned the signed
+manifest and region responses. No world-data frame traversed the tunnel. This
+proves that this pi3-to-host network pair can enter through the invite without
+ZeroTier or TURN; it does not prove direct ICE will work on every NAT or
+firewall.
+
+The first render capture after those responses found `structuredClone` missing
+in Chromium 92. `LocalRegionConnector` now copies its validated JSON experience
+without that newer API, and the deployed bundle no longer contains the call.
+The next capture had no connection error and reached the graphics-backend
+startup screen, but the full scene did not finish rendering in this headless
+browser run. Visual scene parity and completion in a current desktop browser
+remain unverified. The earlier December 6 ZeroTier-onboarding screen was caused
+by the missing server STUN configuration; it was not evidence that pi3's public
+network blocks UDP.
+
 ## Paths used
 
 ```mermaid
