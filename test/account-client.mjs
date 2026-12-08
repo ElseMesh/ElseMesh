@@ -7,11 +7,14 @@ assert.equal( accountConfiguration( { accountd: 'http://accounts.example.org', g
 assert.equal( accountConfiguration( { accountd: 'https://user:pass@accounts.example.org', googleClientId: 'client' } ), null, 'account broker URL must not contain credentials' );
 assert.equal( accountConfiguration( { accountd: 'https://accounts.example.org/api?debug=1', googleClientId: 'client' } ), null, 'account broker URL must not contain query parameters' );
 assert.deepEqual( accountConfiguration( { accountd: 'https://accounts.example.org/accountd/', googleClientId: '  client-id  ' } ), {
-	accountd: 'https://accounts.example.org/accountd', googleClientId: 'client-id',
+	accountd: 'https://accounts.example.org/accountd', googleClientId: 'client-id', facebookAppId: '', telegramClientId: '',
 }, 'valid account settings are normalized' );
 assert.deepEqual( accountConfiguration( { accountd: '', googleClientId: 'client-id' }, 'https://world.example' ), {
-	accountd: 'https://world.example', googleClientId: 'client-id',
+	accountd: 'https://world.example', googleClientId: 'client-id', facebookAppId: '', telegramClientId: '',
 }, 'world gateway can supply the accountd endpoint when deployment config leaves it dynamic' );
+assert.deepEqual( accountConfiguration( { telegramClientId: '  123456789  ' }, 'https://world.example' ), {
+	accountd: 'https://world.example', googleClientId: '', facebookAppId: '', telegramClientId: '123456789',
+}, 'Telegram-only deployments can enable account sign-in' );
 assert.equal( accountdEndpointForConnector( { gateway: 'http://172.22.1.2:42901', providers: [ { gateway: 'https://world.example' } ] } ), 'https://world.example', 'accountd does not use a private HTTP ZeroTier gateway' );
 assert.equal( accountdEndpointForConnector( { gateway: 'wss://world.example', providers: [] } ), 'https://world.example', 'secure WebSocket gateway maps to the same HTTPS account origin' );
 assert.equal( accountdEndpointForConnector( { gateway: 'http://world.example', providers: [] } ), '', 'accountd credentials are not sent to an insecure public gateway' );

@@ -121,15 +121,16 @@ bearer ticket can authorize package delivery for up to 24 hours; it does not
 by itself admit a player. Game admission requires either a fresh challenge
 signed by the non-extractable browser key or a verified provider identity. The
 same key can reuse its claim after ticket expiry. If that key is lost, a
-previously linked and freshly verified Google identity can authorize its
-replacement; claims made without a provider link cannot be recovered after key
-loss. Invite clients fetch package bytes from worldd rather than a public CDN.
+previously registered and freshly verified provider identity can authorize its
+replacement; claims made without a provider identity cannot be recovered after
+key loss. Invite clients fetch package bytes from worldd rather than a public CDN.
 Copyright-sensitive assets must not be published at a public CDN URL, since a
 static CDN cannot enforce worldd's identity checks. The account session token
 is sent directly to `worldd` over the existing world connection and is never
-placed in the URL. The Facebook accountd endpoint and browser popup flow are
-implemented, but still need the Meta app credentials and live sign-in check.
-Telegram OIDC and visitor ZeroTier NodeID association are not implemented.
+placed in the URL. Google, Facebook, and Telegram accountd flows are
+implemented in source. Facebook still needs Meta app credentials; Telegram
+needs its callback Worker deployed and BotFather credentials configured.
+Visitor ZeroTier NodeID association is not implemented.
 Do not infer identity from an arbitrary IP address or public Internet
 connection.
 

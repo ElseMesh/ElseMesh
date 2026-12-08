@@ -232,6 +232,10 @@ export class AppUI {
 				try { await account.signInWithFacebook(); }
 				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
 			} } ) );
+			if ( accountConfig.telegramClientId ) signInButtons.push( accountFolder.addButton( { label: 'Sign in with Telegram', icon: 'user', onClick: async () => {
+				try { await account.signInWithTelegram(); }
+				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
+			} } ) );
 			const signOut = accountFolder.addButton( { label: 'Sign out', icon: 'logout', onClick: async () => {
 				try { await account.logout(); ui.toast( 'Signed out' ); }
 				catch ( error ) { ui.toast( `Could not sign out: ${ error.message }`, 4200 ); }

@@ -211,29 +211,34 @@ stored. Provider identities can be linked to one ElseMesh account by proving
 the same browser-held Ed25519 key. Account sessions remain in memory and are
 never stored in the invite URL.
 
-**Roadmap — 50% done — public sign-in providers:** Google and Facebook
-verification paths and browser controls are implemented. The Google Web client
-is configured for `https://elsemesh.org`; its public client ID is in
-`public/elsemesh-config.js`. A world host must still enable accountd. Facebook
-is not enabled until the Meta app is created and its app ID is added to the
-public config while the app secret is installed only in the accountd server
-environment. The endpoint contract is `POST /api/session/facebook` with
-`accessToken`, `challengeId`, `publicKey` and `proof`; it returns the same
-short-lived account session as Google. Meta's debug-token endpoint requires an
-app access token for the app being checked; accountd constructs it from
-`ELSEMESH_FACEBOOK_APP_ID` and `ELSEMESH_FACEBOOK_APP_SECRET`. See [Meta's
-debug-token endpoint](https://developers.facebook.com/docs/graph-api/reference/debug_token)
+**Roadmap — 65% done — public sign-in providers:** Google ID-token
+verification, Facebook JavaScript popup plus server-side token inspection,
+and Telegram OIDC Authorization Code with PKCE are implemented in source with
+browser controls. The Google Web client is configured for
+`https://elsemesh.org` and published in Production; its branding verification
+is still in review. Its public client ID is in
+`public/elsemesh-config.js`. Live Google, Facebook and Telegram sign-in through
+the deployed account gateway has not yet been verified. A world host must
+enable accountd. Facebook remains disabled until the Meta app is created and
+its public app ID is added to the client config while its app secret is
+installed only in the protected accountd environment. The endpoint is
+`POST /api/session/facebook` with `accessToken`, `challengeId`, `publicKey`
+and `proof`; accountd inspects the token through Graph API `/debug_token` and
+uses only the verified app-scoped user ID. See [Meta's debug-token
+endpoint](https://developers.facebook.com/docs/graph-api/reference/debug_token)
 and [Facebook Login for JavaScript](https://developers.facebook.com/docs/reference/javascript/FB.login/).
 
-Telegram will use OIDC Authorization Code with PKCE. The exact redirect URI to
-register with BotFather is
-`https://elsemesh.org/api/auth/telegram/callback`. The planned accountd flow is
-`GET /api/auth/telegram/start` followed by
-`GET /api/auth/telegram/callback`. GitHub Pages serves static files only, so
-the callback path needs a Worker or reverse-proxy route to a centrally
-reachable accountd before BotFather registration can complete. The Telegram
-login flow and callback service are not implemented yet. See [Telegram
-Login](https://core.telegram.org/bots/telegram-login).
+Telegram uses `POST /api/auth/telegram/start` and
+`POST /api/auth/telegram/callback` on the selected world's accountd. The
+browser redirects its popup to Telegram; the registered redirect URI is
+`https://elsemesh.org/api/auth/telegram/callback`. A stateless Cloudflare
+Worker at that URL relays the one-time authorization code and state to the
+same-origin opener with `postMessage`. The browser submits them to its selected
+accountd, which performs the secret-bearing token exchange and signature/claim
+verification. This keeps world player records world-local; the callback
+Worker carries no provider secret or session. The Worker route and accountd
+flow are implemented in source, but the Worker is not yet deployed and the
+BotFather client ID/secret are not configured. See [Telegram Login](https://core.telegram.org/bots/telegram-login).
 
 ## ZeroTier sign-in and player association
 
@@ -307,10 +312,11 @@ world can check which method was used or which linked methods were verified
 without receiving a reusable provider token. The world may request a stronger
 or more recent proof when its access policy requires one.
 
-**Implementation gap:** the current broker maps Google sign-in to one account
-key for authoring actions. It does not yet support multiple linked provider
-identities per account, Telegram sign-in, account assertions for world entry,
-or stable world-local visitor identifiers.
+**Implementation gap:** the current broker verifies Google, Facebook, and
+Telegram sign-in and maps each provider identity to a browser-held account
+key. It does not yet issue account assertions for world entry or stable
+world-local visitor identifiers. Cross-provider account linking and its
+recovery behavior still need end-to-end verification.
 
 ## Invite provider choices and public identity
 

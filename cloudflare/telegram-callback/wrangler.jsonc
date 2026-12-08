@@ -1,0 +1,16 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "elsemesh-telegram-callback",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-08",
+	"workers_dev": false,
+	"routes": [
+		{
+			"pattern": "elsemesh.org/api/auth/telegram/callback*",
+			"zone_name": "elsemesh.org"
+		}
+	],
+	"observability": {
+		"enabled": false
+	}
+}

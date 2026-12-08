@@ -148,7 +148,7 @@ func run() error {
 	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
 	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "invite lifetime when used with --create-invite")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
-	accountdOrigin := flag.String("accountd-url", "", "optional HTTPS accountd origin for binding invite access to a signed-in Google account")
+	accountdOrigin := flag.String("accountd-url", "", "optional HTTPS accountd origin for binding invite access to a signed-in provider account")
 	exportNodeKey := flag.String("export-node-key", "", "write this data directory's private identity key to a new 0600 file, then exit")
 	importNodeKey := flag.String("import-node-key", "", "install a 0600 private identity key if node.key does not exist, then exit")
 	worldName := flag.String("world-name", "My ThruHold", "create a local starter world when none is supplied")
@@ -815,7 +815,7 @@ func run() error {
 	if accountdProxy, proxyErr := newAccountdBrowserProxy(d.accountdURL); proxyErr != nil {
 		return proxyErr
 	} else if accountdProxy != nil {
-		for _, path := range []string{"/api/challenge", "/api/session", "/api/session/facebook", "/api/me", "/api/me/key", "/api/logout", "/api/account"} {
+		for _, path := range []string{"/api/challenge", "/api/session", "/api/session/facebook", "/api/auth/telegram/start", "/api/auth/telegram/callback", "/api/me", "/api/me/key", "/api/logout", "/api/account"} {
 			mux.Handle(path, accountdProxy)
 		}
 	}

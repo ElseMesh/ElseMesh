@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -13,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"mime"
 	"net"
 	"net/http"
@@ -31,20 +34,24 @@ import (
 )
 
 const (
-	accountIDDomain    = "elsemesh.google-account.v1\n"
-	worldVisitorDomain = "elsemesh.world-visitor/1\n"
-	proofDomain        = "elsemesh.account-proof/1\n"
-	maxRequestBytes    = 16 << 10
-	challengeTTL       = 5 * time.Minute
-	sessionTTL         = 15 * time.Minute
-	clockSkew          = 5 * time.Minute
-	maxAccounts        = 100000
-	maxKeysPerAccount  = 64
-	maxStoredKeys      = 250000
-	maxProviderLinks   = 100000
-	facebookGraphAPI   = "https://graph.facebook.com/v27.0/debug_token"
-	maxSessions        = 8192
-	maxStoreBytes      = 64 << 20
+	accountIDDomain     = "elsemesh.google-account.v1\n"
+	worldVisitorDomain  = "elsemesh.world-visitor/1\n"
+	proofDomain         = "elsemesh.account-proof/1\n"
+	maxRequestBytes     = 16 << 10
+	challengeTTL        = 5 * time.Minute
+	sessionTTL          = 15 * time.Minute
+	clockSkew           = 5 * time.Minute
+	maxAccounts         = 100000
+	maxKeysPerAccount   = 64
+	maxStoredKeys       = 250000
+	maxProviderLinks    = 100000
+	facebookGraphAPI    = "https://graph.facebook.com/v27.0/debug_token"
+	telegramAuthURL     = "https://oauth.telegram.org/auth"
+	telegramTokenURL    = "https://oauth.telegram.org/token"
+	telegramJWKSURL     = "https://oauth.telegram.org/.well-known/jwks.json"
+	telegramRedirectURI = "https://elsemesh.org/api/auth/telegram/callback"
+	maxSessions         = 8192
+	maxStoreBytes       = 64 << 20
 )
 
 var buildRevision = "development"
@@ -63,6 +70,22 @@ func (v googleTokenVerifier) Validate(ctx context.Context, token, audience strin
 
 type facebookTokenVerifier interface {
 	Verify(context.Context, string) (string, error)
+}
+
+type telegramEndpoints struct {
+	authorizationURL string
+	tokenURL         string
+	jwksURL          string
+	redirectURI      string
+	client           *http.Client
+}
+
+type telegramFlow struct {
+	origin    string
+	publicKey []byte
+	nonce     string
+	verifier  string
+	expiresAt time.Time
 }
 
 type graphFacebookTokenVerifier struct {
@@ -140,6 +163,9 @@ type accountStore struct {
 type broker struct {
 	clientID         string
 	facebookAppID    string
+	telegramClientID string
+	telegramSecret   string
+	telegram         telegramEndpoints
 	origins          map[string]bool
 	verifier         tokenVerifier
 	facebookVerifier facebookTokenVerifier
@@ -149,6 +175,7 @@ type broker struct {
 	mu               sync.Mutex
 	challenges       map[string]challenge
 	sessions         map[string]session
+	telegramFlows    map[string]telegramFlow
 	rate             map[string]rateWindow
 }
 
@@ -189,6 +216,26 @@ type facebookSessionRequest struct {
 	Proof       string `json:"proof"`
 }
 
+type telegramStartRequest struct {
+	ChallengeID string `json:"challengeId"`
+	PublicKey   string `json:"publicKey"`
+	Proof       string `json:"proof"`
+}
+
+type telegramCallbackRequest struct {
+	Code  string `json:"code"`
+	State string `json:"state"`
+}
+
+type telegramStartResponse struct {
+	AuthorizationURL string `json:"authorizationURL"`
+	State            string `json:"state"`
+}
+
+type telegramTokenResponse struct {
+	IDToken string `json:"id_token"`
+}
+
 type sessionResponse struct {
 	SessionToken          string `json:"sessionToken"`
 	ExpiresAt             int64  `json:"expiresAt"`
@@ -211,6 +258,8 @@ func run() error {
 	clientIDDefault := os.Getenv("ELSEMESH_GOOGLE_CLIENT_ID")
 	facebookAppID := os.Getenv("ELSEMESH_FACEBOOK_APP_ID")
 	facebookAppSecret := os.Getenv("ELSEMESH_FACEBOOK_APP_SECRET")
+	telegramClientID := os.Getenv("ELSEMESH_TELEGRAM_CLIENT_ID")
+	telegramClientSecret := os.Getenv("ELSEMESH_TELEGRAM_CLIENT_SECRET")
 	originDefault := os.Getenv("ELSEMESH_ACCOUNT_ALLOWED_ORIGINS")
 	configDir, err := os.UserConfigDir()
 	if err != nil {
@@ -225,8 +274,11 @@ func run() error {
 		fmt.Printf("accountd %s\n", buildRevision)
 		return nil
 	}
-	if strings.TrimSpace(*clientID) == "" && (strings.TrimSpace(facebookAppID) == "" || strings.TrimSpace(facebookAppSecret) == "") {
-		return errors.New("accountd is opt-in; configure Google or both Facebook app ID and app secret")
+	if strings.TrimSpace(*clientID) == "" && (strings.TrimSpace(facebookAppID) == "" || strings.TrimSpace(facebookAppSecret) == "") && (telegramClientID == "" || telegramClientSecret == "") {
+		return errors.New("accountd is opt-in; configure Google, Facebook, or Telegram credentials")
+	}
+	if (telegramClientID == "") != (telegramClientSecret == "") {
+		return errors.New("configure both ELSEMESH_TELEGRAM_CLIENT_ID and ELSEMESH_TELEGRAM_CLIENT_SECRET")
 	}
 	origins, err := parseAllowedOrigins(*originsArg)
 	if err != nil {
@@ -251,6 +303,12 @@ func run() error {
 		verifier = googleTokenVerifier{validator: validator}
 	}
 	b := newBroker(*clientID, origins, verifier, store)
+	b.telegramClientID = telegramClientID
+	b.telegramSecret = telegramClientSecret
+	b.telegram = telegramEndpoints{authorizationURL: telegramAuthURL, tokenURL: telegramTokenURL, jwksURL: telegramJWKSURL, redirectURI: telegramRedirectURI, client: &http.Client{
+		Timeout:       8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 	if facebookAppID != "" || facebookAppSecret != "" {
 		if facebookAppID == "" || facebookAppSecret == "" {
 			return errors.New("configure both ELSEMESH_FACEBOOK_APP_ID and ELSEMESH_FACEBOOK_APP_SECRET")
@@ -265,6 +323,8 @@ func run() error {
 	mux.HandleFunc("GET /api/challenge", b.handleChallenge)
 	mux.HandleFunc("POST /api/session", b.handleSession)
 	mux.HandleFunc("POST /api/session/facebook", b.handleFacebookSession)
+	mux.HandleFunc("POST /api/auth/telegram/start", b.handleTelegramStart)
+	mux.HandleFunc("POST /api/auth/telegram/callback", b.handleTelegramCallback)
 	mux.HandleFunc("GET /api/me", b.handleMe)
 	mux.HandleFunc("GET /api/world-identity", b.handleWorldIdentity)
 	mux.HandleFunc("DELETE /api/me/key", b.handleRemoveKey)
@@ -296,7 +356,7 @@ func run() error {
 
 func newBroker(clientID string, origins map[string]bool, verifier tokenVerifier, store *accountStore) *broker {
 	return &broker{clientID: clientID, origins: origins, verifier: verifier, store: store, now: time.Now, random: rand.Reader,
-		challenges: make(map[string]challenge), sessions: make(map[string]session), rate: make(map[string]rateWindow)}
+		challenges: make(map[string]challenge), sessions: make(map[string]session), telegramFlows: make(map[string]telegramFlow), rate: make(map[string]rateWindow)}
 }
 
 func parseAllowedOrigins(value string) (map[string]bool, error) {
@@ -680,6 +740,243 @@ func (b *broker) handleFacebookSession(w http.ResponseWriter, r *http.Request) {
 	b.issueProviderSession(w, "facebook", subject, publicKey, now)
 }
 
+func (b *broker) handleTelegramStart(w http.ResponseWriter, r *http.Request) {
+	if !b.allowRate(r) {
+		http.Error(w, "too many sign-in attempts", http.StatusTooManyRequests)
+		return
+	}
+	if b.telegramClientID == "" || b.telegramSecret == "" {
+		http.Error(w, "Telegram sign-in is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	var request telegramStartRequest
+	if err := decodeRequest(w, r, &request); err != nil {
+		http.Error(w, "invalid Telegram sign-in request", http.StatusBadRequest)
+		return
+	}
+	issued, publicKey, now, ok := b.consumeProof(r, request.ChallengeID, request.PublicKey, request.Proof)
+	if !ok {
+		http.Error(w, "sign-in challenge or account key proof is invalid", http.StatusUnauthorized)
+		return
+	}
+	state, err := randomToken(b.random, 32)
+	if err != nil {
+		http.Error(w, "unable to start Telegram sign-in", http.StatusInternalServerError)
+		return
+	}
+	nonce, err := randomToken(b.random, 32)
+	if err != nil {
+		http.Error(w, "unable to start Telegram sign-in", http.StatusInternalServerError)
+		return
+	}
+	verifier, err := randomToken(b.random, 32)
+	if err != nil {
+		http.Error(w, "unable to start Telegram sign-in", http.StatusInternalServerError)
+		return
+	}
+	challengeDigest := sha256.Sum256([]byte(verifier))
+	query := url.Values{
+		"client_id":             {b.telegramClientID},
+		"redirect_uri":          {b.telegram.redirectURI},
+		"response_type":         {"code"},
+		"scope":                 {"openid profile"},
+		"state":                 {state},
+		"nonce":                 {nonce},
+		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challengeDigest[:])},
+		"code_challenge_method": {"S256"},
+	}
+	authorizationURL, err := url.Parse(b.telegram.authorizationURL)
+	if err != nil || authorizationURL.Scheme != "https" || authorizationURL.Host == "" {
+		http.Error(w, "Telegram sign-in is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	authorizationURL.RawQuery = query.Encode()
+	b.mu.Lock()
+	b.pruneLocked(now)
+	if len(b.telegramFlows) >= 4096 {
+		b.mu.Unlock()
+		http.Error(w, "too many active Telegram sign-ins", http.StatusTooManyRequests)
+		return
+	}
+	b.telegramFlows[state] = telegramFlow{origin: issued.origin, publicKey: publicKey, nonce: nonce, verifier: verifier, expiresAt: now.Add(challengeTTL)}
+	b.mu.Unlock()
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, telegramStartResponse{AuthorizationURL: authorizationURL.String(), State: state})
+}
+
+func (b *broker) handleTelegramCallback(w http.ResponseWriter, r *http.Request) {
+	if !b.allowRate(r) {
+		http.Error(w, "too many sign-in attempts", http.StatusTooManyRequests)
+		return
+	}
+	if b.telegramClientID == "" || b.telegramSecret == "" {
+		http.Error(w, "Telegram sign-in is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	var request telegramCallbackRequest
+	if err := decodeRequest(w, r, &request); err != nil || request.Code == "" || len(request.Code) > 4096 || request.State == "" || len(request.State) > 256 {
+		http.Error(w, "invalid Telegram callback", http.StatusBadRequest)
+		return
+	}
+	now := b.now()
+	b.mu.Lock()
+	b.pruneLocked(now)
+	flow, ok := b.telegramFlows[request.State]
+	delete(b.telegramFlows, request.State)
+	b.mu.Unlock()
+	if !ok || !flow.expiresAt.After(now) || flow.origin != r.Header.Get("Origin") {
+		http.Error(w, "Telegram sign-in state is invalid or expired", http.StatusUnauthorized)
+		return
+	}
+	if b.telegram.client == nil || b.telegram.tokenURL == "" || b.telegram.jwksURL == "" || b.telegram.redirectURI == "" {
+		http.Error(w, "Telegram sign-in is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {b.telegramClientID}, "code": {request.Code}, "redirect_uri": {b.telegram.redirectURI}, "code_verifier": {flow.verifier}}
+	tokenRequest, err := http.NewRequestWithContext(r.Context(), http.MethodPost, b.telegram.tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		http.Error(w, "Telegram sign-in is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	tokenRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	tokenRequest.SetBasicAuth(b.telegramClientID, b.telegramSecret)
+	tokenResponse, err := b.telegram.client.Do(tokenRequest)
+	if err != nil {
+		http.Error(w, "Telegram sign-in could not be verified", http.StatusUnauthorized)
+		return
+	}
+	var tokens telegramTokenResponse
+	decodeErr := json.NewDecoder(http.MaxBytesReader(w, tokenResponse.Body, 64<<10)).Decode(&tokens)
+	tokenResponse.Body.Close()
+	if tokenResponse.StatusCode != http.StatusOK || decodeErr != nil || tokens.IDToken == "" || len(tokens.IDToken) > 32<<10 {
+		http.Error(w, "Telegram sign-in could not be verified", http.StatusUnauthorized)
+		return
+	}
+	subject, err := verifyTelegramIDToken(r.Context(), b.telegram.client, b.telegram.jwksURL, tokens.IDToken, b.telegramClientID, flow.nonce, now)
+	if err != nil {
+		http.Error(w, "Telegram sign-in could not be verified", http.StatusUnauthorized)
+		return
+	}
+	b.issueProviderSession(w, "telegram", subject, flow.publicKey, now)
+}
+
+type telegramJWKSet struct {
+	Keys []struct {
+		KID string `json:"kid"`
+		KTY string `json:"kty"`
+		Use string `json:"use"`
+		Alg string `json:"alg"`
+		N   string `json:"n"`
+		E   string `json:"e"`
+	} `json:"keys"`
+}
+
+func verifyTelegramIDToken(ctx context.Context, client *http.Client, jwksURL, rawToken, audience, nonce string, now time.Time) (string, error) {
+	parts := strings.Split(rawToken, ".")
+	if len(parts) != 3 || len(rawToken) > 32<<10 {
+		return "", errors.New("malformed Telegram ID token")
+	}
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", err
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		KID string `json:"kid"`
+	}
+	if json.Unmarshal(headerBytes, &header) != nil || header.Alg != "RS256" || header.KID == "" {
+		return "", errors.New("unsupported Telegram ID token signature")
+	}
+	claimsBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", err
+	}
+	var claims struct {
+		Issuer   string          `json:"iss"`
+		Audience json.RawMessage `json:"aud"`
+		Subject  string          `json:"sub"`
+		Expires  int64           `json:"exp"`
+		IssuedAt int64           `json:"iat"`
+		Nonce    string          `json:"nonce"`
+		Azp      string          `json:"azp"`
+	}
+	if json.Unmarshal(claimsBytes, &claims) != nil || claims.Issuer != "https://oauth.telegram.org" || claims.Subject == "" || len(claims.Subject) > 256 || claims.Expires <= now.Unix() || claims.IssuedAt <= 0 || claims.IssuedAt > now.Add(clockSkew).Unix() || claims.Expires <= claims.IssuedAt || claims.Nonce != nonce {
+		return "", errors.New("Telegram ID token claims are invalid")
+	}
+	var tokenAudience string
+	if json.Unmarshal(claims.Audience, &tokenAudience) == nil {
+		if tokenAudience != audience {
+			return "", errors.New("Telegram ID token audience mismatch")
+		}
+	} else {
+		var audiences []string
+		if json.Unmarshal(claims.Audience, &audiences) != nil {
+			return "", errors.New("invalid Telegram token audience")
+		}
+		found := false
+		for _, item := range audiences {
+			if item == audience {
+				found = true
+			}
+		}
+		if !found || len(audiences) > 1 && claims.Azp != audience {
+			return "", errors.New("Telegram ID token audience mismatch")
+		}
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURL, nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Telegram JWKS returned HTTP %d", response.StatusCode)
+	}
+	var set telegramJWKSet
+	if err := json.NewDecoder(io.LimitReader(response.Body, 256<<10)).Decode(&set); err != nil {
+		return "", err
+	}
+	var publicKey *rsa.PublicKey
+	for _, key := range set.Keys {
+		if key.KID != header.KID || key.KTY != "RSA" || (key.Alg != "" && key.Alg != "RS256") || (key.Use != "" && key.Use != "sig") {
+			continue
+		}
+		modulus, e1 := base64.RawURLEncoding.DecodeString(key.N)
+		exponent, e2 := base64.RawURLEncoding.DecodeString(key.E)
+		if e1 != nil || e2 != nil || len(modulus) == 0 || len(exponent) == 0 || len(exponent) > 4 {
+			continue
+		}
+		e := 0
+		for _, value := range exponent {
+			e = e<<8 | int(value)
+		}
+		if e < 3 || e%2 == 0 {
+			continue
+		}
+		modulusInt := new(big.Int).SetBytes(modulus)
+		if modulusInt.BitLen() < 2048 {
+			continue
+		}
+		publicKey = &rsa.PublicKey{N: modulusInt, E: e}
+		break
+	}
+	if publicKey == nil {
+		return "", errors.New("Telegram signing key not found")
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, digest[:], signature); err != nil {
+		return "", errors.New("Telegram ID token signature is invalid")
+	}
+	return claims.Subject, nil
+}
+
 func (b *broker) consumeProof(r *http.Request, challengeID, publicKeyText, proofText string) (challenge, []byte, time.Time, bool) {
 	now := b.now()
 	b.mu.Lock()
@@ -857,6 +1154,11 @@ func (b *broker) pruneLocked(now time.Time) {
 	for id, item := range b.sessions {
 		if !item.expiresAt.After(now) {
 			delete(b.sessions, id)
+		}
+	}
+	for state, item := range b.telegramFlows {
+		if !item.expiresAt.After(now) {
+			delete(b.telegramFlows, state)
 		}
 	}
 	for ip, item := range b.rate {

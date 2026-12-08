@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -282,6 +283,161 @@ func TestGoogleVerifierChecksSignatureAudienceAndIssuer(t *testing.T) {
 	if _, err := verifier.Validate(context.Background(), bad, "client.example"); err == nil {
 		t.Fatal("JWT with an invalid signature was accepted")
 	}
+}
+
+func TestTelegramOIDCFlowSuccessAndStateReplay(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	key := mustRSAKey(t)
+	var idToken string
+	var wantVerifier string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			username, password, basicAuth := r.BasicAuth()
+			if r.Method != http.MethodPost || !basicAuth || username != "telegram-client" || password != "telegram-secret" || r.FormValue("client_id") != "telegram-client" || r.FormValue("code") != "one-time-code" || r.FormValue("redirect_uri") != telegramRedirectURI {
+				t.Errorf("unexpected Telegram token exchange: %s %s auth=%q form=%v", r.Method, r.URL.Path, r.Header.Get("Authorization"), r.Form)
+			}
+			if r.ParseForm() != nil || r.Form.Get("code_verifier") != wantVerifier {
+				t.Errorf("PKCE verifier was not sent: %v", r.Form)
+			}
+			writeJSON(w, http.StatusOK, telegramTokenResponse{IDToken: idToken})
+		case "/jwks":
+			writeJSON(w, http.StatusOK, telegramTestJWKS(key))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer provider.Close()
+	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newBroker("", map[string]bool{"https://elsemesh.org": true}, nil, store)
+	b.now = func() time.Time { return now }
+	b.telegramClientID, b.telegramSecret = "telegram-client", "telegram-secret"
+	b.telegram = telegramEndpoints{authorizationURL: "https://oauth.telegram.org/auth", tokenURL: provider.URL + "/token", jwksURL: provider.URL + "/jwks", redirectURI: telegramRedirectURI, client: provider.Client()}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/challenge", b.handleChallenge)
+	mux.HandleFunc("POST /api/auth/telegram/start", b.handleTelegramStart)
+	mux.HandleFunc("POST /api/auth/telegram/callback", b.handleTelegramCallback)
+	server := httptest.NewServer(b.cors(mux))
+	defer server.Close()
+
+	challengeResult := getChallenge(t, server.URL, "https://elsemesh.org")
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proofMessage := []byte(proofDomain + challengeResult.ChallengeID + "\n" + challengeResult.Nonce + "\nhttps://elsemesh.org")
+	start := postJSON(t, server.URL+"/api/auth/telegram/start", "https://elsemesh.org", "", telegramStartRequest{
+		ChallengeID: challengeResult.ChallengeID,
+		PublicKey:   base64.RawURLEncoding.EncodeToString(publicKey),
+		Proof:       base64.RawURLEncoding.EncodeToString(ed25519.Sign(privateKey, proofMessage)),
+	})
+	if start.Code != http.StatusOK {
+		t.Fatalf("Telegram start status %d: %s", start.Code, start.Body.String())
+	}
+	var authorization telegramStartResponse
+	if err := json.Unmarshal(start.Body.Bytes(), &authorization); err != nil {
+		t.Fatal(err)
+	}
+	authorizationURL, err := url.Parse(authorization.AuthorizationURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := authorizationURL.Query()
+	state, nonce, codeChallenge := params.Get("state"), params.Get("nonce"), params.Get("code_challenge")
+	if authorization.State == "" || authorization.State != state {
+		t.Fatalf("start response state %q does not match authorization URL state %q", authorization.State, state)
+	}
+	// The verifier is intentionally random; read it only through the stored flow to assert exchange binding.
+	b.mu.Lock()
+	flow := b.telegramFlows[state]
+	wantVerifier = flow.verifier
+	b.mu.Unlock()
+	digest := sha256.Sum256([]byte(wantVerifier))
+	if params.Get("client_id") != "telegram-client" || params.Get("redirect_uri") != telegramRedirectURI || params.Get("response_type") != "code" || params.Get("code_challenge_method") != "S256" || codeChallenge != base64.RawURLEncoding.EncodeToString(digest[:]) || nonce == "" {
+		t.Fatalf("incorrect Telegram authorization URL: %s", authorizationURL)
+	}
+	idToken = signJWT(t, key, "tg-key", map[string]any{"iss": "https://oauth.telegram.org", "aud": "telegram-client", "sub": "stable-telegram-sub", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": nonce})
+	callbackBody := telegramCallbackRequest{Code: "one-time-code", State: state}
+	callback := postJSON(t, server.URL+"/api/auth/telegram/callback", "https://elsemesh.org", "", callbackBody)
+	if callback.Code != http.StatusOK {
+		t.Fatalf("Telegram callback status %d: %s", callback.Code, callback.Body.String())
+	}
+	var sessionResult sessionResponse
+	if err := json.Unmarshal(callback.Body.Bytes(), &sessionResult); err != nil || sessionResult.SessionToken == "" {
+		t.Fatalf("invalid Telegram session response %+v: %v", sessionResult, err)
+	}
+	if got := store.keys(accountIDForProviderSubject("telegram", "stable-telegram-sub")); len(got) != 1 || got[0] != sessionResult.AccountKeyFingerprint {
+		t.Fatalf("Telegram account key not bound: %v", got)
+	}
+	replay := postJSON(t, server.URL+"/api/auth/telegram/callback", "https://elsemesh.org", "", callbackBody)
+	if replay.Code != http.StatusUnauthorized {
+		t.Fatalf("Telegram state replay status = %d, want 401", replay.Code)
+	}
+}
+
+func TestTelegramRejectsInvalidStateClaimsAndSignature(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	key := mustRSAKey(t)
+	otherKey := mustRSAKey(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/jwks" {
+			writeJSON(w, http.StatusOK, telegramTestJWKS(key))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer provider.Close()
+	validClaims := map[string]any{"iss": "https://oauth.telegram.org", "aud": "telegram-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "expected"}
+	validToken := signJWT(t, key, "tg-key", validClaims)
+	for name, token := range map[string]string{
+		"wrong issuer":           signJWT(t, key, "tg-key", map[string]any{"iss": "https://attacker.example", "aud": "telegram-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "expected"}),
+		"wrong audience":         signJWT(t, key, "tg-key", map[string]any{"iss": "https://oauth.telegram.org", "aud": "other-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "expected"}),
+		"wrong authorized party": signJWT(t, key, "tg-key", map[string]any{"iss": "https://oauth.telegram.org", "aud": []string{"telegram-client", "another-client"}, "azp": "another-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "expected"}),
+		"wrong nonce":            signJWT(t, key, "tg-key", map[string]any{"iss": "https://oauth.telegram.org", "aud": "telegram-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "wrong"}),
+		"invalid signature":      signJWT(t, otherKey, "tg-key", validClaims),
+	} {
+		t.Run(name, func(t *testing.T) {
+			subject, err := verifyTelegramIDToken(context.Background(), provider.Client(), provider.URL+"/jwks", token, "telegram-client", "expected", now)
+			if err == nil || subject != "" {
+				t.Fatalf("invalid token accepted: subject=%q err=%v", subject, err)
+			}
+		})
+	}
+	if _, err := verifyTelegramIDToken(context.Background(), provider.Client(), provider.URL+"/jwks", validToken, "telegram-client", "expected", now); err != nil {
+		t.Fatalf("valid token rejected: %v", err)
+	}
+	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newBroker("", map[string]bool{"https://elsemesh.org": true}, nil, store)
+	b.now = func() time.Time { return now }
+	b.telegramClientID, b.telegramSecret = "telegram-client", "secret"
+	b.telegram = telegramEndpoints{authorizationURL: "https://oauth.telegram.org/auth", tokenURL: provider.URL + "/token", jwksURL: provider.URL + "/jwks", redirectURI: telegramRedirectURI, client: provider.Client()}
+	b.telegramFlows["known-state"] = telegramFlow{origin: "https://elsemesh.org", publicKey: make([]byte, ed25519.PublicKeySize), nonce: "expected", verifier: "verifier", expiresAt: now.Add(time.Minute)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/auth/telegram/callback", b.handleTelegramCallback)
+	server := httptest.NewServer(b.cors(mux))
+	defer server.Close()
+	invalidState := postJSON(t, server.URL+"/api/auth/telegram/callback", "https://elsemesh.org", "", telegramCallbackRequest{Code: "code", State: "unknown"})
+	if invalidState.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown state status=%d, want 401", invalidState.Code)
+	}
+}
+
+func TestTelegramIDTokenFormatRejected(t *testing.T) {
+	for _, value := range []string{"", "not-a-jwt", "a.b.c", "a.b.c.d"} {
+		if _, err := verifyTelegramIDToken(context.Background(), http.DefaultClient, "https://oauth.telegram.org/.well-known/jwks.json", value, "client", "nonce", time.Now()); err == nil {
+			t.Errorf("malformed token %q accepted", value)
+		}
+	}
+}
+
+func telegramTestJWKS(key *rsa.PrivateKey) map[string]any {
+	return map[string]any{"keys": []any{map[string]string{"kid": "tg-key", "kty": "RSA", "alg": "RS256", "use": "sig", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}}
 }
 
 func signJWT(t *testing.T, key *rsa.PrivateKey, keyID string, claims map[string]any) string {

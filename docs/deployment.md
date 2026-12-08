@@ -40,10 +40,12 @@ secure gateway as the browser-facing account endpoint; an explicit global
 `accountd` URL in `public/elsemesh-config.js` remains an override. The client
 offers sign-in after the world connection is available, so a failed account
 service does not prevent guest entry. If visitors bind while the ticket is
-valid, that account can continue using the same code after expiry. Google and
-Facebook sign-in are implemented in source; Facebook remains disabled until
-the operator configures its Meta app ID and server-side app secret. Telegram
-and visitor ZeroTier NodeID association are not implemented. The client removes the ticket query
+valid, that account can continue using the same code after expiry. Google,
+Facebook, and Telegram sign-in are implemented in source. Facebook remains
+disabled until the operator configures its Meta app ID and server-side app
+secret; Telegram requires deploying the callback relay and configuring its
+BotFather client ID and secret. Visitor ZeroTier NodeID association is not
+implemented. The client removes the ticket query
 from browser history after parsing it, and link-preview GETs do not redeem it.
 `accountd` remains a separate process; `worldd` does not embed it. One centrally
 managed instance can serve multiple worlds. For a colocated deployment, the
@@ -54,9 +56,13 @@ restart the service group if accountd exits. Configure at least one provider
 and the exact allowed origin in a protected environment file; see
 [`accountd.env.example`](../deploy/systemd/accountd.env.example). Install that
 file so the service account can read it (for example, mode `0640` owned by
-`root:elsemesh`). Google and Facebook app IDs are public identifiers. Keep
-`ELSEMESH_FACEBOOK_APP_SECRET` private in that file; accountd uses it only for
-server-side Meta token inspection. The
+`root:elsemesh`). Provider client IDs are public identifiers. Keep
+`ELSEMESH_FACEBOOK_APP_SECRET` and `ELSEMESH_TELEGRAM_CLIENT_SECRET` private
+in that file; accountd uses them only for server-side provider verification
+and token exchange. Telegram's registered redirect URI is
+`https://elsemesh.org/api/auth/telegram/callback`; the callback Worker relays
+the short-lived code to the browser, which submits it to the selected world's
+accountd. The
 supervisor passes a loopback accountd URL to `worldd`, which proxies only the
 browser-facing account API paths through its own HTTPS gateway. The browser
 derives the endpoint from the connected world's HTTPS/WSS gateway, so it does
@@ -132,9 +138,9 @@ during that period. Every hosted world rejects unauthenticated
 manifest, package, region and presence requests. The bearer ticket alone never
 admits a player: entry requires a browser-key proof or verified provider
 identity. After claim, the same browser key can reuse the ticket after expiry.
-If that key is lost, a previously bound Google account can authorize
-replacement; Facebook/Telegram sign-in and visitor ZeroTier NodeID association
-are not implemented. Do not infer a visitor identity from an arbitrary IP
+If that key is lost, a previously bound Google, Facebook, or Telegram account
+can authorize replacement. Visitor ZeroTier NodeID association is not
+implemented. Do not infer a visitor identity from an arbitrary IP
 address. Keep provider credentials and reusable account tokens out of invite
 URLs. Copyright-sensitive assets must not be published to a public CDN. See
 [visitor identity and world-local state](visitor-identity-and-world-state.md)

@@ -5,6 +5,9 @@ const STORE_NAME = 'device-keys';
 const KEY_ID = 'account-key';
 const GIS_URL = 'https://accounts.google.com/gsi/client';
 const FACEBOOK_SDK_URL = 'https://connect.facebook.net/en_US/sdk.js';
+const TELEGRAM_AUTH_ORIGIN = 'https://oauth.telegram.org';
+const TELEGRAM_CALLBACK_ORIGIN = 'https://elsemesh.org';
+const TELEGRAM_CALLBACK_URI = `${TELEGRAM_CALLBACK_ORIGIN}/api/auth/telegram/callback`;
 const PROOF_DOMAIN = 'elsemesh.account-proof/1\n';
 const WORLD_PROPOSAL_DOMAIN = 'elsemesh.world-proposal-submission/1\n';
 const WORLD_PROPOSAL_PROTOCOL = 'elsemesh.world-proposal-submission/1';
@@ -14,12 +17,13 @@ export function accountConfiguration( config = globalThis.ELSEMESH_CONFIG, world
 	const accountd = String( config.accountd || worldAccountd || '' ).trim();
 	const googleClientId = String( config.googleClientId || '' ).trim();
 	const facebookAppId = String( config.facebookAppId || '' ).trim();
-	if ( ! accountd || ( ! googleClientId && ! facebookAppId ) ) return null;
+	const telegramClientId = String( config.telegramClientId || '' ).trim();
+	if ( ! accountd || ( ! googleClientId && ! facebookAppId && ! telegramClientId ) ) return null;
 	let endpoint;
 	try { endpoint = new URL( accountd ); } catch { return null; }
 	if ( endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ) return null;
 	endpoint.pathname = endpoint.pathname.replace( /\/+$/, '' );
-	return Object.freeze( { accountd: endpoint.href.replace( /\/$/, '' ), googleClientId, facebookAppId } );
+	return Object.freeze( { accountd: endpoint.href.replace( /\/$/, '' ), googleClientId, facebookAppId, telegramClientId } );
 }
 
 export function accountdEndpointForConnector( connector ) {
@@ -185,6 +189,65 @@ export class AccountClient {
 		} )();
 	}
 
+	signInWithTelegram() {
+		if ( this.busy ) return Promise.resolve();
+		if ( ! this.config.telegramClientId ) {
+			this.error = 'Telegram sign-in is not configured';
+			this.#changed();
+			return Promise.reject( new Error( this.error ) );
+		}
+		if ( ! globalThis.isSecureContext || ! globalThis.crypto?.subtle || ! globalThis.indexedDB ) {
+			this.error = 'Secure context, WebCrypto, and IndexedDB are required';
+			this.#changed();
+			return Promise.reject( new Error( this.error ) );
+		}
+		// Open synchronously from the button gesture so popup blockers allow the OIDC flow.
+		const popup = globalThis.open( 'about:blank', 'elsemesh-telegram-login', 'popup,width=520,height=720' );
+		if ( ! popup ) {
+			this.error = 'Allow popups to sign in with Telegram';
+			this.#changed();
+			return Promise.reject( new Error( this.error ) );
+		}
+		this.busy = true;
+		this.error = '';
+		this.#changed();
+		return ( async () => {
+			let popupReply;
+			try {
+				const keyPair = await this.#keyPair();
+				const challenge = await this.#request( '/api/challenge' );
+				const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
+				const proof = new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, createAccountProofMessage( challenge, location.origin ) ) );
+				const flow = await this.#request( '/api/auth/telegram/start', {
+					method: 'POST',
+					body: { challengeId: challenge.challengeId, publicKey: encodeBase64URL( publicKey ), proof: encodeBase64URL( proof ) },
+				} );
+				const authorizationURL = new URL( flow.authorizationURL );
+				if ( authorizationURL.origin !== TELEGRAM_AUTH_ORIGIN || authorizationURL.searchParams.get( 'client_id' ) !== this.config.telegramClientId
+					|| authorizationURL.searchParams.get( 'redirect_uri' ) !== TELEGRAM_CALLBACK_URI || authorizationURL.searchParams.get( 'response_type' ) !== 'code'
+					|| authorizationURL.searchParams.get( 'state' ) !== flow.state || authorizationURL.searchParams.get( 'code_challenge_method' ) !== 'S256'
+					|| ! authorizationURL.searchParams.get( 'code_challenge' ) || ! authorizationURL.searchParams.get( 'scope' )?.split( /\s+/ ).includes( 'openid' ) ) {
+					throw new Error( 'Account service returned an invalid Telegram authorization route' );
+				}
+				popupReply = waitForTelegramPopup( popup, flow.state );
+				popup.location.replace( authorizationURL.href );
+				const result = await popupReply.promise;
+				if ( result.error ) throw new DOMException( 'Telegram sign-in was cancelled', 'AbortError' );
+				if ( typeof result.code !== 'string' || result.code.length < 1 || result.code.length > 4096 ) throw new Error( 'Telegram did not return an authorization code' );
+				const session = await this.#request( '/api/auth/telegram/callback', { method: 'POST', body: { state: result.state, code: result.code } } );
+				this.#acceptSession( session );
+			} catch ( error ) {
+				this.error = error?.message || String( error );
+				throw error;
+			} finally {
+				popupReply?.cancel();
+				try { popup.close(); } catch {}
+				this.busy = false;
+				this.#changed();
+			}
+		} )();
+	}
+
 	#acceptSession( session ) {
 		this.sessionToken = session.sessionToken;
 		this.expiresAt = Number( session.expiresAt ) * 1000;
@@ -292,6 +355,41 @@ export class AccountClient {
 
 	#changed() { this.onChange( this ); }
 }
+
+function waitForTelegramPopup( popup, state ) {
+	let messageHandler;
+	let closePoll;
+	let timeout;
+	let settle;
+	let settled = false;
+	const promise = new Promise( ( resolve, reject ) => {
+		settle = ( callback, value ) => {
+			if ( settled ) return;
+			settled = true;
+			window.removeEventListener( 'message', messageHandler );
+			clearInterval( closePoll );
+			clearTimeout( timeout );
+			callback( value );
+		};
+		messageHandler = event => {
+			if ( event.origin !== TELEGRAM_CALLBACK_ORIGIN || event.source !== popup ) return;
+			const data = event.data;
+			if ( ! data || typeof data !== 'object' || data.type !== 'elsemesh.telegram.oidc' || data.state !== state ) return;
+			settle( resolve, data );
+		};
+		window.addEventListener( 'message', messageHandler );
+		closePoll = setInterval( () => {
+			if ( popup.closed ) settle( reject, new DOMException( 'Telegram sign-in was cancelled', 'AbortError' ) );
+		}, 500 );
+		timeout = setTimeout( () => settle( reject, new Error( 'Telegram sign-in timed out' ) ), 5 * 60 * 1000 );
+	} );
+	return {
+		promise,
+		cancel: () => settle?.( rejectSilently, null ),
+	};
+}
+
+function rejectSilently() {}
 
 function openKeyDatabase() {
 	return new Promise( ( resolve, reject ) => {
