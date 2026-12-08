@@ -95,6 +95,51 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	}
 }
 
+func TestBrowserKeyCannotAuthenticateClaimedInvite(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "world")
+	now := time.Unix(1_800_000_000, 0)
+	code, err := createWorldInvite(dataDir, "8e23729743", 9, now.Add(24*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyA := "sha256:" + strings.Repeat("a", 64)
+	keyB := "sha256:" + strings.Repeat("b", 64)
+
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyA, now.Add(time.Second)); err != nil || player != 9 || authenticated {
+		t.Fatalf("valid bearer admission = player %d authenticated %t err %v", player, authenticated, err)
+	}
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyB, now.Add(2*time.Second)); err != nil || player != 9 || authenticated {
+		t.Fatalf("unexpired bearer admission on another browser = player %d authenticated %t err %v", player, authenticated, err)
+	}
+	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyA, now.Add(25*time.Hour)); err == nil {
+		t.Fatal("browser key alone authenticated an expired invite")
+	}
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "account:world:alice", keyB, now.Add(25*time.Hour)); err == nil || player != 0 || authenticated {
+		t.Fatalf("unbound expired invite accepted a newly supplied account: player %d authenticated %t err %v", player, authenticated, err)
+	}
+}
+
+func TestBoundIdentityCanReplaceBrowserKeyButKeyAloneCannotReturn(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "world")
+	now := time.Unix(1_800_000_000, 0)
+	code, err := createWorldInvite(dataDir, "8e23729743", 10, now.Add(24*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyA := "sha256:" + strings.Repeat("a", 64)
+	keyB := "sha256:" + strings.Repeat("b", 64)
+	subject := "account:world:alice"
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, subject, keyA, now.Add(time.Second)); err != nil || player != 10 || !authenticated {
+		t.Fatalf("account-bound admission = player %d authenticated %t err %v", player, authenticated, err)
+	}
+	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyA, now.Add(25*time.Hour)); err == nil {
+		t.Fatal("bound browser key authenticated without the bound account")
+	}
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, subject, keyB, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
+		t.Fatalf("bound account could not restore access on a new browser: player %d authenticated %t err %v", player, authenticated, err)
+	}
+}
+
 func TestWorldInviteInvalidatesPreviousProtocol(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)

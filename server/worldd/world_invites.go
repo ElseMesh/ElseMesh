@@ -271,52 +271,66 @@ func bindWorldInviteVisitor(dataDir, zeroTierNodeID, code, visitorSubject string
 	return playerNumber, nil
 }
 
-func bindWorldInviteCredential(dataDir, zeroTierNodeID, code, visitorSubject, visitorKey string, now time.Time) (uint16, error) {
+func bindWorldInviteCredential(dataDir, zeroTierNodeID, code, visitorSubject, visitorKey string, now time.Time) (uint16, bool, error) {
 	if !validVisitorFingerprint(visitorKey) || visitorSubject != "" && len(visitorSubject) > 160 {
-		return 0, errors.New("invite_identity_invalid")
+		return 0, false, errors.New("invite_identity_invalid")
 	}
 	ticket, err := decodeWorldInviteTicket(code)
 	if err != nil || !validZeroTierNodeID(zeroTierNodeID) || subtle.ConstantTimeCompare([]byte(ticket.ZeroTierNodeID), []byte(strings.ToLower(zeroTierNodeID))) != 1 {
-		return 0, errors.New("invite_invalid")
+		return 0, false, errors.New("invite_invalid")
 	}
 	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
 	digest := sha256.Sum256(secret)
 	key := hex.EncodeToString(digest[:])
 	var playerNumber uint16
-	valid := false
+	valid, identityAuthenticated := false, false
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		if record, claimed := store.Claims[key]; claimed {
-			keyMatches := record.BoundKey != "" && subtle.ConstantTimeCompare([]byte(record.BoundKey), []byte(visitorKey)) == 1
-			subjectMatches := visitorSubject != "" && record.BoundVisitor != "" && subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) == 1
-			if !record.Revoked && (keyMatches || subjectMatches) {
-				if subjectMatches {
-					record.BoundKey = visitorKey
-				}
-				if record.BoundVisitor == "" && visitorSubject != "" {
-					record.BoundVisitor = visitorSubject
-				}
-				store.Claims[key] = record
-				playerNumber, valid = record.PlayerNumber, true
+			if record.Revoked {
+				return nil
 			}
+			if record.BoundVisitor != "" {
+				if visitorSubject == "" || subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) != 1 {
+					return nil
+				}
+				record.BoundKey = visitorKey
+				identityAuthenticated = true
+			} else if record.ExpiresAt > now.Unix() {
+				// The bearer ticket remains usable only through its expiry. A browser
+				// key alone must never turn that temporary access into a lasting claim.
+				if visitorSubject != "" {
+					record.BoundVisitor, record.BoundKey = visitorSubject, visitorKey
+					identityAuthenticated = true
+				} else {
+					record.BoundKey = ""
+				}
+			} else {
+				return nil
+			}
+			store.Claims[key] = record
+			playerNumber, valid = record.PlayerNumber, true
 			return nil
 		}
 		record, exists := store.Invites[key]
 		if !exists || record.Revoked || record.ExpiresAt <= now.Unix() {
 			return nil
 		}
-		if record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundKey != "" && record.BoundKey != visitorKey {
+		if record.BoundVisitor != "" && record.BoundVisitor != visitorSubject {
 			return nil
 		}
-		record.BoundVisitor, record.BoundKey = visitorSubject, visitorKey
+		if visitorSubject != "" {
+			record.BoundVisitor, record.BoundKey = visitorSubject, visitorKey
+			identityAuthenticated = true
+		}
 		delete(store.Invites, key)
 		store.Claims[key] = record
 		playerNumber, valid = record.PlayerNumber, true
 		return nil
 	})
 	if err != nil || !valid {
-		return 0, errors.New("invite_invalid")
+		return 0, false, errors.New("invite_invalid")
 	}
-	return playerNumber, nil
+	return playerNumber, identityAuthenticated, nil
 }
 
 func validateWorldInviteContent(dataDir, zeroTierNodeID, code, visitorSubject string, now time.Time) (uint16, time.Time, error) {

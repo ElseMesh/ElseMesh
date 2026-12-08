@@ -1836,7 +1836,7 @@ type peerResponse struct {
 	PortalGrant                *signedDocument   `json:"portalGrant,omitempty"`
 	RegionStatus               int               `json:"regionStatus,omitempty"`
 	RegionHeaders              map[string]string `json:"regionHeaders,omitempty"`
-	RegionBody                 string            `json:"regionBody,omitempty"`
+	RegionBody                 string            `json:"regionBody"`
 	RegionBodyLength           int               `json:"regionBodyLength,omitempty"`
 	RegionBodyChunks           int               `json:"regionBodyChunks,omitempty"`
 	RegionBodyChunkSize        int               `json:"regionBodyChunkSize,omitempty"`

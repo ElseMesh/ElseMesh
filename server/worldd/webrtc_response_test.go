@@ -84,3 +84,21 @@ func TestEncodeWebRTCResponseFramesKeepSmallResponsesUnchanged(t *testing.T) {
 		t.Fatalf("small response changed: %+v", got)
 	}
 }
+
+func TestEncodeWebRTCResponseFramesIncludeEmptyRegionBody(t *testing.T) {
+	response := peerResponse{Type: "region.response", WorldID: "elsemesh:test", RequestID: "empty", RegionStatus: 304}
+	frames, err := encodeWebRTCResponseFrames(response, 64<<10)
+	if err != nil {
+		t.Fatalf("encodeWebRTCResponseFrames() error: %v", err)
+	}
+	if len(frames) != 1 {
+		t.Fatalf("empty response split into %d frames", len(frames))
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(frames[0], &fields); err != nil {
+		t.Fatalf("decode empty response: %v", err)
+	}
+	if body, ok := fields["regionBody"]; !ok || string(body) != `""` {
+		t.Fatalf("empty region body was not encoded as a string: %s", frames[0])
+	}
+}
