@@ -159,6 +159,45 @@ func TestBoundIdentityAllowsBrowserContinuityAndKeyReplacement(t *testing.T) {
 	}
 }
 
+func TestPreRegisteredWorldIdentityBindsAndRecoversClaim(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "world")
+	now := time.Unix(1_800_000_000, 0)
+	subject := "sha256:" + strings.Repeat("a", 64)
+	unknownSubject := "sha256:" + strings.Repeat("b", 64)
+	keyA := "sha256:" + strings.Repeat("c", 64)
+	keyB := "sha256:" + strings.Repeat("d", 64)
+	if err := registerWorldVisitorIdentity(dataDir, subject, 17, now.Add(24*time.Hour), now); err != nil {
+		t.Fatalf("register verified visitor identity: %v", err)
+	}
+	if _, err := bindWorldVisitorIdentity(dataDir, unknownSubject, keyA, now.Add(time.Second)); err == nil {
+		t.Fatal("unregistered provider identity was admitted")
+	}
+	if player, err := bindWorldVisitorIdentity(dataDir, subject, keyA, now.Add(time.Second)); err != nil || player != 17 {
+		t.Fatalf("registered provider identity was not admitted: player=%d err=%v", player, err)
+	}
+	if player, err := bindWorldVisitorIdentity(dataDir, "", keyA, now.Add(25*time.Hour)); err != nil || player != 17 {
+		t.Fatalf("linked browser key did not silently restore access: player=%d err=%v", player, err)
+	}
+	if _, err := bindWorldVisitorIdentity(dataDir, "", keyB, now.Add(25*time.Hour)); err == nil {
+		t.Fatal("unlinked browser key restored a pre-registered identity")
+	}
+	if player, err := bindWorldVisitorIdentity(dataDir, subject, keyB, now.Add(26*time.Hour)); err != nil || player != 17 {
+		t.Fatalf("verified provider identity could not replace a lost browser key: player=%d err=%v", player, err)
+	}
+	if _, err := bindWorldVisitorIdentity(dataDir, "", keyA, now.Add(26*time.Hour)); err == nil {
+		t.Fatal("replaced browser key remained authorized")
+	}
+	if err := revokeWorldVisitorIdentity(dataDir, subject, now.Add(27*time.Hour)); err != nil {
+		t.Fatalf("revoke visitor identity: %v", err)
+	}
+	if _, err := bindWorldVisitorIdentity(dataDir, subject, keyA, now.Add(27*time.Hour)); err == nil {
+		t.Fatal("revoked provider identity was admitted")
+	}
+	if _, err := bindWorldVisitorIdentity(dataDir, "", keyB, now.Add(27*time.Hour)); err == nil {
+		t.Fatal("browser key remained authorized after identity revocation")
+	}
+}
+
 func TestWorldInviteInvalidatesPreviousProtocol(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)

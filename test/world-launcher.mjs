@@ -63,6 +63,16 @@ assert.equal( parseWorldInviteURL( binaryTicketURL.href, pageURL ), binaryTicket
 assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).inviteTicket, { ...ticketFields, ticketCode } );
 assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).zeroTierNodeId, ticketFields.zeroTierNodeId );
 assert.equal( inviteZeroTierNetworkId( binaryTicketURL.href ), null, 'compact tickets use the public tunnel or WebRTC route without requiring ZeroTier onboarding' );
+const accountInviteURL = new URL( createWorldInviteURL( {
+	pageURL, worldId: 'elsemesh:cave', zeroTierNodeId: '3af4fd5d50', directory: 'https://resolver.example', identityRequired: true,
+} ) );
+assert.equal( accountInviteURL.searchParams.get( 'identityRequired' ), '1', 'pre-registered-identity invites explicitly require identity admission' );
+assert.equal( accountInviteURL.searchParams.has( 'invite' ), false, 'identity-bound invites contain no bearer secret' );
+assert.equal( accountInviteURL.searchParams.has( 'playerNumber' ), false, 'identity-bound invites do not expose a player number' );
+const accountInviteLink = worldLinkFromLocation( { search: accountInviteURL.search, origin: accountInviteURL.origin } );
+assert.equal( accountInviteLink.identityRequired, true );
+assert.equal( accountInviteLink.inviteTicket, null );
+assert.throws( () => createWorldInviteURL( { pageURL, inviteTicket: ticketFields, identityRequired: true } ), /separate invite methods/ );
 assert.throws( () => parseWorldInviteURL( 'https://app.example/tidewater/?invite=bad!', pageURL ), /route code is invalid/ );
 assert.throws( () => parseWorldInviteURL( `${pageURL}&worldId=elsemesh:cave&invite=${compactInviteURL.searchParams.get( 'invite' )}`, pageURL ), /cannot be combined/ );
 assert.equal( parseWorldInviteURL( 'elsemesh:cave', pageURL ), 'https://app.example/tidewater/?worldId=elsemesh%3Acave&directory=https%3A%2F%2Fresolver.example', 'a bare canonical ThruHold ID becomes a resolver-backed world link' );
