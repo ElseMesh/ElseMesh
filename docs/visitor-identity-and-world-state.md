@@ -236,9 +236,11 @@ Worker at that URL relays the one-time authorization code and state to the
 same-origin opener with `postMessage`. The browser submits them to its selected
 accountd, which performs the secret-bearing token exchange and signature/claim
 verification. This keeps world player records world-local; the callback
-Worker carries no provider secret or session. The Worker route and accountd
-flow are implemented in source, but the Worker is not yet deployed and the
-BotFather client ID/secret are not configured. See [Telegram Login](https://core.telegram.org/bots/telegram-login).
+Worker carries no provider secret or session. The Worker is deployed at the
+registered callback route and verified through Cloudflare's edge. The apex
+GitHub Pages DNS records are proxied so Cloudflare routes can run; DNS caches
+may take up to the old 30-minute TTL to refresh. BotFather credentials and
+the live accountd service are not configured. See [Telegram Login](https://core.telegram.org/bots/telegram-login).
 
 ## ZeroTier sign-in and player association
 

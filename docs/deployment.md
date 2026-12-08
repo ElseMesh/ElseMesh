@@ -43,8 +43,8 @@ service does not prevent guest entry. If visitors bind while the ticket is
 valid, that account can continue using the same code after expiry. Google,
 Facebook, and Telegram sign-in are implemented in source. Facebook remains
 disabled until the operator configures its Meta app ID and server-side app
-secret; Telegram requires deploying the callback relay and configuring its
-BotFather client ID and secret. Visitor ZeroTier NodeID association is not
+secret; the Telegram callback relay is deployed, but the operator still needs
+to configure BotFather credentials in accountd. Visitor ZeroTier NodeID association is not
 implemented. The client removes the ticket query
 from browser history after parsing it, and link-preview GETs do not redeem it.
 `accountd` remains a separate process; `worldd` does not embed it. One centrally

@@ -129,7 +129,7 @@ static CDN cannot enforce worldd's identity checks. The account session token
 is sent directly to `worldd` over the existing world connection and is never
 placed in the URL. Google, Facebook, and Telegram accountd flows are
 implemented in source. Facebook still needs Meta app credentials; Telegram
-needs its callback Worker deployed and BotFather credentials configured.
+still needs BotFather credentials and a configured accountd service.
 Visitor ZeroTier NodeID association is not implemented.
 Do not infer identity from an arbitrary IP address or public Internet
 connection.
