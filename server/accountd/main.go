@@ -281,7 +281,7 @@ func run() error {
 			return fmt.Errorf("load Facebook app secret: %w", err)
 		}
 	}
-	if telegramClientSecret == "" {
+	if telegramClientID != "" && telegramClientSecret == "" {
 		telegramClientSecret, err = readPrivateSecret(filepath.Join(secretDir, "TELEGRAM_CLIENT_SECRET"))
 		if err != nil {
 			return fmt.Errorf("load Telegram client secret: %w", err)

@@ -154,7 +154,9 @@ async def main():
 			facebook_app_id = accountd_environment.get("ELSEMESH_FACEBOOK_APP_ID", "").strip()
 			facebook_app_secret = load_private_secret(accountd_environment, "ELSEMESH_FACEBOOK_APP_SECRET", ("FACEBOOK_APP_SECRET",))
 			telegram_client_id = accountd_environment.get("ELSEMESH_TELEGRAM_CLIENT_ID", "").strip()
-			telegram_client_secret = load_private_secret(accountd_environment, "ELSEMESH_TELEGRAM_CLIENT_SECRET", ("TELEGRAM_CLIENT_SECRET",))
+			telegram_client_secret = accountd_environment.get("ELSEMESH_TELEGRAM_CLIENT_SECRET", "").strip()
+			if telegram_client_id and not telegram_client_secret:
+				telegram_client_secret = load_private_secret(accountd_environment, "ELSEMESH_TELEGRAM_CLIENT_SECRET", ("TELEGRAM_CLIENT_SECRET",))
 			if facebook_app_secret:
 				accountd_environment["ELSEMESH_FACEBOOK_APP_SECRET"] = facebook_app_secret
 			if telegram_client_secret:
