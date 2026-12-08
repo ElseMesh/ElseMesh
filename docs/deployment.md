@@ -34,27 +34,29 @@ player number, expiry, revocation state, and optional bound account identity.
 The resolver looks up the HostID and returns current signed provider records;
 it does not redeem tickets or carry world data.
 
-Google account binding requires the host to enable `accountd` and `worldd` to
+Provider account binding requires the host to enable `accountd` and `worldd` to
 point to its loopback listener. The client can use the connected world's
 secure gateway as the browser-facing account endpoint; an explicit global
 `accountd` URL in `public/elsemesh-config.js` remains an override. The client
 offers sign-in after the world connection is available, so a failed account
 service does not prevent guest entry. If visitors bind while the ticket is
-valid, that account can continue using the same code after expiry. Google is
-the only implemented social sign-in provider; Facebook and visitor ZeroTier
-NodeID association are not implemented. The client removes the ticket query
+valid, that account can continue using the same code after expiry. Google and
+Facebook sign-in are implemented in source; Facebook remains disabled until
+the operator configures its Meta app ID and server-side app secret. Telegram
+and visitor ZeroTier NodeID association are not implemented. The client removes the ticket query
 from browser history after parsing it, and link-preview GETs do not redeem it.
 `accountd` remains a separate process; `worldd` does not embed it. One centrally
 managed instance can serve multiple worlds. For a colocated deployment, the
 [`elsemesh-worldd-accountd.service`](../deploy/systemd/elsemesh-worldd-accountd.service.example)
 uses the service supervisor's optional `--accountd` mode to launch accountd as
 a separate child process, wait for `/healthz` before starting `worldd`, and
-restart the service group if accountd exits. Configure the Google client ID
-and exact allowed origin in a protected environment file; see
+restart the service group if accountd exits. Configure at least one provider
+and the exact allowed origin in a protected environment file; see
 [`accountd.env.example`](../deploy/systemd/accountd.env.example). Install that
 file so the service account can read it (for example, mode `0640` owned by
-`root:elsemesh`). It contains a public client ID and allowed origin, not a
-client secret. The
+`root:elsemesh`). Google and Facebook app IDs are public identifiers. Keep
+`ELSEMESH_FACEBOOK_APP_SECRET` private in that file; accountd uses it only for
+server-side Meta token inspection. The
 supervisor passes a loopback accountd URL to `worldd`, which proxies only the
 browser-facing account API paths through its own HTTPS gateway. The browser
 derives the endpoint from the connected world's HTTPS/WSS gateway, so it does

@@ -193,55 +193,38 @@ identity is a separate explicit account-linking operation. A local world owner
 likewise authenticates as an account or owner key, not by being `localhost`.
 
 Invite- or verified-portal-admitted guest access does not require an external
-account. The current account service implements Google sign-in for role-gated
-authoring and for recovering an invite claim after browser-key loss. The
-world-scoped browser-key proof itself works without account configuration or a
-provider login. When Google sign-in is used during the initial claim,
-`accountd` validates the short-lived session and `worldd` stores the resulting
-world-scoped subject beside the browser-key fingerprint. On recovery, the same
-verified subject authorizes replacing the lost key fingerprint. Facebook and
-Telegram login and ZeroTier NodeID visitor association are not implemented.
-Account sessions remain in memory and are never stored in the invite URL.
+account. `accountd` verifies Google ID tokens and Facebook access tokens. The
+Facebook browser flow uses Meta's JavaScript SDK popup and submits its user
+access token to `POST /api/session/facebook`; accountd inspects it through
+Graph API `/debug_token`, verifies the app ID, validity and expiry, then uses
+only the stable app-scoped user ID. Raw provider subjects and tokens are not
+stored. Provider identities can be linked to one ElseMesh account by proving
+the same browser-held Ed25519 key. Account sessions remain in memory and are
+never stored in the invite URL.
 
-**Roadmap — 33% done — public sign-in providers:** `accountd` currently verifies
-Google only. A Google Web client has been created with the `https://elsemesh.org`
-JavaScript origin, and its public client ID is configured in
-`public/elsemesh-config.js`; public account sign-in is still disabled until a
-world host enables the supervised `accountd` process. The browser reaches that
-separate process through the selected world's secure HTTPS gateway; `worldd`
-proxies only the account API paths, and its existing Cloudflare tunnel can carry
-both the world gateway and account API. The browser derives the account endpoint
-from the connected world's HTTPS/WSS gateway, so it does not need a global
-account service or a host-specific tunnel URL embedded in the static site. Keep
-Google scopes to basic identity (`openid`, `email`, `profile`) for sign-in.
-Google's 100-user testing
-allowlist cap is not a production visitor cap, and Google's current docs exempt
-basic sign-in from the test-user allowlist; unapproved sensitive/restricted
-scopes have separate verification and user-cap rules. See [Google OAuth app
-states](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview)
-and [Google's audience and user-cap settings](https://support.google.com/cloud/answer/15549945).
+**Roadmap — 50% done — public sign-in providers:** Google and Facebook
+verification paths and browser controls are implemented. The Google Web client
+is configured for `https://elsemesh.org`; its public client ID is in
+`public/elsemesh-config.js`. A world host must still enable accountd. Facebook
+is not enabled until the Meta app is created and its app ID is added to the
+public config while the app secret is installed only in the accountd server
+environment. The endpoint contract is `POST /api/session/facebook` with
+`accessToken`, `challengeId`, `publicKey` and `proof`; it returns the same
+short-lived account session as Google. Meta's debug-token endpoint requires an
+app access token for the app being checked; accountd constructs it from
+`ELSEMESH_FACEBOOK_APP_ID` and `ELSEMESH_FACEBOOK_APP_SECRET`. See [Meta's
+debug-token endpoint](https://developers.facebook.com/docs/graph-api/reference/debug_token)
+and [Facebook Login for JavaScript](https://developers.facebook.com/docs/reference/javascript/FB.login/).
 
-An ElseMesh Meta app has been created with the Facebook Login use case, but it
-is unpublished and its login settings are not complete. The creation wizard
-listed business verification and App Review as publishing requirements; in
-Development mode, Meta limits access to app roles. The reviewed Meta docs do not
-state a numeric Live-mode visitor cap; absence of a published cap is not a
-guarantee of unlimited use. The app ID is public, while
-the app secret and any access tokens must stay private. Meta's Graph API can
-update supported app fields with an app access token; this uses app credentials,
-not a Facebook password. See [Meta's app lifecycle guide](https://developers.facebook.com/docs/apps/managing-development-cycle/),
-[App Review](https://developers.facebook.com/docs/resp-plat-initiatives/app-review/introduction/),
-and [Application API](https://developers.facebook.com/docs/graph-api/reference/application/).
-The current browser session could not open the Facebook Login customization
-page because the browser site-access approval timed out; do not use password
-files or another route to bypass that gate.
-
-Telegram login is not registered yet. Its OIDC setup requires a Telegram bot,
-client credentials, and pre-registered website origins/redirect URIs through
-BotFather. The reviewed Telegram login documentation states no numeric visitor
-cap; that is not evidence of unlimited use. See [Telegram Login](https://core.telegram.org/bots/telegram-login).
-Finish provider application setup, implement provider-specific verification
-and account linking in `accountd`, then verify public sign-in for each provider.
+Telegram will use OIDC Authorization Code with PKCE. The exact redirect URI to
+register with BotFather is
+`https://elsemesh.org/api/auth/telegram/callback`. The planned accountd flow is
+`GET /api/auth/telegram/start` followed by
+`GET /api/auth/telegram/callback`. GitHub Pages serves static files only, so
+the callback path needs a Worker or reverse-proxy route to a centrally
+reachable accountd before BotFather registration can complete. The Telegram
+login flow and callback service are not implemented yet. See [Telegram
+Login](https://core.telegram.org/bots/telegram-login).
 
 ## ZeroTier sign-in and player association
 

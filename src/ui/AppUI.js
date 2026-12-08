@@ -222,11 +222,16 @@ export class AppUI {
 			account.configureForConnector?.( app.worldConnector );
 			account.onChange = updateAccountConnectors;
 			accountFolder.addInfo( { label: 'Status', get: () => account.status } );
-			accountFolder.addInfo( { label: 'Invite recovery', get: () => app.worldConnector?.inviteTicket ? 'This browser key keeps the invite working after expiry. Sign in with Google to recover if browser storage is lost.' : 'No invited world is active.' } );
-			const signIn = accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
+			accountFolder.addInfo( { label: 'Invite recovery', get: () => app.worldConnector?.inviteTicket ? 'This browser key keeps the invite working after expiry. Sign in with a linked provider to recover if browser storage is lost.' : 'No invited world is active.' } );
+			const signInButtons = [];
+			if ( accountConfig.googleClientId ) signInButtons.push( accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
 				try { await account.signIn(); }
 				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
-			} } );
+			} } ) );
+			if ( accountConfig.facebookAppId ) signInButtons.push( accountFolder.addButton( { label: 'Sign in with Facebook', icon: 'user', onClick: async () => {
+				try { await account.signInWithFacebook(); }
+				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
+			} } ) );
 			const signOut = accountFolder.addButton( { label: 'Sign out', icon: 'logout', onClick: async () => {
 				try { await account.logout(); ui.toast( 'Signed out' ); }
 				catch ( error ) { ui.toast( `Could not sign out: ${ error.message }`, 4200 ); }
@@ -241,7 +246,7 @@ export class AppUI {
 				try { await account.deleteAccount(); ui.toast( 'Account association deleted' ); }
 				catch ( error ) { ui.toast( `Could not delete account association: ${ error.message }`, 4200 ); }
 			} } );
-			accountControls = [ [ signIn, () => ! account.signedIn ], [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
+			accountControls = [ ...signInButtons.map( control => [ control, () => ! account.signedIn ] ), [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
 			for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
 			if ( account.signedIn ) updateAccountConnectors( account );
 

@@ -123,9 +123,14 @@ async def main():
 	try:
 		accountd_origin = ""
 		if args.accountd:
-			if (not os.environ.get("ELSEMESH_GOOGLE_CLIENT_ID", "").strip() or
-					 not os.environ.get("ELSEMESH_ACCOUNT_ALLOWED_ORIGINS", "").strip()):
-				raise RuntimeError("supervised accountd requires ELSEMESH_GOOGLE_CLIENT_ID and ELSEMESH_ACCOUNT_ALLOWED_ORIGINS")
+			google_client_id = os.environ.get("ELSEMESH_GOOGLE_CLIENT_ID", "").strip()
+			facebook_app_id = os.environ.get("ELSEMESH_FACEBOOK_APP_ID", "").strip()
+			facebook_app_secret = os.environ.get("ELSEMESH_FACEBOOK_APP_SECRET", "").strip()
+			facebook_configured = bool(facebook_app_id and facebook_app_secret)
+			if bool(facebook_app_id) != bool(facebook_app_secret):
+				raise RuntimeError("supervised accountd requires both ELSEMESH_FACEBOOK_APP_ID and ELSEMESH_FACEBOOK_APP_SECRET")
+			if (not google_client_id and not facebook_configured) or not os.environ.get("ELSEMESH_ACCOUNT_ALLOWED_ORIGINS", "").strip():
+				raise RuntimeError("supervised accountd requires at least one configured provider and ELSEMESH_ACCOUNT_ALLOWED_ORIGINS")
 			accountd_origin = accountd_loopback_origin(args.accountd_http)
 			accountd_args = [args.accountd, "--http", args.accountd_http]
 			if args.accountd_data:

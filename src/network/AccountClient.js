@@ -4,6 +4,7 @@ const DB_NAME = 'elsemesh-account-v1';
 const STORE_NAME = 'device-keys';
 const KEY_ID = 'account-key';
 const GIS_URL = 'https://accounts.google.com/gsi/client';
+const FACEBOOK_SDK_URL = 'https://connect.facebook.net/en_US/sdk.js';
 const PROOF_DOMAIN = 'elsemesh.account-proof/1\n';
 const WORLD_PROPOSAL_DOMAIN = 'elsemesh.world-proposal-submission/1\n';
 const WORLD_PROPOSAL_PROTOCOL = 'elsemesh.world-proposal-submission/1';
@@ -12,12 +13,13 @@ export function accountConfiguration( config = globalThis.ELSEMESH_CONFIG, world
 	if ( ! config || typeof config !== 'object' ) return null;
 	const accountd = String( config.accountd || worldAccountd || '' ).trim();
 	const googleClientId = String( config.googleClientId || '' ).trim();
-	if ( ! accountd || ! googleClientId ) return null;
+	const facebookAppId = String( config.facebookAppId || '' ).trim();
+	if ( ! accountd || ( ! googleClientId && ! facebookAppId ) ) return null;
 	let endpoint;
 	try { endpoint = new URL( accountd ); } catch { return null; }
 	if ( endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ) return null;
 	endpoint.pathname = endpoint.pathname.replace( /\/+$/, '' );
-	return Object.freeze( { accountd: endpoint.href.replace( /\/$/, '' ), googleClientId } );
+	return Object.freeze( { accountd: endpoint.href.replace( /\/$/, '' ), googleClientId, facebookAppId } );
 }
 
 export function accountdEndpointForConnector( connector ) {
@@ -81,6 +83,7 @@ export class AccountClient {
 		this.busy = false;
 		this.error = '';
 		this.sessionTimer = null;
+		this.facebookSDKReady = this.config.facebookAppId ? loadFacebookSDK( this.config.facebookAppId ).catch( () => false ) : Promise.resolve( false );
 	}
 
 	get signedIn() { return !! this.sessionToken && this.expiresAt > Date.now(); }
@@ -113,6 +116,7 @@ export class AccountClient {
 		try {
 			if ( ! globalThis.isSecureContext || ! globalThis.crypto?.subtle || ! globalThis.indexedDB ) throw new Error( 'Secure context, WebCrypto, and IndexedDB are required' );
 			const keyPair = await this.#keyPair();
+			if ( ! this.config.googleClientId ) throw new Error( 'Google sign-in is not configured' );
 			await loadGoogleIdentity();
 			const challenge = await this.#request( '/api/challenge' );
 			const credential = await requestGoogleCredential( this.config.googleClientId, challenge.nonce );
@@ -144,6 +148,52 @@ export class AccountClient {
 			this.busy = false;
 			this.#changed();
 		}
+	}
+
+	signInWithFacebook() {
+		if ( this.busy ) return Promise.resolve();
+		if ( ! this.config.facebookAppId || ! globalThis.FB?.login ) {
+			this.error = 'Facebook sign-in is not ready';
+			this.#changed();
+			return Promise.reject( new Error( this.error ) );
+		}
+		// Start FB.login synchronously in the button gesture so browsers allow its popup.
+		const credentialPromise = requestFacebookCredential();
+		this.busy = true;
+		this.error = '';
+		this.#changed();
+		return ( async () => {
+			try {
+				const accessToken = await credentialPromise;
+				if ( ! globalThis.isSecureContext || ! globalThis.crypto?.subtle || ! globalThis.indexedDB ) throw new Error( 'Secure context, WebCrypto, and IndexedDB are required' );
+				const keyPair = await this.#keyPair();
+				const challenge = await this.#request( '/api/challenge' );
+				const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
+				const proof = new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, createAccountProofMessage( challenge, location.origin ) ) );
+				const session = await this.#request( '/api/session/facebook', {
+					method: 'POST',
+					body: { accessToken, challengeId: challenge.challengeId, publicKey: encodeBase64URL( publicKey ), proof: encodeBase64URL( proof ) },
+				} );
+				this.#acceptSession( session );
+			} catch ( error ) {
+				this.error = error?.message || String( error );
+				throw error;
+			} finally {
+				this.busy = false;
+				this.#changed();
+			}
+		} )();
+	}
+
+	#acceptSession( session ) {
+		this.sessionToken = session.sessionToken;
+		this.expiresAt = Number( session.expiresAt ) * 1000;
+		this.fingerprint = session.accountKeyFingerprint;
+		clearTimeout( this.sessionTimer );
+		this.sessionTimer = setTimeout( () => {
+			this.#clearSession();
+			this.#changed();
+		}, Math.max( 0, this.expiresAt - Date.now() ) );
 	}
 
 	async logout() {
@@ -315,6 +365,50 @@ function loadGoogleIdentity() {
 		document.head.append( script );
 	} ).catch( ( error ) => { googleScriptPromise = null; throw error; } );
 	return googleScriptPromise;
+}
+
+let facebookScriptPromise;
+let facebookInitializedAppId = '';
+function loadFacebookSDK( appId ) {
+	if ( globalThis.FB?.login && facebookInitializedAppId === appId ) return Promise.resolve( true );
+	if ( facebookScriptPromise ) return facebookScriptPromise;
+	facebookScriptPromise = new Promise( ( resolve, reject ) => {
+		const finish = ( callback, value ) => {
+			if ( callback === resolve ) {
+				try {
+					globalThis.FB.init( { appId, version: 'v27.0', cookie: false, xfbml: false } );
+					facebookInitializedAppId = appId;
+				} catch ( error ) { facebookScriptPromise = null; reject( error ); return; }
+			}
+			callback( value );
+		};
+		const previous = globalThis.fbAsyncInit;
+		globalThis.fbAsyncInit = () => {
+			try { previous?.(); } catch {}
+			if ( globalThis.FB?.login ) finish( resolve, true );
+			else finish( reject, new Error( 'Facebook SDK did not initialize' ) );
+		};
+		if ( globalThis.FB?.login ) {
+			finish( resolve, true );
+			return;
+		}
+		const script = document.createElement( 'script' );
+		script.src = FACEBOOK_SDK_URL;
+		script.async = true;
+		script.onerror = () => { facebookScriptPromise = null; finish( reject, new Error( 'Could not load Facebook SDK' ) ); };
+		document.head.append( script );
+	} ).catch( error => { facebookScriptPromise = null; throw error; } );
+	return facebookScriptPromise;
+}
+
+function requestFacebookCredential() {
+	return new Promise( ( resolve, reject ) => {
+		globalThis.FB.login( response => {
+			const token = response?.authResponse?.accessToken;
+			if ( token ) resolve( token );
+			else reject( new DOMException( 'Facebook sign-in was cancelled', 'AbortError' ) );
+		}, { scope: 'public_profile', return_scopes: true } );
+	} );
 }
 
 function encodeBase64URL( bytes ) {

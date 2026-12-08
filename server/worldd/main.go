@@ -811,7 +811,7 @@ func run() error {
 	if accountdProxy, proxyErr := newAccountdBrowserProxy(d.accountdURL); proxyErr != nil {
 		return proxyErr
 	} else if accountdProxy != nil {
-		for _, path := range []string{"/api/challenge", "/api/session", "/api/me", "/api/me/key", "/api/logout", "/api/account"} {
+		for _, path := range []string{"/api/challenge", "/api/session", "/api/session/facebook", "/api/me", "/api/me/key", "/api/logout", "/api/account"} {
 			mux.Handle(path, accountdProxy)
 		}
 	}

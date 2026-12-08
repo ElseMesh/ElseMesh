@@ -16,6 +16,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -40,6 +41,8 @@ const (
 	maxAccounts        = 100000
 	maxKeysPerAccount  = 64
 	maxStoredKeys      = 250000
+	maxProviderLinks   = 100000
+	facebookGraphAPI   = "https://graph.facebook.com/v27.0/debug_token"
 	maxSessions        = 8192
 	maxStoreBytes      = 64 << 20
 )
@@ -58,6 +61,68 @@ func (v googleTokenVerifier) Validate(ctx context.Context, token, audience strin
 	return v.validator.Validate(ctx, token, audience)
 }
 
+type facebookTokenVerifier interface {
+	Verify(context.Context, string) (string, error)
+}
+
+type graphFacebookTokenVerifier struct {
+	appID     string
+	appSecret string
+	client    *http.Client
+	endpoint  string
+}
+
+type facebookDebugResponse struct {
+	Data struct {
+		AppID     string `json:"app_id"`
+		UserID    string `json:"user_id"`
+		IsValid   bool   `json:"is_valid"`
+		ExpiresAt int64  `json:"expires_at"`
+	} `json:"data"`
+}
+
+func (v graphFacebookTokenVerifier) Verify(ctx context.Context, token string) (string, error) {
+	if v.appID == "" || v.appSecret == "" || token == "" || len(token) > 16<<10 {
+		return "", errors.New("Facebook token verification is not configured")
+	}
+	endpoint := v.endpoint
+	if endpoint == "" {
+		endpoint = facebookGraphAPI
+	}
+	requestURL, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	query := requestURL.Query()
+	query.Set("input_token", token)
+	query.Set("access_token", v.appID+"|"+v.appSecret)
+	requestURL.RawQuery = query.Encode()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	client := v.client
+	if client == nil {
+		client = &http.Client{Timeout: 4 * time.Second}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Meta token inspection returned HTTP %d", response.StatusCode)
+	}
+	var result facebookDebugResponse
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&result); err != nil {
+		return "", err
+	}
+	if !result.Data.IsValid || result.Data.AppID != v.appID || result.Data.UserID == "" || result.Data.ExpiresAt <= time.Now().Unix() {
+		return "", errors.New("Facebook access token is invalid, expired, or for another app")
+	}
+	return result.Data.UserID, nil
+}
+
 type challenge struct {
 	nonce     string
 	origin    string
@@ -65,23 +130,26 @@ type challenge struct {
 }
 
 type accountStore struct {
-	mu       sync.Mutex
-	path     string
-	accounts map[string]map[string]bool
-	keyCount int
+	mu               sync.Mutex
+	path             string
+	accounts         map[string]map[string]bool
+	providerAccounts map[string]string
+	keyCount         int
 }
 
 type broker struct {
-	clientID   string
-	origins    map[string]bool
-	verifier   tokenVerifier
-	store      *accountStore
-	now        func() time.Time
-	random     io.Reader
-	mu         sync.Mutex
-	challenges map[string]challenge
-	sessions   map[string]session
-	rate       map[string]rateWindow
+	clientID         string
+	facebookAppID    string
+	origins          map[string]bool
+	verifier         tokenVerifier
+	facebookVerifier facebookTokenVerifier
+	store            *accountStore
+	now              func() time.Time
+	random           io.Reader
+	mu               sync.Mutex
+	challenges       map[string]challenge
+	sessions         map[string]session
+	rate             map[string]rateWindow
 }
 
 type session struct {
@@ -96,8 +164,9 @@ type rateWindow struct {
 }
 
 type accountsFile struct {
-	Version  int                        `json:"version"`
-	Accounts map[string]map[string]bool `json:"accounts"`
+	Version          int                        `json:"version"`
+	Accounts         map[string]map[string]bool `json:"accounts"`
+	ProviderAccounts map[string]string          `json:"providerAccounts,omitempty"`
 }
 
 type challengeResponse struct {
@@ -108,6 +177,13 @@ type challengeResponse struct {
 
 type sessionRequest struct {
 	Credential  string `json:"credential"`
+	ChallengeID string `json:"challengeId"`
+	PublicKey   string `json:"publicKey"`
+	Proof       string `json:"proof"`
+}
+
+type facebookSessionRequest struct {
+	AccessToken string `json:"accessToken"`
 	ChallengeID string `json:"challengeId"`
 	PublicKey   string `json:"publicKey"`
 	Proof       string `json:"proof"`
@@ -133,6 +209,8 @@ func main() {
 func run() error {
 	version := flag.Bool("version", false, "print the build revision and exit")
 	clientIDDefault := os.Getenv("ELSEMESH_GOOGLE_CLIENT_ID")
+	facebookAppID := os.Getenv("ELSEMESH_FACEBOOK_APP_ID")
+	facebookAppSecret := os.Getenv("ELSEMESH_FACEBOOK_APP_SECRET")
 	originDefault := os.Getenv("ELSEMESH_ACCOUNT_ALLOWED_ORIGINS")
 	configDir, err := os.UserConfigDir()
 	if err != nil {
@@ -147,8 +225,8 @@ func run() error {
 		fmt.Printf("accountd %s\n", buildRevision)
 		return nil
 	}
-	if strings.TrimSpace(*clientID) == "" {
-		return errors.New("accountd is opt-in; configure --google-client-id or ELSEMESH_GOOGLE_CLIENT_ID")
+	if strings.TrimSpace(*clientID) == "" && (strings.TrimSpace(facebookAppID) == "" || strings.TrimSpace(facebookAppSecret) == "") {
+		return errors.New("accountd is opt-in; configure Google or both Facebook app ID and app secret")
 	}
 	origins, err := parseAllowedOrigins(*originsArg)
 	if err != nil {
@@ -164,17 +242,29 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	validator, err := idtoken.NewValidator(context.Background())
-	if err != nil {
-		return fmt.Errorf("initialize Google ID-token verifier: %w", err)
+	var verifier tokenVerifier
+	if strings.TrimSpace(*clientID) != "" {
+		validator, err := idtoken.NewValidator(context.Background())
+		if err != nil {
+			return fmt.Errorf("initialize Google ID-token verifier: %w", err)
+		}
+		verifier = googleTokenVerifier{validator: validator}
 	}
-	b := newBroker(*clientID, origins, googleTokenVerifier{validator: validator}, store)
+	b := newBroker(*clientID, origins, verifier, store)
+	if facebookAppID != "" || facebookAppSecret != "" {
+		if facebookAppID == "" || facebookAppSecret == "" {
+			return errors.New("configure both ELSEMESH_FACEBOOK_APP_ID and ELSEMESH_FACEBOOK_APP_SECRET")
+		}
+		b.facebookAppID = facebookAppID
+		b.facebookVerifier = graphFacebookTokenVerifier{appID: facebookAppID, appSecret: facebookAppSecret}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/challenge", b.handleChallenge)
 	mux.HandleFunc("POST /api/session", b.handleSession)
+	mux.HandleFunc("POST /api/session/facebook", b.handleFacebookSession)
 	mux.HandleFunc("GET /api/me", b.handleMe)
 	mux.HandleFunc("GET /api/world-identity", b.handleWorldIdentity)
 	mux.HandleFunc("DELETE /api/me/key", b.handleRemoveKey)
@@ -245,7 +335,7 @@ func requireLoopbackListen(address string) error {
 }
 
 func openAccountStore(path string) (*accountStore, error) {
-	store := &accountStore{path: path, accounts: make(map[string]map[string]bool)}
+	store := &accountStore{path: path, accounts: make(map[string]map[string]bool), providerAccounts: make(map[string]string)}
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return store, nil
@@ -271,6 +361,9 @@ func openAccountStore(path string) (*accountStore, error) {
 		return nil, errors.New("unsupported account mapping file")
 	}
 	store.accounts = file.Accounts
+	if file.ProviderAccounts != nil {
+		store.providerAccounts = file.ProviderAccounts
+	}
 	if len(store.accounts) > maxAccounts {
 		return nil, errors.New("account mapping file contains too many accounts")
 	}
@@ -284,6 +377,14 @@ func openAccountStore(path string) (*accountStore, error) {
 				return nil, errors.New("account mapping file contains an invalid key fingerprint")
 			}
 			store.keyCount++
+		}
+	}
+	if len(store.providerAccounts) > maxProviderLinks {
+		return nil, errors.New("account mapping file contains too many provider identities")
+	}
+	for providerID, accountID := range store.providerAccounts {
+		if !validOpaqueID(providerID) || !validOpaqueID(accountID) || store.accounts[accountID] == nil {
+			return nil, errors.New("account mapping file contains an invalid provider identity")
 		}
 	}
 	if store.keyCount > maxStoredKeys {
@@ -316,6 +417,72 @@ func (s *accountStore) addKey(accountID, fingerprint string) error {
 	return s.saveLocked()
 }
 
+func (s *accountStore) bindProviderKey(providerID, candidateAccountID, fingerprint string) (string, error) {
+	if !validOpaqueID(providerID) || !validOpaqueID(candidateAccountID) || !validFingerprint(fingerprint) {
+		return "", errors.New("invalid provider account binding")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	accountID := s.providerAccounts[providerID]
+	keyAccountID := ""
+	for existingID, keys := range s.accounts {
+		if keys[fingerprint] {
+			if keyAccountID != "" && keyAccountID != existingID {
+				return "", errors.New("browser key is linked to multiple accounts")
+			}
+			keyAccountID = existingID
+		}
+	}
+	if accountID != "" && keyAccountID != "" && accountID != keyAccountID {
+		return "", errors.New("browser key is already linked to another account")
+	}
+	if accountID == "" {
+		accountID = keyAccountID
+	}
+	if accountID == "" {
+		accountID = candidateAccountID
+	}
+	keys := s.accounts[accountID]
+	if keys == nil && len(s.accounts) >= maxAccounts {
+		return "", errors.New("account mapping capacity reached")
+	}
+	if keys == nil {
+		keys = make(map[string]bool)
+		s.accounts[accountID] = keys
+	}
+	if !keys[fingerprint] {
+		if len(keys) >= maxKeysPerAccount || s.keyCount >= maxStoredKeys {
+			return "", errors.New("account key mapping capacity reached")
+		}
+		keys[fingerprint] = true
+		s.keyCount++
+	}
+	if _, exists := s.providerAccounts[providerID]; !exists {
+		if len(s.providerAccounts) >= maxProviderLinks {
+			return "", errors.New("provider identity capacity reached")
+		}
+		s.providerAccounts[providerID] = accountID
+	}
+	if err := s.saveLocked(); err != nil {
+		return "", err
+	}
+	return accountID, nil
+}
+
+func validOpaqueID(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && strings.ToLower(value) == value
+}
+
+func accountIDForProviderSubject(provider, subject string) string {
+	domain := "elsemesh." + provider + "-account.v1\n"
+	if provider == "google" {
+		domain = accountIDDomain
+	}
+	digest := sha256.Sum256([]byte(domain + subject))
+	return hex.EncodeToString(digest[:])
+}
+
 func (s *accountStore) keys(accountID string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -332,6 +499,11 @@ func (s *accountStore) delete(accountID string) error {
 	defer s.mu.Unlock()
 	s.keyCount -= len(s.accounts[accountID])
 	delete(s.accounts, accountID)
+	for providerID, linkedAccount := range s.providerAccounts {
+		if linkedAccount == accountID {
+			delete(s.providerAccounts, providerID)
+		}
+	}
 	return s.saveLocked()
 }
 
@@ -341,9 +513,6 @@ func (s *accountStore) removeKey(accountID, fingerprint string) error {
 	if s.accounts[accountID][fingerprint] {
 		delete(s.accounts[accountID], fingerprint)
 		s.keyCount--
-	}
-	if len(s.accounts[accountID]) == 0 {
-		delete(s.accounts, accountID)
 	}
 	return s.saveLocked()
 }
@@ -357,7 +526,7 @@ func validFingerprint(fingerprint string) bool {
 }
 
 func (s *accountStore) saveLocked() error {
-	data, err := json.Marshal(accountsFile{Version: 1, Accounts: s.accounts})
+	data, err := json.Marshal(accountsFile{Version: 1, Accounts: s.accounts, ProviderAccounts: s.providerAccounts})
 	if err != nil {
 		return err
 	}
@@ -463,25 +632,13 @@ func (b *broker) handleSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid sign-in request", http.StatusBadRequest)
 		return
 	}
-	now := b.now()
-	b.mu.Lock()
-	b.pruneLocked(now)
-	challenge, ok := b.challenges[request.ChallengeID]
-	delete(b.challenges, request.ChallengeID) // challenges are single-use, even after a failed attempt
-	b.mu.Unlock()
-	if !ok || challenge.origin != r.Header.Get("Origin") || !challenge.expiresAt.After(now) {
-		http.Error(w, "sign-in challenge expired or invalid", http.StatusUnauthorized)
+	challenge, publicKey, now, ok := b.consumeProof(r, request.ChallengeID, request.PublicKey, request.Proof)
+	if !ok {
+		http.Error(w, "sign-in challenge or account key proof is invalid", http.StatusUnauthorized)
 		return
 	}
-	publicKey, err := base64.RawURLEncoding.DecodeString(request.PublicKey)
-	if err != nil || len(publicKey) != ed25519.PublicKeySize {
-		http.Error(w, "invalid account public key", http.StatusBadRequest)
-		return
-	}
-	proof, err := base64.RawURLEncoding.DecodeString(request.Proof)
-	message := []byte(proofDomain + request.ChallengeID + "\n" + challenge.nonce + "\n" + challenge.origin)
-	if err != nil || len(proof) != ed25519.SignatureSize || !ed25519.Verify(ed25519.PublicKey(publicKey), message, proof) {
-		http.Error(w, "account key proof failed", http.StatusUnauthorized)
+	if b.verifier == nil || b.clientID == "" {
+		http.Error(w, "Google sign-in is not configured", http.StatusServiceUnavailable)
 		return
 	}
 	claims, err := b.verifier.Validate(r.Context(), request.Credential, b.clientID)
@@ -493,12 +650,65 @@ func (b *broker) handleSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Google sign-in nonce did not match", http.StatusUnauthorized)
 		return
 	}
-	accountDigest := sha256.Sum256([]byte(accountIDDomain + claims.Subject))
-	accountID := hex.EncodeToString(accountDigest[:])
+	b.issueProviderSession(w, "google", claims.Subject, publicKey, now)
+}
+
+func (b *broker) handleFacebookSession(w http.ResponseWriter, r *http.Request) {
+	if !b.allowRate(r) {
+		http.Error(w, "too many sign-in attempts", http.StatusTooManyRequests)
+		return
+	}
+	var request facebookSessionRequest
+	if err := decodeRequest(w, r, &request); err != nil || request.AccessToken == "" || len(request.AccessToken) > 16<<10 {
+		http.Error(w, "invalid Facebook sign-in request", http.StatusBadRequest)
+		return
+	}
+	_, publicKey, now, ok := b.consumeProof(r, request.ChallengeID, request.PublicKey, request.Proof)
+	if !ok {
+		http.Error(w, "sign-in challenge or account key proof is invalid", http.StatusUnauthorized)
+		return
+	}
+	if b.facebookVerifier == nil || b.facebookAppID == "" {
+		http.Error(w, "Facebook sign-in is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	subject, err := b.facebookVerifier.Verify(r.Context(), request.AccessToken)
+	if err != nil || subject == "" {
+		http.Error(w, "Facebook sign-in could not be verified", http.StatusUnauthorized)
+		return
+	}
+	b.issueProviderSession(w, "facebook", subject, publicKey, now)
+}
+
+func (b *broker) consumeProof(r *http.Request, challengeID, publicKeyText, proofText string) (challenge, []byte, time.Time, bool) {
+	now := b.now()
+	b.mu.Lock()
+	b.pruneLocked(now)
+	issued, ok := b.challenges[challengeID]
+	delete(b.challenges, challengeID)
+	b.mu.Unlock()
+	if !ok || issued.origin != r.Header.Get("Origin") || !issued.expiresAt.After(now) {
+		return challenge{}, nil, now, false
+	}
+	publicKey, err := base64.RawURLEncoding.DecodeString(publicKeyText)
+	if err != nil || len(publicKey) != ed25519.PublicKeySize {
+		return challenge{}, nil, now, false
+	}
+	proof, err := base64.RawURLEncoding.DecodeString(proofText)
+	message := []byte(proofDomain + challengeID + "\n" + issued.nonce + "\n" + issued.origin)
+	if err != nil || len(proof) != ed25519.SignatureSize || !ed25519.Verify(ed25519.PublicKey(publicKey), message, proof) {
+		return challenge{}, nil, now, false
+	}
+	return issued, publicKey, now, true
+}
+
+func (b *broker) issueProviderSession(w http.ResponseWriter, provider, subject string, publicKey []byte, now time.Time) {
+	providerID := accountIDForProviderSubject(provider, subject)
 	keyDigest := sha256.Sum256(publicKey)
 	fingerprint := "sha256:" + hex.EncodeToString(keyDigest[:])
-	if err := b.store.addKey(accountID, fingerprint); err != nil {
-		http.Error(w, "unable to save account key", http.StatusInternalServerError)
+	accountID, err := b.store.bindProviderKey(providerID, providerID, fingerprint)
+	if err != nil {
+		http.Error(w, "unable to save account identity", http.StatusInternalServerError)
 		return
 	}
 	sessionToken, err := randomToken(b.random, 32)
