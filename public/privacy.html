@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ElseMesh Privacy Policy</title>
+<style>body{font-family:system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#111}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:1.6rem}</style>
+</head>
+<body>
+<h1>ElseMesh Privacy Policy</h1>
+<p>Last updated: 8 Dec 2026</p>
+<p>ElseMesh lets you visit shared virtual worlds in your browser, usually by following an invite link. Signing in with a third-party account (such as Google) is optional and is used only to bind an invite to an identity you control, so you can return after the invite ticket itself expires.</p>
+<h2>What we receive when you sign in with Google</h2>
+<p>When you choose "Continue with Google", Google sends our account service a signed ID token. We verify that token and use only its subject identifier — an opaque ID Google assigns to your account for this application. We immediately convert it into a one-way SHA-256 hash and store only that hash. We do not store your Google password (we never see it), your email address, or your name, and we do not keep the ID token after verification.</p>
+<h2>What we store</h2>
+<ul>
+<li>A hashed account identifier derived as described above.</li>
+<li>Fingerprints of the browser keys you register, so a claimed invite can be recognised when you return from the same browser.</li>
+<li>Session records (a hashed session token and its expiry) while your session is active.</li>
+<li>Short-lived rate-limit counters keyed by IP address, held in memory to protect the service from abuse.</li>
+</ul>
+<p>Your browser key pair is generated and kept in your browser; your private key never leaves your device. World identities shown to worlds are derived hashes, not your Google identifier.</p>
+<h2>What we do not do</h2>
+<p>We do not sell personal data, we do not use advertising trackers, and we do not build profiles from your sign-in. Invite links alone do not admit anyone after their 24-hour expiry; after expiry, only an identity already bound to the claim is admitted.</p>
+<h2>Third parties</h2>
+<ul>
+<li>Google, if you choose Google sign-in (Google's own privacy policy applies to its processing).</li>
+<li>ZeroTier, only if you choose to join the shared ElseMesh network for connectivity on restrictive networks.</li>
+</ul>
+<h2>Your choices and deletion</h2>
+<p>You can sign in or out at any time, remove registered browser keys, and delete your ElseMesh account from within the service; deletion removes the stored account record. For privacy questions or deletion help, contact privacy@elsemesh.org.</p>
+<h2>Changes</h2>
+<p>We will update this page when the service's data handling changes and note the new date above.</p>
+</body>
+</html>
