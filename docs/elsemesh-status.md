@@ -37,7 +37,10 @@ versions describe structure, not authored world-content revisions.
 - **60% done — Closed-by-default invite and portal admission:** `worldd` now treats every
   hosted world as private, including worlds with no invite file. Gateway
   manifest and asset requests require an invite content capability; HTTP
-  manifest and asset routes do too. Gameplay presence requires a recognized
+  manifest and asset routes do too. Dynamic-world descriptor and scoped
+  catalog requests can run after content admission but before first presence;
+  spatial cells and leases still require active presence and view checks.
+  Gameplay presence requires a recognized
   visitor key. Portal preview now obtains a 90-second source-owner signature,
   bound to the active source presence, browser-key fingerprint, and exact
   reciprocal route, before asking the destination for content. Destination

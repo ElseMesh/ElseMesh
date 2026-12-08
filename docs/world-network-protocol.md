@@ -127,9 +127,11 @@ loss. Invite clients fetch package bytes from worldd rather than a public CDN.
 Copyright-sensitive assets must not be published at a public CDN URL, since a
 static CDN cannot enforce worldd's identity checks. The account session token
 is sent directly to `worldd` over the existing world connection and is never
-placed in the URL. Facebook/Telegram login and visitor ZeroTier NodeID
-association are not implemented. Do not infer identity from an arbitrary IP
-address or public Internet connection.
+placed in the URL. The Facebook accountd endpoint and browser popup flow are
+implemented, but still need the Meta app credentials and live sign-in check.
+Telegram OIDC and visitor ZeroTier NodeID association are not implemented.
+Do not infer identity from an arbitrary IP address or public Internet
+connection.
 
 **Roadmap — 0% done — compact, identity-bound invites:** the normal owner
 workflow is to pre-register one or more verified authentication methods on a
@@ -319,17 +321,23 @@ hostname or reverse tunnel. See [gateway resilience](gateway-resilience.md)
 for its expiry, refresh and deployment behavior.
 
 The browser connects to the selected HTTPS/WSS gateway and verifies the
-owner-signed world manifest. `worldd` validates the invite ticket when the
-browser submits its first `presence.update`; it retains final admission
-authority. At present, this ticket check does not gate manifest or ordinary
-asset downloads, so invite links must not be described as protecting every
-world byte. The content-addressed region provider route has its own capability
-check. Region-catalog lookup may happen during manifest setup, before player
-admission, but only explicit IDs in the provider scope are returned; unscoped
-catalog enumeration is rejected. Spatial cell requests require an active
-presence and are checked against that visitor's last admitted pose,
-owner-defined view distance, and bounded collision lookahead. Non-gated worlds
-retain their existing guest-readable behavior.
+owner-signed world manifest. Before requesting that manifest, it presents the
+invite ticket and any already-bound browser-key or account proof to
+`worldd`. The daemon returns a short-lived content capability only after
+admission. Manifest, asset, role-revocation, and dynamic-region requests
+require that capability; an unrecognized browser cannot fetch the package
+before admission. Invite tickets alone expire after 24 hours, while the
+recognized bound identity can authorize a new capability for a returning
+visitor.
+
+Dynamic-region descriptor and explicitly scoped catalog requests may happen
+after content admission but before the visitor's first presence update. They
+require the same content capability and return only the world-authored region
+scope; unscoped catalog enumeration is rejected. Spatial cell and lease
+requests require an active presence and are checked against that visitor's
+last admitted pose, owner-defined view distance, and bounded collision
+lookahead. This lets the client build the selected entry view without granting
+it spatial access before the owner admits its presence.
 
 ### ZeroTier browser transport and invites
 

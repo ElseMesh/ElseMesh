@@ -746,6 +746,9 @@ func run() error {
 	}
 	if regionProvider != nil {
 		regionProvider.authorizeContent = d.regionContentVisitor
+		regionProvider.authorizeMetadata = func(token string) bool {
+			return d.validInviteContentToken(token, "", time.Now())
+		}
 		regionProvider.maxMovementSpeed = func(visitor playerPresence) (float64, error) {
 			return d.presenceHorizontalSpeedLimit(&visitor.playerPose)
 		}
@@ -2042,10 +2045,10 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 			return peerResponse{}, errors.New("dynamic_region_provider_unavailable")
 		}
 		visitor, authenticated := d.regionPresenceVisitor(request)
-		if isRegionContentPath(request.RegionPath) && !authenticated {
+		if isRegionPresenceRequiredPath(request.RegionPath) && !authenticated {
 			return peerResponse{}, errors.New("world_presence_required")
 		}
-		return d.regionProvider.dataChannelRequest(request, visitor, authenticated)
+		return d.regionProvider.dataChannelRequest(request, visitor, authenticated, true)
 	case "webrtc.offer":
 		if request.TargetPeerID != d.host.ID().String() || !presenceSessionPattern.MatchString(request.PresenceSession) {
 			return peerResponse{}, errors.New("webrtc_signaling_session_invalid")

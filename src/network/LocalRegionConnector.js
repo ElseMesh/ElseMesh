@@ -303,7 +303,7 @@ export class LocalRegionConnector {
 	async getManifest( { signal } = {} ) {
 		abortIfNeeded( signal );
 		const base = `${this.localProvider}/v1`;
-		const descriptor = await fetchJSON( `${base}/descriptor`, signal, {}, this.#providerFetch.bind( this ) );
+		const descriptor = await fetchJSON( `${base}/descriptor`, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
 		requireValue( descriptor.schema === 'elsemesh.dynamic-region-provider/1' && descriptor.readOnly === true && typeof descriptor.sourceRevision === 'string' && isWorldID( descriptor.worldId ) && ( descriptor.title === undefined || typeof descriptor.title === 'string' && descriptor.title.trim() && descriptor.title.length <= 160 ), 'Local provider returned an unsupported descriptor' );
 		requireValue( ! this.presenceEnabled || this.presenceWorldId === descriptor.worldId, 'Local region provider and worldd route identify different worlds' );
 		const regionIDs = descriptor.regionScope?.regionIds;
@@ -382,7 +382,7 @@ export class LocalRegionConnector {
 		for ( const batch of regionCatalogBatches ) {
 			const catalogURL = new URL( regionCatalogURL );
 			catalogURL.search = new URLSearchParams( batch.map( id => [ 'id', id ] ) ).toString();
-			const catalog = await fetchJSON( catalogURL, signal, {}, this.#providerFetch.bind( this ) );
+			const catalog = await fetchJSON( catalogURL, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
 			const requestedIDs = new Set( batch );
 			requireValue( Array.isArray( catalog.regions ) && catalog.regions.length === batch.length
 				&& catalog.regions.every( item => item && requestedIDs.delete( item.id ) && typeof item.label === 'string' && typeof item.asset === 'string' )

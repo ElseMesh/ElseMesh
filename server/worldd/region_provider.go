@@ -91,10 +91,12 @@ type regionProviderGateway struct {
 	proxy             *httputil.ReverseProxy
 	client            *http.Client
 	authorizeContent  func(string) (playerPresence, bool)
+	authorizeMetadata func(string) bool
 	maxMovementSpeed  func(playerPresence) (float64, error)
 }
 
 type regionVisitorContextKey struct{}
+type regionContentCapabilityContextKey struct{}
 
 func regionVisitorFromContext(ctx context.Context) (playerPresence, bool) {
 	visitor, ok := ctx.Value(regionVisitorContextKey{}).(playerPresence)
@@ -104,6 +106,11 @@ func regionVisitorFromContext(ctx context.Context) (playerPresence, bool) {
 func hasRegionVisitorContext(ctx context.Context) bool {
 	_, ok := ctx.Value(regionVisitorContextKey{}).(playerPresence)
 	return ok
+}
+
+func hasRegionContentCapabilityContext(ctx context.Context) bool {
+	authorized, _ := ctx.Value(regionContentCapabilityContextKey{}).(bool)
+	return authorized
 }
 
 type regionProviderMetricsWriter struct {
@@ -543,11 +550,19 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 		http.Error(w, "region provider control requests must not contain a body", http.StatusBadRequest)
 		return
 	}
-	if r.URL.Path == "/v1/regions" && !gateway.authorizeRegionCatalogRequest(r) {
-		http.Error(w, "requested region catalog is outside the authorized world scope", http.StatusForbidden)
-		return
+	if isRegionMetadataPath(r.URL.Path) && (gateway.authorizeMetadata != nil || hasRegionContentCapabilityContext(r.Context())) {
+		authorized := hasRegionContentCapabilityContext(r.Context())
+		if !authorized && gateway.authorizeMetadata != nil {
+			const prefix = "Bearer "
+			authorization := r.Header.Get("Authorization")
+			authorized = strings.HasPrefix(authorization, prefix) && gateway.authorizeMetadata(strings.TrimPrefix(authorization, prefix))
+		}
+		if !authorized {
+			http.Error(w, "a valid world content capability is required for region metadata", http.StatusUnauthorized)
+			return
+		}
 	}
-	if isRegionContentPath(r.URL.Path) && (gateway.authorizeContent != nil || hasRegionVisitorContext(r.Context())) {
+	if isRegionPresenceRequiredPath(r.URL.Path) && (gateway.authorizeContent != nil || hasRegionVisitorContext(r.Context())) {
 		const prefix = "Bearer "
 		visitor, authenticated := regionVisitorFromContext(r.Context())
 		if !authenticated && gateway.authorizeContent != nil {
@@ -573,6 +588,10 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 			}
 		}
 	}
+	if r.URL.Path == "/v1/regions" && !gateway.authorizeRegionCatalogRequest(r) {
+		http.Error(w, "requested region catalog is outside the authorized world scope", http.StatusForbidden)
+		return
+	}
 	r.Header.Del("Cookie")
 	r.Header.Del("Authorization")
 	r.Header.Del("Proxy-Authorization")
@@ -595,7 +614,7 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 	gateway.proxy.ServeHTTP(w, r)
 }
 
-func (gateway *regionProviderGateway) dataChannelRequest(request gatewayMessage, visitor playerPresence, authenticated bool) (peerResponse, error) {
+func (gateway *regionProviderGateway) dataChannelRequest(request gatewayMessage, visitor playerPresence, authenticated, contentAuthorized bool) (peerResponse, error) {
 	if request.RegionMethod != http.MethodGet && request.RegionMethod != http.MethodHead && request.RegionMethod != http.MethodPost && request.RegionMethod != http.MethodDelete {
 		return peerResponse{}, errors.New("dynamic_region_method_not_allowed")
 	}
@@ -618,6 +637,9 @@ func (gateway *regionProviderGateway) dataChannelRequest(request gatewayMessage,
 	defer cancel()
 	if authenticated {
 		ctx = context.WithValue(ctx, regionVisitorContextKey{}, visitor)
+	}
+	if contentAuthorized && isRegionMetadataPath(request.RegionPath) {
+		ctx = context.WithValue(ctx, regionContentCapabilityContextKey{}, true)
 	}
 	incoming := httptest.NewRequest(request.RegionMethod, parsed.String(), nil).WithContext(ctx)
 	seenHeaders := make(map[string]bool, len(request.RegionHeaders))
@@ -734,8 +756,12 @@ func validRegionProviderID(value string) bool {
 	return true
 }
 
-func isRegionContentPath(path string) bool {
-	return path == "/v1/descriptor" || path == "/v1/regions" || strings.HasPrefix(path, "/v1/regions/") || strings.HasPrefix(path, "/v1/leases/")
+func isRegionMetadataPath(path string) bool {
+	return path == "/v1/descriptor" || path == "/v1/regions"
+}
+
+func isRegionPresenceRequiredPath(path string) bool {
+	return strings.HasPrefix(path, "/v1/regions/") || strings.HasPrefix(path, "/v1/leases/")
 }
 
 func (gateway *regionProviderGateway) authorizeRegionCatalogRequest(request *http.Request) bool {
