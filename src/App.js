@@ -345,6 +345,7 @@ export class App {
 						regionDiagnostics: this.qs.has( 'regionDiagnostics' ), worldId: routeConnector.worldId,
 						nodeId: routeConnector.nodeId, gateway: routeConnector.gateway, directory: routeConnector.directory,
 						providers: routeConnector.providers, inviteTicket: worldLink.inviteTicket || null,
+						identityRequired: routeConnector.identityRequired,
 						accountSessionToken: routeConnector.accountSessionToken,
 						inviteIdentityBindingPending: routeConnector.inviteIdentityBindingPending,
 						contentCapability: routeConnector.contentCapability,

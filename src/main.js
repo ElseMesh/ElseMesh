@@ -25,6 +25,59 @@ function clearAssetRetryParam() {
 	history.replaceState( history.state, '', url.href );
 }
 
+function promptAccountSignIn( account ) {
+	return new Promise( resolve => {
+		const dialog = document.createElement( 'dialog' );
+		dialog.setAttribute( 'aria-labelledby', 'elsemesh-invite-auth-title' );
+		const title = document.createElement( 'h2' );
+		title.id = 'elsemesh-invite-auth-title';
+		title.textContent = 'Sign in to this world';
+		const message = document.createElement( 'p' );
+		message.textContent = 'This invite is for a registered player. Sign in with an identity the world owner has registered. The provider verifies your account; ElseMesh does not receive your password.';
+		const status = document.createElement( 'p' );
+		status.setAttribute( 'role', 'status' );
+		const choices = [
+			[ account.config.googleClientId, 'Google', () => account.signIn() ],
+			[ account.config.facebookAppId, 'Facebook', () => account.signInWithFacebook() ],
+			[ account.config.telegramClientId, 'Telegram', () => account.signInWithTelegram() ],
+		].filter( choice => choice[ 0 ] );
+		const finish = result => {
+			dialog.close();
+			dialog.remove();
+			resolve( result );
+		};
+		for ( const [ , label, signIn ] of choices ) {
+			const button = document.createElement( 'button' );
+			button.type = 'button';
+			button.textContent = `Continue with ${ label }`;
+			button.addEventListener( 'click', async () => {
+				button.disabled = true;
+				status.textContent = `Waiting for ${ label }…`;
+				try {
+					await signIn();
+					finish( account.signedIn );
+				} catch ( error ) {
+					button.disabled = false;
+					status.textContent = error?.message || String( error );
+				}
+			} );
+			dialog.append( button );
+		}
+		if ( choices.length === 0 ) {
+			message.textContent = 'This world requires a registered account identity, but its account service or provider configuration is unavailable.';
+		}
+		const cancel = document.createElement( 'button' );
+		cancel.type = 'button';
+		cancel.textContent = 'Cancel';
+		cancel.addEventListener( 'click', () => finish( false ) );
+		dialog.addEventListener( 'cancel', event => { event.preventDefault(); finish( false ); } );
+		dialog.prepend( title, message );
+		dialog.append( status, cancel );
+		document.body.append( dialog );
+		dialog.showModal();
+	} );
+}
+
 // Public deployments can opt into account sign-in without exposing secrets or
 // requiring a build change. A missing file leaves the guest experience intact.
 try {
@@ -60,6 +113,7 @@ catch ( error ) { console.error( 'Invalid invited network route:', error.message
 if ( inviteNetworkId ) await ui.showInviteNetworkOnboarding( inviteNetworkId );
 const accountConfig = accountConfiguration();
 const accountClient = new AccountClient( accountConfig );
+accountClient.promptSignIn = () => promptAccountSignIn( accountClient );
 const inviteLink = new URLSearchParams( location.search ).has( 'invite' ) ? worldLinkFromLocation() : null;
 if ( inviteLink?.inviteTicket && accountConfig && window.confirm( 'Use this browser’s saved key to recognize you on future visits? Signing in with Google also lets you recover access if browser storage is lost. If you choose Cancel, losing this browser key means this invite cannot be recovered after expiry.' ) ) {
 	try { await accountClient.signIn(); }

@@ -148,6 +148,10 @@ func run() error {
 	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
 	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "invite lifetime when used with --create-invite")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
+	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
+	visitorPlayerNumber := flag.Int("visitor-player-number", -1, "world-local player number used with --register-visitor-subject")
+	visitorExpiresIn := flag.Duration("visitor-expires-in", 24*time.Hour, "initial claim window for --register-visitor-subject")
+	revokeVisitorSubject := flag.String("revoke-visitor-subject", "", "revoke a previously registered world-scoped account identity")
 	accountdOrigin := flag.String("accountd-url", "", "optional HTTPS accountd origin for binding invite access to a signed-in provider account")
 	exportNodeKey := flag.String("export-node-key", "", "write this data directory's private identity key to a new 0600 file, then exit")
 	importNodeKey := flag.String("import-node-key", "", "install a 0600 private identity key if node.key does not exist, then exit")
@@ -231,7 +235,7 @@ func run() error {
 		worldDirectory = positional[0]
 	}
 	operationCount := 0
-	for _, requested := range []bool{*printNodeID, *createInviteNumber >= 0, *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
+	for _, requested := range []bool{*printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *revokeVisitorSubject != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
 		if requested {
 			operationCount++
 		}
@@ -254,6 +258,15 @@ func run() error {
 		if parseErr != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.Path != "" && base.Path != "/" {
 			return errors.New("--invite-base-url must be a root HTTPS URL without credentials, path, query, or fragment")
 		}
+	}
+	if *registerVisitorSubject != "" && (!validWorldVisitorSubject(*registerVisitorSubject) || *visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0) {
+		return errors.New("--register-visitor-subject requires a world-scoped sha256 identity, --visitor-player-number from 0 to 65535, and a positive --visitor-expires-in duration")
+	}
+	if *revokeVisitorSubject != "" && !validWorldVisitorSubject(*revokeVisitorSubject) {
+		return errors.New("--revoke-visitor-subject requires a world-scoped sha256 identity")
+	}
+	if (*registerVisitorSubject == "") != (*visitorPlayerNumber < 0) || *visitorExpiresIn != 24*time.Hour && *registerVisitorSubject == "" {
+		return errors.New("--visitor-player-number and --visitor-expires-in require --register-visitor-subject")
 	}
 	if *regionProviderURL != "" && (worldDirectory != "" || *worldProfile == "" || !isLoopbackListenAddress(*httpAddress) || *zeroTierPathDiagnostics || *serveRelay || len(bootstrap) > 0 || len(relays) > 0 || len(cacheFrom) > 0 || len(roleStateFrom) > 0 || len(announceAddresses) > 0 || *webTransportAddress != "") {
 		return errors.New("--region-provider requires a named world profile and loopback HTTP; dynamic content is sent over authenticated WebRTC, not a public provider endpoint")
@@ -404,6 +417,21 @@ func run() error {
 			return inviteErr
 		}
 		fmt.Printf("%s?invite=%s\n", strings.TrimRight(*inviteBaseURL, "/"), code)
+		return nil
+	}
+	if *registerVisitorSubject != "" {
+		now := time.Now()
+		if err := registerWorldVisitorIdentity(*dataDir, *registerVisitorSubject, uint16(*visitorPlayerNumber), now.Add(*visitorExpiresIn), now); err != nil {
+			return err
+		}
+		fmt.Println("registered visitor identity")
+		return nil
+	}
+	if *revokeVisitorSubject != "" {
+		if err := revokeWorldVisitorIdentity(*dataDir, *revokeVisitorSubject, time.Now()); err != nil {
+			return err
+		}
+		fmt.Println("revoked visitor identity")
 		return nil
 	}
 	if *printNodeID {

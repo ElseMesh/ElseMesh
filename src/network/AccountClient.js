@@ -30,8 +30,8 @@ export function accountdEndpointForConnector( connector ) {
 	// Account credentials go only to a secure gateway selected by the connected
 	// world. Prefer its signed provider records over a private ZeroTier route.
 	const candidates = [
-		connector?.gateway,
 		...( connector?.providers || [] ).map( provider => provider.gateway ),
+		...( connector?.gatewayProvided || connector?.nodeId ? [ connector?.gateway ] : [] ),
 	];
 	for ( const value of candidates ) {
 		try {
@@ -79,7 +79,7 @@ function quoteCanonicalString( value ) {
 
 export class AccountClient {
 	constructor( config, onChange = () => {} ) {
-		this.config = config;
+		this.config = config || {};
 		this.onChange = onChange;
 		this.sessionToken = null;
 		this.expiresAt = 0;
@@ -104,6 +104,13 @@ export class AccountClient {
 		const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
 		const signature = new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, createWorldVisitorProofMessage( worldId, challenge ) ) );
 		return { visitorChallengeId: challenge.visitorChallengeId, visitorPublicKey: encodeBase64URL( publicKey ), visitorProof: encodeBase64URL( signature ) };
+	}
+
+	async getWorldIdentity( worldId ) {
+		if ( ! isWorldID( worldId ) ) throw new Error( 'A valid world ID is required' );
+		const identity = await this.#request( `/api/world-identity?worldId=${ encodeURIComponent( worldId ) }`, { authenticated: true } );
+		if ( identity?.worldId !== worldId || typeof identity.subject !== 'string' || ! /^sha256:[a-f0-9]{64}$/.test( identity.subject ) ) throw new Error( 'Account service returned an invalid world identity' );
+		return identity;
 	}
 	get status() {
 		if ( this.busy ) return 'Signing in…';

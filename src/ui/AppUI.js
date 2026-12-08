@@ -187,6 +187,7 @@ export class AppUI {
 				gateway: inviteGateway,
 				providers: inviteGateway ? inviteProviders : [],
 				directory: hostedDocument ? '' : connector.directory,
+				identityRequired: true,
 			} );
 			try {
 				const title = hostedDocument?.payload.title || connector.manifest.title;
@@ -223,6 +224,13 @@ export class AppUI {
 			account.onChange = updateAccountConnectors;
 			accountFolder.addInfo( { label: 'Status', get: () => account.status } );
 			accountFolder.addInfo( { label: 'Invite recovery', get: () => app.worldConnector?.inviteTicket ? 'This browser key keeps the invite working after expiry. Sign in with a linked provider to recover if browser storage is lost.' : 'No invited world is active.' } );
+			const copyWorldIdentity = accountFolder.addButton( { label: 'Copy world sign-in ID', icon: 'copy', onClick: async () => {
+				try {
+					const identity = await account.getWorldIdentity( app.worldConnector?.worldId );
+					await navigator.clipboard.writeText( identity.subject );
+					ui.toast( 'World sign-in ID copied. Send it privately to this world owner for pre-registration.' );
+				} catch ( error ) { ui.toast( `Could not copy world sign-in ID: ${ error.message }`, 4200 ); }
+			} } );
 			const signInButtons = [];
 			if ( accountConfig.googleClientId ) signInButtons.push( accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
 				try { await account.signIn(); }
@@ -250,7 +258,7 @@ export class AppUI {
 				try { await account.deleteAccount(); ui.toast( 'Account association deleted' ); }
 				catch ( error ) { ui.toast( `Could not delete account association: ${ error.message }`, 4200 ); }
 			} } );
-			accountControls = [ ...signInButtons.map( control => [ control, () => ! account.signedIn ] ), [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
+			accountControls = [ ...signInButtons.map( control => [ control, () => ! account.signedIn ] ), [ copyWorldIdentity, () => account.signedIn && !! app.worldConnector?.worldId ], [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
 			for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
 			if ( account.signedIn ) updateAccountConnectors( account );
 

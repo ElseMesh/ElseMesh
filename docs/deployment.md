@@ -41,10 +41,32 @@ secure gateway as the browser-facing account endpoint; an explicit global
 offers sign-in after the world connection is available, so a failed account
 service does not prevent guest entry. If visitors bind while the ticket is
 valid, that account can continue using the same code after expiry. Google,
-Facebook, and Telegram sign-in are implemented in source. Facebook remains
-disabled until the operator configures its Meta app ID and server-side app
-secret; the Telegram callback relay is deployed, but the operator still needs
-to configure BotFather credentials in accountd. Visitor ZeroTier NodeID association is not
+Facebook, and Telegram sign-in are implemented in source. The Meta App ID is
+public and configured in the browser bundle; Meta currently limits Facebook
+sign-in to app roles while the app is in Development, pending business
+verification. When environment variables are unset, `accountd` reads its
+Facebook app secret from `~/.config/elsemesh/accountd/FACEBOOK_APP_SECRET` and
+its Telegram client secret from
+`~/.config/elsemesh/accountd/TELEGRAM_CLIENT_SECRET` (also accepts the filename
+`TELEGRAM_BOT_SECRET`). The Telegram file must contain the OIDC Client Secret
+shown in BotFather's Login Widget settings, not the separate Bot API token
+issued when the bot was created. These are value-only
+files (no variable name or quotes), mode `0600`, under directories mode `0700`.
+Explicit `ELSEMESH_*_SECRET` environment variables take precedence. The
+Telegram callback relay is deployed, but the operator still needs to
+configure the Telegram OIDC client ID in `ELSEMESH_TELEGRAM_CLIENT_ID` and
+`public/elsemesh-config.js`. In BotFather, open the bot's **Login Widget** and
+add these two Allowed URLs exactly:
+
+- `https://elsemesh.org`
+- `https://elsemesh.org/api/auth/telegram/callback`
+
+The second URL is the OIDC redirect URI and is served by the deployed callback
+Worker. This flow uses Login Widget's Allowed URLs; the legacy `/setdomain`
+setting and bot group/privacy settings are not required. The client requests
+only `openid profile`, so no phone-number, messaging, or group permissions are
+needed. Use the Login Widget's Client ID and Client Secret, not the Bot API
+token. Visitor ZeroTier NodeID association is not
 implemented. The client removes the ticket query
 from browser history after parsing it, and link-preview GETs do not redeem it.
 `accountd` remains a separate process; `worldd` does not embed it. One centrally

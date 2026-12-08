@@ -265,6 +265,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	secretDir := filepath.Join(configDir, "elsemesh", "accountd")
 	clientID := flag.String("google-client-id", clientIDDefault, "Google OAuth web client ID (enables account sign-in)")
 	originsArg := flag.String("allowed-origins", originDefault, "comma-separated exact HTTPS browser origins allowed to sign in")
 	dataDir := flag.String("data", filepath.Join(configDir, "elsemesh", "accountd"), "private account-key mapping storage")
@@ -273,6 +274,24 @@ func run() error {
 	if *version {
 		fmt.Printf("accountd %s\n", buildRevision)
 		return nil
+	}
+	if facebookAppSecret == "" {
+		facebookAppSecret, err = readPrivateSecret(filepath.Join(secretDir, "FACEBOOK_APP_SECRET"))
+		if err != nil {
+			return fmt.Errorf("load Facebook app secret: %w", err)
+		}
+	}
+	if telegramClientSecret == "" {
+		telegramClientSecret, err = readPrivateSecret(filepath.Join(secretDir, "TELEGRAM_CLIENT_SECRET"))
+		if err != nil {
+			return fmt.Errorf("load Telegram client secret: %w", err)
+		}
+		if telegramClientSecret == "" {
+			telegramClientSecret, err = readPrivateSecret(filepath.Join(secretDir, "TELEGRAM_BOT_SECRET"))
+			if err != nil {
+				return fmt.Errorf("load Telegram client secret: %w", err)
+			}
+		}
 	}
 	if strings.TrimSpace(*clientID) == "" && (strings.TrimSpace(facebookAppID) == "" || strings.TrimSpace(facebookAppSecret) == "") && (telegramClientID == "" || telegramClientSecret == "") {
 		return errors.New("accountd is opt-in; configure Google, Facebook, or Telegram credentials")
@@ -352,6 +371,31 @@ func run() error {
 		}
 		return err
 	}
+}
+
+// readPrivateSecret loads a value-only secret file from the user's ElseMesh
+// config directory. Environment variables remain supported for service
+// managers and take precedence over these local files.
+func readPrivateSecret(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return "", fmt.Errorf("%s must be a regular file with permissions 0600 or stricter", path)
+	}
+	value, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	secret := strings.TrimSpace(string(value))
+	if secret == "" {
+		return "", fmt.Errorf("%s is empty", path)
+	}
+	return secret, nil
 }
 
 func newBroker(clientID string, origins map[string]bool, verifier tokenVerifier, store *accountStore) *broker {

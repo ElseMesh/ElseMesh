@@ -44,6 +44,7 @@ function ownerConnectionOptions( connector ) {
   providers,
   directory: connector.directory || '',
   inviteTicket: connector.inviteTicket || null,
+  identityRequired: connector.identityRequired === true,
   accountSessionToken: connector.accountSessionToken || '',
   inviteIdentityBindingPending: connector.inviteIdentityBindingPending === true,
   contentCapability: connector.contentCapability || '',

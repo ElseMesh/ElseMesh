@@ -204,7 +204,7 @@ async function parseByteRangeResponse( response ) {
 }
 
 export class LocalRegionConnector {
-	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, createWorldConnector = options => new WorldConnector( options ) } ) {
+	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, createWorldConnector = options => new WorldConnector( options ) } ) {
 		this.localOnly = ! remoteRequest;
 		this.presenceEnabled = Boolean( worldId );
 		this.dynamicRegions = true;
@@ -215,6 +215,7 @@ export class LocalRegionConnector {
 		this.presenceNodeId = nodeId;
 		this.gateway = gateway || ( remoteRequest ? '' : this.localProvider );
 		this.inviteTicket = inviteTicket;
+		this.identityRequired = identityRequired;
 		this.accountSessionToken = accountSessionToken;
 		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
 		this.contentCapability = contentCapability;

@@ -138,7 +138,7 @@ func (d *daemon) inviteAdmissionIdentity(token, presenceKey string, now time.Tim
 }
 
 func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerResponse, error) {
-	if d.inviteDataDir == "" || d.zeroTierNodeID == "" || request.presenceKey == "" || request.InviteTicket == "" {
+	if d.inviteDataDir == "" || d.zeroTierNodeID == "" || request.presenceKey == "" {
 		return peerResponse{}, errors.New("invite_invalid")
 	}
 	visitorSubject := ""
@@ -156,7 +156,18 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 	identityAuthenticated := false
 	visitorKeyFingerprint := ""
 	contentExpiresAt := now.Add(inviteContentTokenLifetime)
-	if request.VisitorChallengeID != "" {
+	if request.InviteTicket == "" {
+		if request.VisitorChallengeID == "" {
+			return peerResponse{}, errors.New("visitor_identity_required")
+		}
+		visitorKey, proofErr := d.consumeVisitorProof(request, now)
+		if proofErr != nil {
+			return peerResponse{}, proofErr
+		}
+		visitorKeyFingerprint = visitorKey
+		playerNumber, err = bindWorldVisitorIdentity(d.inviteDataDir, visitorSubject, visitorKey, now)
+		identityAuthenticated = err == nil
+	} else if request.VisitorChallengeID != "" {
 		visitorKey, proofErr := d.consumeVisitorProof(request, now)
 		if proofErr != nil {
 			return peerResponse{}, proofErr

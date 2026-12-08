@@ -121,7 +121,9 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 		};
 	}
 	const worldId = params.get( 'worldId' );
-	for ( const key of [ 'worldId', 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord', 'directory' ] ) invariant( params.getAll( key ).length <= 1, `Invite contains duplicate ${key}` );
+	for ( const key of [ 'worldId', 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord', 'directory', 'identityRequired' ] ) invariant( params.getAll( key ).length <= 1, `Invite contains duplicate ${key}` );
+	const identityRequired = params.get( 'identityRequired' ) === '1';
+	invariant( ! params.has( 'identityRequired' ) || identityRequired, 'Invite identity requirement is invalid' );
 	const zeroTierNodeId = params.get( 'ztNodeId' ) || '';
 	const zeroTierNetworkId = params.get( 'ztNetworkId' ) || DEFAULT_ZEROTIER_NETWORK_ID;
 	const zeroTierGateway = params.get( 'ztGateway' ) || '';
@@ -145,15 +147,18 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 		zeroTierGateway,
 		zeroTierNodeRecord,
 		inviteTicket,
+		identityRequired,
 		nodeId: nodeIds[ 0 ] || '',
 		gateway: gateways[ 0 ] || location.origin,
 		providers: nodeIds.map( ( nodeId, index ) => ( { nodeId, gateway: gateways[ index ] } ) ),
+		gatewayProvided: gateways.length > 0,
 		directory: params.get( 'directory' ) || globalThis.ELSEMESH_CONFIG?.worldResolver || '',
 	};
 }
 
-export function createWorldInviteURL( { pageURL = globalThis.location?.href, worldId, zeroTierNodeId = '', zeroTierGateway = '', zeroTierNodeRecord = null, nodeId, gateway, providers = [], directory = '', inviteTicket = null } = {} ) {
+export function createWorldInviteURL( { pageURL = globalThis.location?.href, worldId, zeroTierNodeId = '', zeroTierGateway = '', zeroTierNodeRecord = null, nodeId, gateway, providers = [], directory = '', inviteTicket = null, identityRequired = false } = {} ) {
 	invariant( zeroTierNodeId || ! zeroTierGateway && ! zeroTierNodeRecord, 'Direct ZeroTier route data requires a ZeroTier HostID' );
+	invariant( ! inviteTicket || ! identityRequired, 'Bearer tickets and account-only invite routes are separate invite methods' );
 	const url = new URL( pageURL );
 	invariant( url.protocol === 'https:' || url.protocol === 'http:', 'Invite page URL must use HTTP(S)' );
 	for ( const key of [ ...WORLD_INVITE_ROUTE_KEYS, 'invite', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ] ) url.searchParams.delete( key );
@@ -203,6 +208,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 	} else url.searchParams.delete( 'directory' );
 	const route = new URLSearchParams();
 	for ( const key of WORLD_INVITE_ROUTE_KEYS ) for ( const value of url.searchParams.getAll( key ) ) route.append( key, value );
+	if ( identityRequired ) route.set( 'identityRequired', '1' );
 	const code = encodeWorldInviteRoute( route );
 	for ( const key of WORLD_INVITE_ROUTE_KEYS ) url.searchParams.delete( key );
 	url.searchParams.set( 'invite', code );
@@ -211,7 +217,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
@@ -227,6 +233,7 @@ export class WorldConnector {
 			invariant( inviteTicket.zeroTierNodeId === zeroTierNodeId && typeof inviteTicket.secret === 'string' && typeof inviteTicket.ticketCode === 'string', 'Invite ticket does not match the configured ZeroTier HostID' );
 		}
 		this.inviteTicket = inviteTicket ? inviteTicket.ticketCode : '';
+		this.identityRequired = identityRequired;
 		this.pendingInviteTicket = this.inviteTicket;
 		this.accountSessionToken = accountSessionToken;
 		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
@@ -384,7 +391,7 @@ export class WorldConnector {
 	}
 
 	async #ensureInviteAuthorization( signal ) {
-		if ( ! this.inviteTicket || this.contentCapability && this.contentCapabilityExpiresAt > Date.now() + 15000 && this.inviteIdentityAuthenticated && ! this.inviteIdentityBindingPending ) return;
+		if ( ! this.inviteTicket && ! this.identityRequired || this.contentCapability && this.contentCapabilityExpiresAt > Date.now() + 15000 && this.inviteIdentityAuthenticated && ! this.inviteIdentityBindingPending ) return;
 		invariant( isWorldID( this.worldId ), 'Invite authentication requires a resolved world ID' );
 		this.visitorIdentity?.configureForConnector?.( this );
 		let proof = {};
@@ -398,11 +405,19 @@ export class WorldConnector {
 				if ( this.inviteIdentityBindingPending && this.accountSessionToken ) throw error;
 			}
 		}
+		if ( this.identityRequired && !proof.visitorChallengeId ) throw new Error( 'This invite requires a recognized account and browser key' );
 		let reply;
 		try {
-			reply = await this.#request( { type: 'invite.admit', inviteTicket: this.inviteTicket, ...proof, ...( this.inviteIdentityBindingPending && this.accountSessionToken ? { accountSessionToken: this.accountSessionToken } : {} ) }, { signal } );
+			reply = await this.#request( { type: 'invite.admit', ...( this.inviteTicket ? { inviteTicket: this.inviteTicket } : {} ), ...proof, ...( ( this.identityRequired || this.inviteIdentityBindingPending ) && this.accountSessionToken ? { accountSessionToken: this.accountSessionToken } : {} ) }, { signal } );
 		} catch ( error ) {
 			if ( signal?.aborted ) throw signal.reason || error;
+			if ( error.code === 'INVITE_INVALID' && this.identityRequired ) {
+				if ( this.visitorIdentity?.signedIn ) throw new Error( 'This invite is invalid or expired, or this account is not registered as a player in this world.' );
+				if ( typeof this.visitorIdentity?.promptSignIn !== 'function' ) throw new Error( 'This invite requires an account registered by the world owner, but sign-in is unavailable.' );
+				if ( ! await this.visitorIdentity.promptSignIn() ) throw error;
+				this.accountSessionToken = this.visitorIdentity.sessionToken;
+				return this.#ensureInviteAuthorization( signal );
+			}
 			if ( error.code !== 'INVITE_INVALID' || this.visitorIdentity?.signedIn || ! this.visitorIdentity?.config || typeof globalThis.confirm !== 'function' || ! globalThis.confirm( 'This invite may have expired. Sign in with Google to recover access if this invite was previously linked to that account?' ) ) throw error;
 			await this.visitorIdentity.signIn();
 			this.accountSessionToken = this.visitorIdentity.sessionToken;
@@ -410,6 +425,7 @@ export class WorldConnector {
 			return this.#ensureInviteAuthorization( signal );
 		}
 		invariant( reply.type === 'invite.admitted' && reply.worldId === this.worldId && typeof reply.contentCapability === 'string' && /^[a-f0-9]{64}$/.test( reply.contentCapability ) && Number.isSafeInteger( reply.contentCapabilityExpiresAt ) && typeof reply.identityAuthenticated === 'boolean', 'World rejected invite authentication' );
+		if ( this.identityRequired ) invariant( reply.identityAuthenticated, 'This invite requires an identity registered to a world player' );
 		this.contentCapability = reply.contentCapability;
 		this.contentCapabilityExpiresAt = reply.contentCapabilityExpiresAt * 1000;
 		this.inviteIdentityAuthenticated = reply.identityAuthenticated;
