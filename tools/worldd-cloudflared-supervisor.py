@@ -7,11 +7,37 @@ import ipaddress
 import os
 import re
 import signal
+import stat
 import sys
+from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
 
 QUICK_TUNNEL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+
+
+def load_private_secret(environment, variable, filenames):
+	if environment.get(variable, "").strip():
+		return environment[variable].strip()
+	config_root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+	secret_dir = config_root / "elsemesh" / "accountd"
+	for filename in filenames:
+		path = secret_dir / filename
+		try:
+			info = path.lstat()
+		except FileNotFoundError:
+			continue
+		if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+			raise RuntimeError(f"{path} must be a regular file with permissions 0600 or stricter")
+		for directory in (config_root, config_root / "elsemesh", secret_dir):
+			dir_info = directory.lstat()
+			if not stat.S_ISDIR(dir_info.st_mode) or dir_info.st_mode & 0o077:
+				raise RuntimeError(f"{directory} must be a directory with permissions 0700 or stricter")
+		value = path.read_text(encoding="utf-8").strip()
+		if not value:
+			raise RuntimeError(f"{path} is empty")
+		return value
+	return ""
 
 
 def arguments():
@@ -123,19 +149,28 @@ async def main():
 	try:
 		accountd_origin = ""
 		if args.accountd:
-			google_client_id = os.environ.get("ELSEMESH_GOOGLE_CLIENT_ID", "").strip()
-			facebook_app_id = os.environ.get("ELSEMESH_FACEBOOK_APP_ID", "").strip()
-			facebook_app_secret = os.environ.get("ELSEMESH_FACEBOOK_APP_SECRET", "").strip()
+			accountd_environment = os.environ.copy()
+			google_client_id = accountd_environment.get("ELSEMESH_GOOGLE_CLIENT_ID", "").strip()
+			facebook_app_id = accountd_environment.get("ELSEMESH_FACEBOOK_APP_ID", "").strip()
+			facebook_app_secret = load_private_secret(accountd_environment, "ELSEMESH_FACEBOOK_APP_SECRET", ("FACEBOOK_APP_SECRET",))
+			telegram_client_id = accountd_environment.get("ELSEMESH_TELEGRAM_CLIENT_ID", "").strip()
+			telegram_client_secret = load_private_secret(accountd_environment, "ELSEMESH_TELEGRAM_CLIENT_SECRET", ("TELEGRAM_CLIENT_SECRET",))
+			if facebook_app_secret:
+				accountd_environment["ELSEMESH_FACEBOOK_APP_SECRET"] = facebook_app_secret
+			if telegram_client_secret:
+				accountd_environment["ELSEMESH_TELEGRAM_CLIENT_SECRET"] = telegram_client_secret
 			facebook_configured = bool(facebook_app_id and facebook_app_secret)
 			if bool(facebook_app_id) != bool(facebook_app_secret):
 				raise RuntimeError("supervised accountd requires both ELSEMESH_FACEBOOK_APP_ID and ELSEMESH_FACEBOOK_APP_SECRET")
-			if (not google_client_id and not facebook_configured) or not os.environ.get("ELSEMESH_ACCOUNT_ALLOWED_ORIGINS", "").strip():
+			if bool(telegram_client_id) != bool(telegram_client_secret):
+				raise RuntimeError("supervised accountd requires both ELSEMESH_TELEGRAM_CLIENT_ID and its OIDC client secret")
+			if (not google_client_id and not facebook_configured and not telegram_client_id) or not accountd_environment.get("ELSEMESH_ACCOUNT_ALLOWED_ORIGINS", "").strip():
 				raise RuntimeError("supervised accountd requires at least one configured provider and ELSEMESH_ACCOUNT_ALLOWED_ORIGINS")
 			accountd_origin = accountd_loopback_origin(args.accountd_http)
 			accountd_args = [args.accountd, "--http", args.accountd_http]
 			if args.accountd_data:
 				accountd_args.extend(("--data", args.accountd_data))
-			accountd = await asyncio.create_subprocess_exec(*accountd_args)
+			accountd = await asyncio.create_subprocess_exec(*accountd_args, env=accountd_environment)
 			children.append(accountd)
 			accountd_exit = asyncio.create_task(accountd.wait())
 			if not await wait_accountd_ready(accountd, accountd_origin, shutdown_requested):
@@ -169,7 +204,9 @@ async def main():
 		if accountd_origin:
 			worldd_args.extend(("--accountd-url", accountd_origin))
 		worldd = await asyncio.create_subprocess_exec(
-			args.worldd, *worldd_args, "--public-gateway", url)
+			args.worldd, *worldd_args, "--public-gateway", url,
+			env={key: value for key, value in os.environ.items()
+			     if key not in ("ELSEMESH_FACEBOOK_APP_SECRET", "ELSEMESH_TELEGRAM_CLIENT_SECRET")})
 		children.append(worldd)
 		worldd_exit = asyncio.create_task(worldd.wait())
 		runtime_wait = [tunnel_exit, worldd_exit, shutdown_task]

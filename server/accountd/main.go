@@ -286,12 +286,6 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("load Telegram client secret: %w", err)
 		}
-		if telegramClientSecret == "" {
-			telegramClientSecret, err = readPrivateSecret(filepath.Join(secretDir, "TELEGRAM_BOT_SECRET"))
-			if err != nil {
-				return fmt.Errorf("load Telegram client secret: %w", err)
-			}
-		}
 	}
 	if strings.TrimSpace(*clientID) == "" && (strings.TrimSpace(facebookAppID) == "" || strings.TrimSpace(facebookAppSecret) == "") && (telegramClientID == "" || telegramClientSecret == "") {
 		return errors.New("accountd is opt-in; configure Google, Facebook, or Telegram credentials")

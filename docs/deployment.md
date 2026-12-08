@@ -47,10 +47,9 @@ sign-in to app roles while the app is in Development, pending business
 verification. When environment variables are unset, `accountd` reads its
 Facebook app secret from `~/.config/elsemesh/accountd/FACEBOOK_APP_SECRET` and
 its Telegram client secret from
-`~/.config/elsemesh/accountd/TELEGRAM_CLIENT_SECRET` (also accepts the filename
-`TELEGRAM_BOT_SECRET`). The Telegram file must contain the OIDC Client Secret
-shown in BotFather's Login Widget settings, not the separate Bot API token
-issued when the bot was created. These are value-only
+`~/.config/elsemesh/accountd/TELEGRAM_CLIENT_SECRET`. The Telegram file must
+contain the OIDC Client Secret shown in BotFather's Login Widget settings, not
+the separate Bot API token issued when the bot was created. These are value-only
 files (no variable name or quotes), mode `0600`, under directories mode `0700`.
 Explicit `ELSEMESH_*_SECRET` environment variables take precedence. The
 Telegram callback relay is deployed, but the operator still needs to
