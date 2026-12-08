@@ -146,7 +146,7 @@ func run() error {
 	assetSourcePath := flag.String("asset-source", "", "read world assets from this content-addressed directory without copying them into worldd data")
 	printNodeID := flag.Bool("print-node-id", false, "print this data directory's persistent node PeerID, then exit")
 	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
-	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "invite lifetime when used with --create-invite")
+	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "bearer lifetime for --create-invite (maximum 24 hours)")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
 	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
 	visitorPlayerNumber := flag.Int("visitor-player-number", -1, "world-local player number used with --register-visitor-subject")
@@ -251,8 +251,8 @@ func run() error {
 		return errors.New("a world directory cannot be combined with one-shot operations, --world-profile, or --manifest")
 	}
 	if *createInviteNumber >= 0 {
-		if *createInviteNumber > 0xffff || *inviteExpiresIn <= 0 {
-			return errors.New("--create-invite requires a player number from 0 to 65535 and a positive --invite-expires-in duration")
+		if *createInviteNumber > 0xffff || *inviteExpiresIn <= 0 || *inviteExpiresIn > worldInviteMaxLifetime {
+			return errors.New("--create-invite requires a player number from 0 to 65535 and --invite-expires-in from 1 second to 24 hours")
 		}
 		base, parseErr := url.Parse(*inviteBaseURL)
 		if parseErr != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.Path != "" && base.Path != "/" {

@@ -16,11 +16,15 @@ policy; the source handles explicit leave or inactivity expiry. There is no
 globally exclusive cross-world membership or required two-owner commit.
 
 Current `playerId` values are session-derived and cannot recognize a returning
-visitor or restore gameplay state. An invited browser can prove the same
-IndexedDB-held key to its `worldd` and reuse its claimed invite after expiry;
-this key binding is only an admission identity and does not yet restore saved
-scores, inventory or progression. Each world retains authority over any future
-saved records, and those records do not transfer between worlds.
+visitor or restore gameplay state. During the 24-hour bearer window, a visitor
+can link a verified account identity and an IndexedDB-held key to the invite.
+After expiry, `worldd` accepts a fresh proof from that key only when the key is
+already linked to the verified identity on the claim; the key cannot make an
+otherwise anonymous claim persistent. If that browser key is lost, the visitor
+must prove the provider identity already bound to the claim before replacing
+it. This recognition does not yet restore saved scores, inventory or
+progression. Each world retains authority over any future saved records, and
+those records do not transfer between worlds.
 See [visitor identity and world-local state](visitor-identity-and-world-state.md).
 
 ## Connection and ownership

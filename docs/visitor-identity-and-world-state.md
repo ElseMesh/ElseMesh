@@ -155,25 +155,28 @@ were visited in the meantime. Each world chooses whether to save data and
 whether concurrent sessions for the same identity are allowed. A claimed
 unverified identifier must not be sufficient to retrieve private state.
 
-Invite claims now bind to a non-extractable Ed25519 browser key held in
-IndexedDB. Before admission, the browser signs a fresh challenge from the
-world owner; `worldd` stores only the key fingerprint with the invite claim.
-The proof is world-scoped and the private key stays in the browser. A matching
-key permits reuse of the same invite after its 24-hour bearer period. If the
-browser key is lost, signing in with a provider already bound to the claim
-allows `worldd` to replace the fingerprint. A guest claim without a provider
-binding cannot be recovered after key loss. This does not yet create a stable
-player profile or persist gameplay state across sessions. A visitor admitted
-by a valid invite or verified portal may remain a guest without linking an
-external account; a bare world URL does not grant guest access.
+Invite claims can link a non-extractable Ed25519 browser key held in IndexedDB
+to a verified, world-scoped account identity. Before admission, the browser
+signs a fresh world-scoped challenge; `worldd` stores the key fingerprint with
+the claim. Proof of a key by itself cannot make an unlinked bearer claim
+persistent. After the verified account is linked, a matching key permits
+silent reuse after the 24-hour bearer period without repeating provider
+sign-in. If the browser key is lost, signing in with the provider identity
+already bound to the claim allows `worldd` to replace the fingerprint. A claim
+with no verified account binding expires with its bearer ticket and cannot be
+recovered by its browser key alone. This does not yet create a stable player
+profile or persist gameplay state across sessions. A visitor admitted by a
+valid invite or verified portal may remain a guest without linking an external
+account; a bare world URL does not grant guest access.
 
 Every hosted world is private by default. `worldd` requires a valid
 24-hour invite content capability before returning the signed
-manifest, package chunks, role state, dynamic regions, or presence. A
-still-valid bearer ticket may obtain a content
-capability for package delivery, but the client must still prove a recognized
-identity before entering the game. Invite clients use `worldd` for package
-bytes; copyright-sensitive assets must not be published to a public CDN that
+manifest, package chunks, role state, dynamic regions, or presence. During its
+24-hour window, the bearer ticket itself authorizes admission and package
+delivery. After expiry, `worldd` requires the account identity already bound
+to the claim, or a fresh browser-key proof whose fingerprint was linked to
+that verified identity. Invite clients use `worldd` for package bytes;
+copyright-sensitive assets must not be published to a public CDN that
 cannot enforce the same authorization.
 
 ## Facebook, Google, and Telegram visitor authentication
@@ -211,17 +214,18 @@ stored. Provider identities can be linked to one ElseMesh account by proving
 the same browser-held Ed25519 key. Account sessions remain in memory and are
 never stored in the invite URL.
 
-**Roadmap — 65% done — public sign-in providers:** Google ID-token
+**Roadmap — 80% done — public sign-in providers:** Google ID-token
 verification, Facebook JavaScript popup plus server-side token inspection,
 and Telegram OIDC Authorization Code with PKCE are implemented in source with
-browser controls. The Google Web client is configured for
-`https://elsemesh.org` and published in Production; its branding verification
-is still in review. Its public client ID is in
-`public/elsemesh-config.js`. Live Google, Facebook and Telegram sign-in through
-the deployed account gateway has not yet been verified. A world host must
-enable accountd. Facebook remains disabled until the Meta app is created and
-its public app ID is added to the client config while its app secret is
-installed only in the protected accountd environment. The endpoint is
+browser controls. All three public client IDs and the server-side provider
+credentials are configured for the supervised friend-invite gateway. The
+Google client is published in Production with branding review pending. The
+Meta app is configured but remains in Development pending business
+verification, which limits Facebook sign-in to app roles. The Telegram OIDC
+client and callback relay are configured. The accountd health and Telegram
+sign-in start endpoint were verified, but a full provider callback and
+browser-to-world sign-in has not yet been verified for any provider. A world
+host must enable accountd. The Facebook endpoint is
 `POST /api/session/facebook` with `accessToken`, `challengeId`, `publicKey`
 and `proof`; accountd inspects the token through Graph API `/debug_token` and
 uses only the verified app-scoped user ID. See [Meta's debug-token
@@ -237,10 +241,10 @@ same-origin opener with `postMessage`. The browser submits them to its selected
 accountd, which performs the secret-bearing token exchange and signature/claim
 verification. This keeps world player records world-local; the callback
 Worker carries no provider secret or session. The Worker is deployed at the
-registered callback route and verified through Cloudflare's edge. The apex
-GitHub Pages DNS records are proxied so Cloudflare routes can run; DNS caches
-may take up to the old 30-minute TTL to refresh. BotFather credentials and
-the live accountd service are not configured. See [Telegram Login](https://core.telegram.org/bots/telegram-login).
+registered callback route and verified through Cloudflare's edge. The Telegram
+OIDC client and protected secret file are configured for the local supervised
+accountd service. The browser-to-Worker-to-accountd callback and final sign-in
+still need an end-to-end test. See [Telegram Login](https://core.telegram.org/telegram-login).
 
 ## ZeroTier sign-in and player association
 
@@ -286,10 +290,10 @@ This ZeroTier player association does not automatically link Facebook, Google,
 Telegram, or an ElseMesh account; those identities require their own sign-in
 and explicit account-linking flow. Do not expose another user's identity
 secret or ZeroTier control-plane credentials to browser code. The current
-invite store binds at most one `BoundVisitor` subject and does not implement
-the multi-identity player binding, authenticated NodeID lookup, visitor
-recovery prompt, or revocation UI described above. **Player binding design:
-25%; implementation: 0%.**
+invite store binds one `BoundVisitor` subject and one active browser key
+fingerprint per claim. It does not implement multiple provider identities for
+one player, authenticated ZeroTier NodeID lookup, a full visitor recovery
+prompt, or revocation UI. **Player binding design: 25%; implementation: 15%.**
 
 ## Multiple sign-in methods for one visitor
 
@@ -408,10 +412,12 @@ links must be shown as unavailable rather than invented. See the [Google People 
 [Meta profile-link permission notes](https://developers.facebook.com/docs/facebook-login/changelog/),
 and [Telegram login widget fields](https://core.telegram.org/widgets/login/).
 
-**Implementation gap:** invite-level provider allowlists, the required
-post-authentication identity prompt, validated provider profile links,
-visibility consent, per-world identity records, and matching invited provider
-identities to the authenticated account are not implemented.
+**Implementation gap — 15% done:** `worldd` can store one verified
+world-scoped account subject per visitor identity, but the owner workflow to pre-register Google,
+Facebook, Telegram or visitor ZeroTier identifiers is missing. Invite-level
+provider allowlists, matching multiple registered identifiers to one player,
+the post-authentication identity prompt, validated provider profile links and
+visibility consent are also not implemented.
 
 ## Reusing authentication through a trusted neighboring world
 

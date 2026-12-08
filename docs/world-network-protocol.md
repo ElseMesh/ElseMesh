@@ -113,24 +113,28 @@ The public entry point is an ElseMesh invitation URL such as
 the owner's 10-hex ZeroTier HostID and a cryptographically random 128-bit
 secret. `worldd` stores only a SHA-256 verifier with the player number,
 expiration, revocation state, optional world-scoped provider subject, and the
-fingerprint of the browser key that claimed it. The default ticket lifetime is
-24 hours. Every hosted world is private from startup; there is no
-public-by-default mode. `worldd` gates manifest, package, region and presence
-requests behind an issued capability. A valid
-bearer ticket can authorize package delivery for up to 24 hours; it does not
-by itself admit a player. Game admission requires either a fresh challenge
-signed by the non-extractable browser key or a verified provider identity. The
-same key can reuse its claim after ticket expiry. If that key is lost, a
-previously registered and freshly verified provider identity can authorize its
-replacement; claims made without a provider identity cannot be recovered after
-key loss. Invite clients fetch package bytes from worldd rather than a public CDN.
+fingerprint of a browser key linked to that verified identity. The default
+ticket lifetime is 24 hours; an owner may choose a shorter period but cannot
+extend it. Every hosted world is private from startup; there is no
+public-by-default mode. `worldd` gates manifest, package, region and
+presence requests behind an issued capability. During its 24-hour lifetime,
+the bearer ticket itself authorizes admission and package delivery. After
+expiry, `worldd` requires the verified identity bound to the claim or a fresh
+challenge signed by the browser key already linked to that identity; an
+unlinked key cannot make an anonymous bearer claim persistent. If that key is
+lost, the previously bound and freshly verified provider identity can
+authorize its replacement. Claims made without a verified provider identity
+expire with the bearer ticket. Invite clients fetch package bytes from worldd
+rather than a public CDN.
 Copyright-sensitive assets must not be published at a public CDN URL, since a
 static CDN cannot enforce worldd's identity checks. The account session token
 is sent directly to `worldd` over the existing world connection and is never
 placed in the URL. Google, Facebook, and Telegram accountd flows are
-implemented in source. Facebook still needs Meta app credentials; Telegram
-still needs BotFather credentials and a configured accountd service.
-Visitor ZeroTier NodeID association is not implemented.
+implemented in source and configured for the supervised test gateway. Google
+is in Production with branding review pending; Meta remains in Development
+pending business verification; Telegram's OIDC client and callback relay are
+configured. End-to-end provider sign-in remains unverified. Visitor ZeroTier
+NodeID association is not implemented.
 Do not infer identity from an arbitrary IP address or public Internet
 connection.
 
@@ -444,10 +448,13 @@ must never be used to merge accounts. Use destination-specific account subjects
 so a world can recognize a returning visitor without exposing a globally
 correlatable identifier to every other world.
 
-The planned auth-bound invitation flow (**0% done**) offers supported
+The planned auth-bound invitation flow (**25% done**) offers supported
 Facebook, Google, and Telegram sign-in. Owners pre-register the identifiers
 they know for one world-local player; after login, the validated provider
-claims must match one of those registrations to select the player. When
+claims must match one of those registrations to select the player. `worldd`
+can bind a verified account subject to a bearer invite claim and link a browser
+key only alongside that verified identity; pre-registration and multi-provider
+matching are still missing. When
 `worldd` is configured for ZeroTier, an authenticated visitor NodeID can also
 be a registered identity, but the ZeroTier address is only a route. The
 owner need not know the visitor's NodeID if the visitor can use another

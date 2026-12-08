@@ -26,6 +26,7 @@ const (
 	worldInviteCodePrefix  = "i1-"
 	worldInviteCodeChars   = 36
 	worldInviteMaxBytes    = 4 << 20
+	worldInviteMaxLifetime = 24 * time.Hour
 )
 
 type worldInviteTicket struct {
@@ -174,8 +175,8 @@ func worldInviteStorePaths(dataDir string) (string, string) {
 }
 
 func createWorldInvite(dataDir, zeroTierNodeID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {
-	if !validZeroTierNodeID(zeroTierNodeID) || !expiresAt.After(now) {
-		return "", errors.New("invalid world invite HostID or expiry")
+	if !validZeroTierNodeID(zeroTierNodeID) || !expiresAt.After(now) || expiresAt.Sub(now) > worldInviteMaxLifetime {
+		return "", errors.New("invalid world invite HostID or expiry; bearer lifetime must not exceed 24 hours")
 	}
 	secret := make([]byte, worldInviteSecretBytes)
 	if _, err := rand.Read(secret); err != nil {
@@ -290,10 +291,14 @@ func bindWorldInviteCredential(dataDir, zeroTierNodeID, code, visitorSubject, vi
 				return nil
 			}
 			if record.BoundVisitor != "" {
-				if visitorSubject == "" || subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) != 1 {
+				if visitorSubject != "" {
+					if subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) != 1 {
+						return nil
+					}
+					record.BoundKey = visitorKey
+				} else if record.BoundKey == "" || subtle.ConstantTimeCompare([]byte(record.BoundKey), []byte(visitorKey)) != 1 {
 					return nil
 				}
-				record.BoundKey = visitorKey
 				identityAuthenticated = true
 			} else if record.ExpiresAt > now.Unix() {
 				// The bearer ticket remains usable only through its expiry. A browser

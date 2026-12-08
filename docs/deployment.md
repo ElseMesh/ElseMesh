@@ -155,13 +155,14 @@ HTTP redirect to another origin, configure it to preserve the complete query
 string and verify the final app receives `invite` unchanged.
 
 An invite ticket is valid for 24 hours and can authorize package delivery
-during that period. Every hosted world rejects unauthenticated
-manifest, package, region and presence requests. The bearer ticket alone never
-admits a player: entry requires a browser-key proof or verified provider
-identity. After claim, the same browser key can reuse the ticket after expiry.
-If that key is lost, a previously bound Google, Facebook, or Telegram account
-can authorize replacement. Visitor ZeroTier NodeID association is not
-implemented. Do not infer a visitor identity from an arbitrary IP
+during that period. Every hosted world rejects manifest, package, region and
+presence requests unless the browser presents a valid bearer ticket or a
+previously bound identity. After expiry, a browser key permits silent return
+only if it was linked to a verified account identity on the claim; the key
+cannot make an otherwise anonymous bearer claim persistent. If that key is
+lost, the visitor can sign in with the provider identity already bound to the
+claim and register a replacement key. Visitor ZeroTier NodeID association is
+not implemented. Do not infer a visitor identity from an arbitrary IP
 address. Keep provider credentials and reusable account tokens out of invite
 URLs. Copyright-sensitive assets must not be published to a public CDN. See
 [visitor identity and world-local state](visitor-identity-and-world-state.md)

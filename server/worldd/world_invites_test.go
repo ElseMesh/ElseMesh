@@ -33,6 +33,16 @@ func TestWorldInviteTicketWireFormat(t *testing.T) {
 	}
 }
 
+func TestWorldInviteBearerLifetimeCannotExceed24Hours(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	if _, err := createWorldInvite(filepath.Join(t.TempDir(), "world"), "8e23729743", 1, now.Add(24*time.Hour+time.Second), now); err == nil {
+		t.Fatal("world invite accepted a bearer lifetime longer than 24 hours")
+	}
+	if _, err := createWorldInvite(filepath.Join(t.TempDir(), "world"), "8e23729743", 1, now.Add(24*time.Hour), now); err != nil {
+		t.Fatalf("world invite rejected the maximum 24-hour bearer lifetime: %v", err)
+	}
+}
+
 func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "world")
 	now := time.Unix(1_800_000_000, 0)
@@ -119,7 +129,7 @@ func TestBrowserKeyCannotAuthenticateClaimedInvite(t *testing.T) {
 	}
 }
 
-func TestBoundIdentityCanReplaceBrowserKeyButKeyAloneCannotReturn(t *testing.T) {
+func TestBoundIdentityAllowsBrowserContinuityAndKeyReplacement(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "world")
 	now := time.Unix(1_800_000_000, 0)
 	code, err := createWorldInvite(dataDir, "8e23729743", 10, now.Add(24*time.Hour), now)
@@ -132,11 +142,20 @@ func TestBoundIdentityCanReplaceBrowserKeyButKeyAloneCannotReturn(t *testing.T) 
 	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, subject, keyA, now.Add(time.Second)); err != nil || player != 10 || !authenticated {
 		t.Fatalf("account-bound admission = player %d authenticated %t err %v", player, authenticated, err)
 	}
-	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyA, now.Add(25*time.Hour)); err == nil {
-		t.Fatal("bound browser key authenticated without the bound account")
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyA, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
+		t.Fatalf("previously linked browser key could not restore access: player %d authenticated %t err %v", player, authenticated, err)
+	}
+	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyB, now.Add(25*time.Hour)); err == nil {
+		t.Fatal("an unlinked browser key authenticated the bound invite")
 	}
 	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, subject, keyB, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
 		t.Fatalf("bound account could not restore access on a new browser: player %d authenticated %t err %v", player, authenticated, err)
+	}
+	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyA, now.Add(25*time.Hour)); err == nil {
+		t.Fatal("replaced browser key remained authorized")
+	}
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", code, "", keyB, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
+		t.Fatalf("replacement browser key did not provide account continuity: player %d authenticated %t err %v", player, authenticated, err)
 	}
 }
 
