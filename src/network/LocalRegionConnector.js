@@ -204,7 +204,7 @@ async function parseByteRangeResponse( response ) {
 }
 
 export class LocalRegionConnector {
-	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, createWorldConnector = options => new WorldConnector( options ) } ) {
+	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, createWorldConnector = options => new WorldConnector( options ) } ) {
 		this.localOnly = ! remoteRequest;
 		this.presenceEnabled = Boolean( worldId );
 		this.dynamicRegions = true;
@@ -217,6 +217,10 @@ export class LocalRegionConnector {
 		this.inviteTicket = inviteTicket;
 		this.accountSessionToken = accountSessionToken;
 		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
+		this.contentCapability = contentCapability;
+		this.contentCapabilityExpiresAt = contentCapabilityExpiresAt;
+		this.inviteIdentityAuthenticated = inviteIdentityAuthenticated;
+		this.visitorIdentity = visitorIdentity;
 		this.zeroTierNodeId = zeroTierNodeId;
 		this.zeroTierNetworkId = zeroTierNetworkId;
 		this.zeroTierGateway = zeroTierGateway;
@@ -224,7 +228,6 @@ export class LocalRegionConnector {
 		this.remoteRequest = remoteRequest;
 		this.regionTransport = null;
 		this.ownerManifest = ownerManifest;
-		this.contentCapability = '';
 		this.directory = directory;
 		this.createWorldConnector = createWorldConnector;
 		this.worldId = '';
@@ -268,9 +271,10 @@ export class LocalRegionConnector {
 		this.diskWriteFlushTimer = null;
 	}
 
-	setContentCapability( capability ) {
+	setContentCapability( capability, expiresAtSeconds = 0 ) {
 		requireValue( this.presenceEnabled && typeof capability === 'string' && /^[a-f0-9]{64}$/.test( capability ), 'World content capability is invalid' );
 		this.contentCapability = capability;
+		this.contentCapabilityExpiresAt = Number.isFinite( expiresAtSeconds ) ? expiresAtSeconds * 1000 : 0;
 	}
 
 	setRegionTransport( connector ) {
@@ -1349,6 +1353,7 @@ export class LocalRegionConnector {
 	close() {
 		this.closed = true;
 		this.contentCapability = '';
+		this.contentCapabilityExpiresAt = 0;
 		this.assets.clear();
 		this.assetBytes = 0;
 		this.assetRanges.clear();

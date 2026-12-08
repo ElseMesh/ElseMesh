@@ -112,17 +112,24 @@ The public entry point is an ElseMesh invitation URL such as
 `https://elsemesh.org/?invite=<ticket>`. The versioned `i1-` ticket contains
 the owner's 10-hex ZeroTier HostID and a cryptographically random 128-bit
 secret. `worldd` stores only a SHA-256 verifier with the player number,
-expiration, revocation state, and optional world-scoped visitor identity. The
-default ticket lifetime is 24 hours. Before identity binding, it admits only
-while unexpired. A visitor who signs in with the supported Google account flow
-while the ticket is valid binds that ticket to a world-scoped account identity;
-the same account can then reuse the code after its expiry. Another account
-cannot. The account session token is sent directly to `worldd` over the
-existing world connection and is never placed in the URL. This does not yet
-implement Facebook login or visitor ZeroTier NodeID association. The intended
-NodeID lookup uses libzt's authenticated source-peer statistics for traffic
-that actually traverses its ZeroTier transport; it must not infer identity
-from an arbitrary IP address or public Internet connection.
+expiration, revocation state, optional world-scoped provider subject, and the
+fingerprint of the browser key that claimed it. The default ticket lifetime is
+24 hours. Every hosted world is private from startup; there is no
+public-by-default mode. `worldd` gates manifest, package, region and presence
+requests behind an issued capability. A valid
+bearer ticket can authorize package delivery for up to 24 hours; it does not
+by itself admit a player. Game admission requires either a fresh challenge
+signed by the non-extractable browser key or a verified provider identity. The
+same key can reuse its claim after ticket expiry. If that key is lost, a
+previously linked and freshly verified Google identity can authorize its
+replacement; claims made without a provider link cannot be recovered after key
+loss. Invite clients fetch package bytes from worldd rather than a public CDN.
+Copyright-sensitive assets must not be published at a public CDN URL, since a
+static CDN cannot enforce worldd's identity checks. The account session token
+is sent directly to `worldd` over the existing world connection and is never
+placed in the URL. Facebook/Telegram login and visitor ZeroTier NodeID
+association are not implemented. Do not infer identity from an arbitrary IP
+address or public Internet connection.
 
 **Roadmap — 0% done — compact, identity-bound invites:** the normal owner
 workflow is to pre-register one or more verified authentication methods on a
@@ -177,7 +184,7 @@ flowchart LR
     Tunnel[World host HTTPS/WSS gateway<br/>Cloudflare Tunnel or local gateway]
     Worldd[worldd<br/>world-aware content coordinator<br/>and live state authority]
     Accountd[accountd<br/>Google account identity]
-    CDN[HTTPS CDN<br/>explicitly publishable assets]
+    CDN[HTTPS CDN<br/>future, admission-gated]
 
     Browser -->|GET app| Pages
     Browser -->|GET HostID provider record| Resolver
@@ -187,12 +194,21 @@ flowchart LR
     Browser <-->|direct WebRTC data channel over UDP| Worldd
     Browser -->|optional direct ZeroTier TCP gateway| Worldd
     Worldd -->|signed manifest, asset IDs, URLs and streaming bounds| Browser
-    Browser -->|fetch selected bytes when cdnURL is present| CDN
+    Browser -->|future: fetch bytes with verified admission| CDN
     Browser -->|presence, doors, vehicles and live world state| Worldd
     Worldd -->|reverse proxy for account API requests| Accountd
     Browser -->|invite ticket plus short-lived session token| Worldd
     Worldd -->|resolve world-scoped visitor identity over loopback| Accountd
 ```
+
+Hosted-world content is private by default. A CDN URL may be used only when
+the CDN validates the same invite capability or a destination-accepted portal
+grant before serving the immutable object. A URL, digest, provider record,
+signed manifest, or client-reported portal route does not grant access. The
+current client skips CDN delivery for invite launches; the protected shared
+CDN path remains roadmap work. Portal handoff authorization is also not yet
+implemented, so portal previews into private destinations currently fail
+closed until the source-session proof and destination policy check are added.
 
 When a host enables supervised `accountd`, `worldd` exposes only the broker's
 browser API paths through the same public HTTPS/WSS gateway and forwards them to

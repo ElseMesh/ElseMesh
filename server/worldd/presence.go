@@ -407,6 +407,14 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		return peerResponse{}, errors.New("unsupported_presence_request")
 	}
 	if request.Type == "presence.update" {
+		if d.inviteProtectionEnabled() {
+			if !d.validInviteContentToken(request.ContentCapability, request.presenceKey, now) {
+				return peerResponse{}, errors.New("invite_auth_required")
+			}
+			if _, identityAuthenticated := d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now); !identityAuthenticated {
+				return peerResponse{}, errors.New("visitor_identity_required")
+			}
+		}
 		if err := validatePlayerPose(request.Pose); err != nil {
 			return peerResponse{}, err
 		}
@@ -427,32 +435,12 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 			return peerResponse{}, err
 		}
 	}
-	var invitePlayerNumber *uint16
 	if request.Type == "presence.update" && request.InviteTicket != "" {
-		if d.inviteDataDir == "" || d.zeroTierNodeID == "" {
-			return peerResponse{}, errors.New("invite_invalid")
-		}
-		visitorSubject := ""
-		var inviteErr error
-		if request.AccountSessionToken != "" {
-			visitorSubject, inviteErr = d.resolveWorldVisitorSubject(d.world.WorldID, request.AccountSessionToken)
-			if inviteErr != nil {
-				if errors.Is(inviteErr, errAccountServiceUnavailable) {
-					return peerResponse{}, errAccountServiceUnavailable
-				}
-				return peerResponse{}, errAccountSessionInvalid
-			}
-		}
-		var playerNumber uint16
-		if visitorSubject != "" {
-			playerNumber, inviteErr = bindWorldInviteVisitor(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, visitorSubject, now)
-		} else {
-			playerNumber, inviteErr = validateWorldInvite(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, "", now)
-		}
-		if inviteErr != nil {
-			return peerResponse{}, errors.New("invite_invalid")
-		}
-		invitePlayerNumber = &playerNumber
+		return peerResponse{}, errors.New("invite_admission_required")
+	}
+	var invitePlayerNumber *uint16
+	if request.Type == "presence.update" && request.ContentCapability != "" {
+		invitePlayerNumber, _ = d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now)
 	}
 	var checkedPrior playerPresence
 	checkedPriorExists := false
@@ -600,7 +588,7 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		players = append(players, p)
 	}
 	sort.Slice(players, func(i, j int) bool { return players[i].ID < players[j].ID })
-	return peerResponse{Type: "presence", WorldID: d.world.WorldID, RequestID: request.RequestID, PlayerID: request.presenceKey, Players: players, DoorStates: d.doorStateSnapshotLocked(), ContentCapability: contentCapability}, nil
+	return peerResponse{Type: "presence", WorldID: d.world.WorldID, RequestID: request.RequestID, PlayerID: request.presenceKey, Players: players, DoorStates: d.doorStateSnapshotLocked(), ContentCapability: contentCapability, ContentCapabilityExpiresAt: now.Add(presenceTTL).Unix()}, nil
 }
 
 func (d *daemon) presenceSpawnFootPosition() []float64 {
@@ -658,7 +646,7 @@ func (d *daemon) presenceCapsulesOverlap(a, b []float64) bool {
 func bindPresenceRequest(message *gatewayMessage, gatewayID, session string) {
 	message.PresenceSession = ""
 	message.presenceKey = ""
-	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "world.door.set" || message.Type == "region.get") && presenceSessionPattern.MatchString(session) {
+	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "visitor.challenge" || message.Type == "invite.admit" || message.Type == "manifest.get" || message.Type == "role-revocations.get" || message.Type == "asset.get" || message.Type == "world.door.set" || message.Type == "region.get") && presenceSessionPattern.MatchString(session) {
 		message.PresenceSession = session
 		message.presenceKey = presenceKey(gatewayID, session)
 	}

@@ -32,6 +32,19 @@ still require destination visitor capacity. The source and runtime document
 protocols are now `elsemesh.world-source/1` and `elsemesh.world/1`; these
 versions describe structure, not authored world-content revisions.
 
+## Private hosted-world admission
+
+- **50% done — Closed-by-default invite admission:** `worldd` now treats every
+  hosted world as private, including worlds with no invite file. Gateway
+  manifest and asset requests require an invite content capability; HTTP
+  manifest and asset routes do too. Gameplay presence still requires a
+  recognized visitor identity. The authenticated portal handoff is **0% done**:
+  portal preview currently fetches destination content before crossing, and
+  portal route data is not proof of source-world membership. Implement the
+  source-signed, session-bound introduction plus destination trust/policy check
+  before allowing portal-only entry. Do not make a destination public to keep
+  portal previews working.
+
 Focused spawn, presence-session, source-manifest, portal, proposal, and
 directory-signature tests pass. The complete Go worldd suite passes with
 `go test -ldflags='-checklinkname=0' ./... -count=1`; the secure WSS gateway/cache end-to-end test passes with two live visitors
@@ -455,7 +468,7 @@ they did not verify current client rendering or remote/NAT reachability.
 ### 6. Add optional account features without changing world ownership
 
 - **80% done — Optional account linking:** the account and role security contract is recorded in [account-roles.md](account-roles.md). The opt-in `accountd` broker verifies Google ID tokens and binds sign-in to a browser account Ed25519 key; the conditional sign-in/key controls are wired into the app UI. A service-supervisor option starts `accountd` as a separate child, waits for health, and restarts the service group if it exits. `worldd` now proxies only the browser-facing account API paths through the world's HTTPS gateway, and the client can derive the broker URL from its connected provider. The host still needs to enable supervised `accountd`; live Google sign-in and invite binding through that proxy remain unverified.
-- **0% done — Persistent `elsemesh.org` account session:** replace the in-memory bearer session for returning browser visits with a secure, revocable cookie scoped to `elsemesh.org`. The login/session endpoint must be served from that origin or a subdomain because a world gateway cannot set a cookie for `elsemesh.org`. Verify session expiry, logout/revocation, and invite reuse after the 24-hour bearer ticket expires without repeating provider login.
+- **30% done — Returning invite recognition and key recovery:** the browser now signs a fresh world-scoped challenge with its non-extractable IndexedDB Ed25519 key, and `worldd` binds that key fingerprint to the claimed invite. A previously bound Google identity can authorize replacing the key after browser storage loss. Source implementation is in place, but integration verification, failure/recovery UX, and Facebook/Telegram provider support remain. Cookies are not required for this invite return path; account sessions stay in memory.
 - **80% done — Account-independent worlds and role tools:** keep worlds and node identities usable without a Google account. Owner-signed role and revocation validators plus `--sign-role-grant` and `--sign-role-revocations` commands are implemented. `worldd` accepts, persists, and serves owner-signed revocation state per node; configured `--role-state-from` peers synchronize newer signed states over libp2p while preserving increasing serials across restarts. The owner-only `POST /api/world/proposals` inbox consumes `world.content.edit` grants, requires fresh revocation state, and stores unsigned proposals privately for owner review. Local owner-only listing, patch export, and explicit reviewed-source publication are implemented. Remote manifest/asset writes, portal and role management UI, proposal review UI, durable rejection history, and automatic source-currentness checks remain unimplemented.
 
 ## Avatar complexity budget verification (2026-10-10)

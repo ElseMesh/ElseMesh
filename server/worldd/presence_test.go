@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -15,6 +19,32 @@ import (
 	libp2p "github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/peerstore"
 )
+
+func presenceTestAdmitInvite(t *testing.T, d *daemon, code, accountToken string, now time.Time) (string, string, bool, error) {
+	t.Helper()
+	session, err := newPresenceSession()
+	if err != nil {
+		return "", "", false, err
+	}
+	request := gatewayMessage{Type: "invite.admit", WorldID: d.world.WorldID, InviteTicket: code, AccountSessionToken: accountToken}
+	bindPresenceRequest(&request, d.host.ID().String(), session)
+	if accountToken == "" {
+		challenge, challengeErr := d.issueVisitorChallenge(request, now)
+		if challengeErr != nil {
+			return "", "", false, challengeErr
+		}
+		publicKey, privateKey, keyErr := ed25519.GenerateKey(rand.Reader)
+		if keyErr != nil {
+			return "", "", false, keyErr
+		}
+		proof := ed25519.Sign(privateKey, visitorProofMessage(d.world.WorldID, challenge.VisitorChallengeID, challenge.VisitorNonce))
+		request.VisitorChallengeID = challenge.VisitorChallengeID
+		request.VisitorPublicKey = base64.RawURLEncoding.EncodeToString(publicKey)
+		request.VisitorProof = base64.RawURLEncoding.EncodeToString(proof)
+	}
+	reply, err := d.admitInvite(request, now)
+	return session, reply.ContentCapability, reply.IdentityAuthenticated, err
+}
 
 func presenceTestDaemon(t *testing.T) *daemon {
 	t.Helper()
@@ -108,11 +138,11 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	}
 	pose := presenceTestPose()
 	pose.Position = []float64{0, 1.38, 8}
-	session, err := newPresenceSession()
-	if err != nil {
-		t.Fatal(err)
+	session, capability, authenticated, err := presenceTestAdmitInvite(t, d, code, "", now)
+	if err != nil || !authenticated {
+		t.Fatalf("browser-key invite authentication failed: authenticated=%t err=%v", authenticated, err)
 	}
-	join := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), InviteTicket: code}
+	join := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), ContentCapability: capability}
 	bindPresenceRequest(&join, d.host.ID().String(), session)
 	if _, err := d.presenceRequest(join, now); err != nil {
 		t.Fatalf("valid invite did not admit player: %v", err)
@@ -125,9 +155,13 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	other := presenceTestDaemon(t)
 	other.inviteDataDir = t.TempDir()
 	other.zeroTierNodeID = d.zeroTierNodeID
-	bad := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), InviteTicket: "invalid-ticket"}
-	bindPresenceRequest(&bad, other.host.ID().String(), session)
-	if _, err := other.presenceRequest(bad, now); err == nil || err.Error() != "invite_invalid" {
+	bad := gatewayMessage{Type: "invite.admit", WorldID: other.world.WorldID, InviteTicket: "invalid-ticket"}
+	badSession, sessionErr := newPresenceSession()
+	if sessionErr != nil {
+		t.Fatal(sessionErr)
+	}
+	bindPresenceRequest(&bad, other.host.ID().String(), badSession)
+	if _, err := other.admitInvite(bad, now); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("invalid ticket error = %v, want invite_invalid", err)
 	}
 }
@@ -154,11 +188,14 @@ func TestPresenceBindsInviteToAuthenticatedWorldAccountAndAllowsExpiredReuse(t *
 	join := func(d *daemon, at time.Time, accountToken string) error {
 		pose := presenceTestPose()
 		pose.Position = []float64{0, 1.38, 8}
-		session, sessionErr := newPresenceSession()
-		if sessionErr != nil {
-			return sessionErr
+		session, capability, authenticated, authErr := presenceTestAdmitInvite(t, d, code, accountToken, at)
+		if authErr != nil {
+			return authErr
 		}
-		request := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), InviteTicket: code, AccountSessionToken: accountToken}
+		if !authenticated {
+			return errors.New("visitor_identity_required")
+		}
+		request := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), ContentCapability: capability}
 		bindPresenceRequest(&request, d.host.ID().String(), session)
 		_, requestErr := d.presenceRequest(request, at)
 		return requestErr

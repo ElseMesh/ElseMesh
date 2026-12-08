@@ -15,10 +15,12 @@ invitation-code entries establish new destination sessions under that world's
 policy; the source handles explicit leave or inactivity expiry. There is no
 globally exclusive cross-world membership or required two-owner commit.
 
-Current `playerId` values are session-derived and cannot recognize a
-returning visitor. The intended stable, verifiable visitor identity would
-let each world reconnect visitors with **that world's** own saved scores,
-inventory or progression. Those records do not transfer between worlds.
+Current `playerId` values are session-derived and cannot recognize a returning
+visitor or restore gameplay state. An invited browser can prove the same
+IndexedDB-held key to its `worldd` and reuse its claimed invite after expiry;
+this key binding is only an admission identity and does not yet restore saved
+scores, inventory or progression. Each world retains authority over any future
+saved records, and those records do not transfer between worlds.
 See [visitor identity and world-local state](visitor-identity-and-world-state.md).
 
 ## Connection and ownership

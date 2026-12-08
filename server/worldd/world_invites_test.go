@@ -95,13 +95,11 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	}
 }
 
-func TestWorldInvitePrunesExpiredAndMigratesBoundClaims(t *testing.T) {
+func TestWorldInviteInvalidatesPreviousProtocol(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
-	expired := worldInviteRecord{PlayerNumber: 3, CreatedAt: now.Add(-48 * time.Hour).Unix(), ExpiresAt: now.Add(-24 * time.Hour).Unix()}
-	claimed := worldInviteRecord{PlayerNumber: 4, CreatedAt: now.Add(-48 * time.Hour).Unix(), ExpiresAt: now.Add(-24 * time.Hour).Unix(), BoundVisitor: "account:world:alice"}
-	legacy := worldInviteStore{Protocol: worldInviteProtocolV2, Invites: map[string]worldInviteRecord{"expired": expired, "claimed": claimed}}
-	contents, err := json.Marshal(legacy)
+	previous := worldInviteStore{Protocol: "elsemesh.world-invites/3", Invites: map[string]worldInviteRecord{}}
+	contents, err := json.Marshal(previous)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +107,7 @@ func TestWorldInvitePrunesExpiredAndMigratesBoundClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := pruneExpiredWorldInvites(dataDir, now); err != nil {
-		t.Fatal(err)
+		t.Fatalf("reset previous invite protocol: %v", err)
 	}
 	contents, err = os.ReadFile(filepath.Join(dataDir, "invites.json"))
 	if err != nil {
@@ -119,8 +117,8 @@ func TestWorldInvitePrunesExpiredAndMigratesBoundClaims(t *testing.T) {
 	if err := json.Unmarshal(contents, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Protocol != worldInviteProtocol || len(got.Invites) != 0 || got.Claims["claimed"].BoundVisitor != claimed.BoundVisitor {
-		t.Fatalf("migrated/pruned invite store = %+v", got)
+	if got.Protocol != worldInviteProtocol || len(got.Invites) != 0 || len(got.Claims) != 0 {
+		t.Fatalf("old invite data was not invalidated: %+v", got)
 	}
 }
 

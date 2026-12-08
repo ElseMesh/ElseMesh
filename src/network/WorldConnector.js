@@ -211,7 +211,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
@@ -230,6 +230,7 @@ export class WorldConnector {
 		this.pendingInviteTicket = this.inviteTicket;
 		this.accountSessionToken = accountSessionToken;
 		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
+		this.visitorIdentity = visitorIdentity;
 		this.zeroTierGateway = zeroTierGateway ? new URL( zeroTierGateway ).origin : '';
 		this.zeroTierNodeRecord = zeroTierNodeRecord;
 		this.nodeId = nodeId || '';
@@ -240,7 +241,9 @@ export class WorldConnector {
 		this.chunkBytes = chunkBytes;
 		this.loadWorldProviders = loadWorldProviders;
 		this.manifest = null;
-		this.contentCapability = '';
+		this.contentCapability = contentCapability;
+		this.contentCapabilityExpiresAt = contentCapabilityExpiresAt;
+		this.inviteIdentityAuthenticated = inviteIdentityAuthenticated;
 		this.assets = new Map();
 		this.assetDownloads = new Map();
 		this.unavailableProviders = new Set();
@@ -276,7 +279,10 @@ export class WorldConnector {
 				this.zeroTierNodeId = locator.zeroTierNodeId;
 				this.zeroTierNetworkId = locator.zeroTierNetworkId;
 			}
-			try { return await this.#fetchManifest( providerSignal ); }
+			try {
+				await this.#ensureInviteAuthorization( providerSignal );
+				return await this.#fetchManifest( providerSignal );
+			}
 			catch ( error ) {
 				if ( signal?.aborted ) throw signal.reason || error;
 				lastError = error;
@@ -364,9 +370,8 @@ export class WorldConnector {
 	async updatePresence( pose, { signal, spawnCandidates } = {} ) {
 		validatePresencePose( pose );
 		if ( spawnCandidates !== undefined && ( ! Array.isArray( spawnCandidates ) || spawnCandidates.length < 1 || spawnCandidates.length > 1024 || spawnCandidates.some( ( position ) => ! Array.isArray( position ) || position.length !== 3 || ! position.every( ( value ) => Number.isFinite( value ) && Math.abs( value ) <= 100000 ) ) ) ) throw new Error( 'Invalid world spawn candidates' );
-		const inviteTicket = this.pendingInviteTicket || this.inviteIdentityBindingPending ? this.inviteTicket : '';
-		const accountSessionToken = inviteTicket && this.inviteIdentityBindingPending ? this.accountSessionToken : '';
-		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ), ...( inviteTicket ? { inviteTicket } : {} ), ...( accountSessionToken ? { accountSessionToken } : {} ) }, { signal } );
+		await this.#ensureInviteAuthorization( signal );
+		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ) }, { signal } );
 		invariant( reply.type === 'presence' && reply.worldId === this.worldId && typeof reply.playerId === 'string' && Array.isArray( reply.players ), 'Invalid player presence response' );
 		this.pendingInviteTicket = '';
 		this.inviteIdentityBindingPending = false;
@@ -374,13 +379,49 @@ export class WorldConnector {
 			invariant( typeof reply.contentCapability === 'string' && /^[a-f0-9]{64}$/.test( reply.contentCapability ), 'Invalid world content capability' );
 			this.contentCapability = reply.contentCapability;
 		}
+		if ( Number.isFinite( reply.contentCapabilityExpiresAt ) ) this.contentCapabilityExpiresAt = reply.contentCapabilityExpiresAt * 1000;
 		return reply;
+	}
+
+	async #ensureInviteAuthorization( signal ) {
+		if ( ! this.inviteTicket || this.contentCapability && this.contentCapabilityExpiresAt > Date.now() + 15000 && this.inviteIdentityAuthenticated && ! this.inviteIdentityBindingPending ) return;
+		invariant( isWorldID( this.worldId ), 'Invite authentication requires a resolved world ID' );
+		this.visitorIdentity?.configureForConnector?.( this );
+		let proof = {};
+		if ( this.visitorIdentity?.createWorldVisitorProof ) {
+			try {
+				const challenge = await this.#request( { type: 'visitor.challenge' }, { signal } );
+				invariant( challenge.type === 'visitor.challenge' && challenge.worldId === this.worldId, 'Invalid world visitor challenge response' );
+				proof = await this.visitorIdentity.createWorldVisitorProof( this.worldId, challenge );
+			} catch ( error ) {
+				if ( signal?.aborted ) throw signal.reason || error;
+				if ( this.inviteIdentityBindingPending && this.accountSessionToken ) throw error;
+			}
+		}
+		let reply;
+		try {
+			reply = await this.#request( { type: 'invite.admit', inviteTicket: this.inviteTicket, ...proof, ...( this.inviteIdentityBindingPending && this.accountSessionToken ? { accountSessionToken: this.accountSessionToken } : {} ) }, { signal } );
+		} catch ( error ) {
+			if ( signal?.aborted ) throw signal.reason || error;
+			if ( error.code !== 'INVITE_INVALID' || this.visitorIdentity?.signedIn || ! this.visitorIdentity?.config || typeof globalThis.confirm !== 'function' || ! globalThis.confirm( 'This invite may have expired. Sign in with Google to recover access if this invite was previously linked to that account?' ) ) throw error;
+			await this.visitorIdentity.signIn();
+			this.accountSessionToken = this.visitorIdentity.sessionToken;
+			this.inviteIdentityBindingPending = true;
+			return this.#ensureInviteAuthorization( signal );
+		}
+		invariant( reply.type === 'invite.admitted' && reply.worldId === this.worldId && typeof reply.contentCapability === 'string' && /^[a-f0-9]{64}$/.test( reply.contentCapability ) && Number.isSafeInteger( reply.contentCapabilityExpiresAt ) && typeof reply.identityAuthenticated === 'boolean', 'World rejected invite authentication' );
+		this.contentCapability = reply.contentCapability;
+		this.contentCapabilityExpiresAt = reply.contentCapabilityExpiresAt * 1000;
+		this.inviteIdentityAuthenticated = reply.identityAuthenticated;
+		this.pendingInviteTicket = '';
+		this.inviteIdentityBindingPending = false;
 	}
 
 	async leavePresence( { signal } = {} ) {
 		const reply = await this.#request( { type: 'presence.leave' }, { signal } );
 		invariant( reply.type === 'presence' && reply.worldId === this.worldId, 'Invalid presence departure response' );
 		this.contentCapability = '';
+		this.contentCapabilityExpiresAt = 0;
 		return reply;
 	}
 
@@ -511,7 +552,7 @@ export class WorldConnector {
 	}
 
 	async #downloadAsset( assetId, asset, signal ) {
-		if ( asset.cdnURL ) {
+		if ( asset.cdnURL && ! this.inviteTicket ) {
 			const startedAt = performance.now();
 			try {
 				const bytes = await fetchWorldAssetFromCDN( asset, { signal } );
@@ -814,6 +855,7 @@ export class WorldConnector {
 
 	async #request( message, { signal, directOnly = false } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
+		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );
@@ -1071,6 +1113,7 @@ export class WorldConnector {
 	close() {
 		this.#closeRTC( new Error( 'World connector closed' ) );
 		this.contentCapability = '';
+		this.contentCapabilityExpiresAt = 0;
 		this.socket?.close();
 		this.webTransport?.close();
 		this.socket = null;
@@ -1266,10 +1309,14 @@ async function requestWebTransport( session, message, signal ) {
 }
 
 export function worldResponseError( response ) {
-	const message = response.code === 'invite_invalid' ? 'This invite is invalid or expired.' : response.error || response.code || 'World request failed';
+	const code = response.code || response.error;
+	const message = code === 'invite_invalid' ? 'This invite is invalid or expired.'
+		: code === 'invite_auth_required' ? 'Authenticate with this invite before the world can send its manifest or package content.'
+		: code === 'visitor_identity_required' ? 'This invite can download its package while valid, but entering the game requires a saved browser key or a linked sign-in.'
+		: response.error || response.code || 'World request failed';
 	const error = new Error( message );
 	error.gatewayResponse = true;
-	if ( typeof response.code === 'string' ) error.code = response.code === 'invite_invalid' ? 'INVITE_INVALID' : response.code;
+	if ( typeof code === 'string' ) error.code = code === 'invite_invalid' ? 'INVITE_INVALID' : code;
 	return error;
 }
 

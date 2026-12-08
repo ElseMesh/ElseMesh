@@ -594,7 +594,7 @@ limits.
 A ThruHold is an independently owned, signed world. Its owner publishes the
 world's content, portals, and default participation policy. The owner also
 governs local visitor presence, avatar/vehicle moderation and any scores,
-inventory or progression. A future stable, verifiable visitor identity
+inventory or progression. Invite claims now use a stable, verifiable browser-key identity; a persistent player profile and saved gameplay state remain future work.
 should let returning visitors reclaim **that world's** records; the current
 session-derived player ID does not. There is no required exclusive
 cross-world membership. See

@@ -219,9 +219,10 @@ export class AppUI {
 				for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
 			};
 			const account = app.accountClient || new AccountClient( accountConfig );
+			account.configureForConnector?.( app.worldConnector );
 			account.onChange = updateAccountConnectors;
 			accountFolder.addInfo( { label: 'Status', get: () => account.status } );
-			accountFolder.addInfo( { label: 'Invite identity', get: () => app.worldConnector?.inviteTicket ? 'Sign in while this invite is active to keep using its code after expiry.' : 'No account-bound invite is active.' } );
+			accountFolder.addInfo( { label: 'Invite recovery', get: () => app.worldConnector?.inviteTicket ? 'This browser key keeps the invite working after expiry. Sign in with Google to recover if browser storage is lost.' : 'No invited world is active.' } );
 			const signIn = accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
 				try { await account.signIn(); }
 				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }

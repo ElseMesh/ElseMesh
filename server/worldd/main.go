@@ -84,6 +84,8 @@ type daemon struct {
 	proposalMu             sync.Mutex
 	presenceMu             sync.Mutex
 	players                map[string]playerPresence
+	visitorChallenges      map[string]visitorChallenge
+	inviteContentTokens    map[string]inviteContentToken
 	doorStates             map[string]worldDoorState
 	browserHostsMu         sync.RWMutex
 	browserHosts           map[string]*browserHostSession
@@ -1482,11 +1484,19 @@ func (d *daemon) handleManifest(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if d.inviteProtectionEnabled() {
+		authorization := strings.TrimSpace(r.Header.Get("Authorization"))
+		capability := strings.TrimPrefix(authorization, "Bearer ")
+		if capability == authorization || !d.validInviteContentToken(capability, "", time.Now()) {
+			http.Error(w, "invite authentication required", http.StatusUnauthorized)
+			return
+		}
+	}
 	if !d.canServeWorldManifest(time.Now()) {
 		http.Error(w, "this node is not authorized to serve the world manifest", http.StatusForbidden)
 		return
 	}
-	w.Header().Set("Cache-Control", "public, max-age=30, must-revalidate")
+	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"document": d.manifest, "authorityLease": d.currentAuthorityLease()})
 }
 
@@ -1594,6 +1604,14 @@ func collectProviders(local peer.ID, localCanServe bool, discovered []peer.AddrI
 }
 
 func (d *daemon) handleAsset(w http.ResponseWriter, r *http.Request) {
+	if d.inviteProtectionEnabled() {
+		authorization := strings.TrimSpace(r.Header.Get("Authorization"))
+		capability := strings.TrimPrefix(authorization, "Bearer ")
+		if capability == authorization || !d.validInviteContentToken(capability, "", time.Now()) {
+			http.Error(w, "invite authentication required", http.StatusUnauthorized)
+			return
+		}
+	}
 	if !d.canServeAssets(time.Now()) {
 		http.Error(w, "this node is not authorized to cache world content", http.StatusForbidden)
 		return
@@ -1729,6 +1747,10 @@ type gatewayMessage struct {
 	Pose                *playerPose `json:"pose,omitempty"`
 	InviteTicket        string      `json:"inviteTicket,omitempty"`
 	AccountSessionToken string      `json:"accountSessionToken,omitempty"`
+	ContentCapability   string      `json:"contentCapability,omitempty"`
+	VisitorChallengeID  string      `json:"visitorChallengeId,omitempty"`
+	VisitorPublicKey    string      `json:"visitorPublicKey,omitempty"`
+	VisitorProof        string      `json:"visitorProof,omitempty"`
 	SpawnCandidates     [][]float64 `json:"spawnCandidates,omitempty"`
 	DoorID              string      `json:"doorId,omitempty"`
 	DoorOpen            *bool       `json:"open,omitempty"`
@@ -1753,33 +1775,37 @@ type gatewayMessage struct {
 }
 
 type peerResponse struct {
-	PlayerID            string            `json:"playerId,omitempty"`
-	NodeID              string            `json:"nodeId,omitempty"`
-	TargetPeerID        string            `json:"targetPeerId,omitempty"`
-	ManifestProtocol    string            `json:"manifestProtocol,omitempty"`
-	Players             []playerPresence  `json:"players,omitempty"`
-	DoorStates          []worldDoorState  `json:"doorStates,omitempty"`
-	Type                string            `json:"type"`
-	WorldID             string            `json:"worldId,omitempty"`
-	RequestID           string            `json:"requestId,omitempty"`
-	Document            *signedDocument   `json:"document,omitempty"`
-	RoleRevocations     *signedDocument   `json:"roleRevocations,omitempty"`
-	AuthorityLease      *signedDocument   `json:"authorityLease,omitempty"`
-	AssetID             string            `json:"assetId,omitempty"`
-	Offset              int64             `json:"offset"`
-	Total               int64             `json:"total,omitempty"`
-	Chunk               string            `json:"chunk,omitempty"`
-	Error               string            `json:"error,omitempty"`
-	SDP                 string            `json:"sdp,omitempty"`
-	ContentCapability   string            `json:"contentCapability,omitempty"`
-	RegionStatus        int               `json:"regionStatus,omitempty"`
-	RegionHeaders       map[string]string `json:"regionHeaders,omitempty"`
-	RegionBody          string            `json:"regionBody,omitempty"`
-	RegionBodyLength    int               `json:"regionBodyLength,omitempty"`
-	RegionBodyChunks    int               `json:"regionBodyChunks,omitempty"`
-	RegionBodyChunkSize int               `json:"regionBodyChunkSize,omitempty"`
-	RegionChunkIndex    *int              `json:"regionChunkIndex,omitempty"`
-	RegionBodyChunk     string            `json:"regionBodyChunk,omitempty"`
+	PlayerID                   string            `json:"playerId,omitempty"`
+	NodeID                     string            `json:"nodeId,omitempty"`
+	TargetPeerID               string            `json:"targetPeerId,omitempty"`
+	ManifestProtocol           string            `json:"manifestProtocol,omitempty"`
+	Players                    []playerPresence  `json:"players,omitempty"`
+	DoorStates                 []worldDoorState  `json:"doorStates,omitempty"`
+	Type                       string            `json:"type"`
+	WorldID                    string            `json:"worldId,omitempty"`
+	RequestID                  string            `json:"requestId,omitempty"`
+	Document                   *signedDocument   `json:"document,omitempty"`
+	RoleRevocations            *signedDocument   `json:"roleRevocations,omitempty"`
+	AuthorityLease             *signedDocument   `json:"authorityLease,omitempty"`
+	AssetID                    string            `json:"assetId,omitempty"`
+	Offset                     int64             `json:"offset"`
+	Total                      int64             `json:"total,omitempty"`
+	Chunk                      string            `json:"chunk,omitempty"`
+	Error                      string            `json:"error,omitempty"`
+	SDP                        string            `json:"sdp,omitempty"`
+	ContentCapability          string            `json:"contentCapability,omitempty"`
+	ContentCapabilityExpiresAt int64             `json:"contentCapabilityExpiresAt,omitempty"`
+	VisitorChallengeID         string            `json:"visitorChallengeId,omitempty"`
+	VisitorNonce               string            `json:"visitorNonce,omitempty"`
+	IdentityAuthenticated      bool              `json:"identityAuthenticated,omitempty"`
+	RegionStatus               int               `json:"regionStatus,omitempty"`
+	RegionHeaders              map[string]string `json:"regionHeaders,omitempty"`
+	RegionBody                 string            `json:"regionBody,omitempty"`
+	RegionBodyLength           int               `json:"regionBodyLength,omitempty"`
+	RegionBodyChunks           int               `json:"regionBodyChunks,omitempty"`
+	RegionBodyChunkSize        int               `json:"regionBodyChunkSize,omitempty"`
+	RegionChunkIndex           *int              `json:"regionChunkIndex,omitempty"`
+	RegionBodyChunk            string            `json:"regionBodyChunk,omitempty"`
 }
 
 func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
@@ -1963,13 +1989,23 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		return peerResponse{}, errors.New("world_not_hosted")
 	}
 	switch request.Type {
+	case "visitor.challenge":
+		return d.issueVisitorChallenge(request, time.Now())
+	case "invite.admit":
+		return d.admitInvite(request, time.Now())
 	case "presence.update", "presence.leave":
 		return d.presenceRequest(request, time.Now())
 	case "world.door.set":
 		return d.setWorldDoorState(request, time.Now())
 	case "manifest.get":
+		if !d.contentRequestAuthorized(request, time.Now()) {
+			return peerResponse{}, errors.New("invite_auth_required")
+		}
 		return peerResponse{Type: "manifest", WorldID: d.world.WorldID, RequestID: request.RequestID, Document: &d.manifest, AuthorityLease: d.currentAuthorityLease()}, nil
 	case "role-revocations.get":
+		if !d.contentRequestAuthorized(request, time.Now()) {
+			return peerResponse{}, errors.New("invite_auth_required")
+		}
 		d.roleStateMu.RLock()
 		defer d.roleStateMu.RUnlock()
 		var document *signedDocument
@@ -1979,11 +2015,17 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		}
 		return peerResponse{Type: "role-revocations", WorldID: d.world.WorldID, RequestID: request.RequestID, RoleRevocations: document}, nil
 	case "asset.get":
+		if !d.contentRequestAuthorized(request, time.Now()) {
+			return peerResponse{}, errors.New("invite_auth_required")
+		}
 		if !d.canServeAssets(time.Now()) {
 			return peerResponse{}, errors.New("content_cache_not_authorized")
 		}
 		return d.assetChunk(request)
 	case "region.get":
+		if !d.contentRequestAuthorized(request, time.Now()) {
+			return peerResponse{}, errors.New("invite_auth_required")
+		}
 		if d.regionProvider == nil {
 			return peerResponse{}, errors.New("dynamic_region_provider_unavailable")
 		}
@@ -2010,6 +2052,9 @@ func (d *daemon) gatewayRequest(ctx context.Context, request gatewayMessage) (pe
 		return d.localRequest(request)
 	}
 	if session := d.browserHostSession(request.WorldID, request.TargetPeerID); session != nil {
+		if (request.Type == "manifest.get" || request.Type == "asset.get" || request.Type == "role-revocations.get" || request.Type == "region.get") && !d.contentRequestAuthorized(request, time.Now()) {
+			return peerResponse{}, errors.New("invite_auth_required")
+		}
 		return session.request(ctx, request)
 	}
 	if request.TargetPeerID == d.host.ID().String() {

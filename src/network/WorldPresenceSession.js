@@ -46,6 +46,10 @@ function ownerConnectionOptions( connector ) {
   inviteTicket: connector.inviteTicket || null,
   accountSessionToken: connector.accountSessionToken || '',
   inviteIdentityBindingPending: connector.inviteIdentityBindingPending === true,
+  contentCapability: connector.contentCapability || '',
+  contentCapabilityExpiresAt: connector.contentCapabilityExpiresAt || 0,
+  inviteIdentityAuthenticated: connector.inviteIdentityAuthenticated === true,
+  visitorIdentity: connector.visitorIdentity || null,
  };
  if ( isOwnerProvider && connector.zeroTierNodeId ) {
   options.zeroTierNodeId = connector.zeroTierNodeId;
@@ -149,7 +153,7 @@ export class WorldPresenceSession {
   const snapshot = await this.connector.updatePresence(pose, {signal:this.controller.signal, spawnCandidates});
   if (this.disposed) throw new DOMException('Left ThruHold', 'AbortError');
   if (this.regionConnector?.presenceEnabled && !snapshot.contentCapability) throw new Error('Owner admission did not issue a local region content capability');
-  if (snapshot.contentCapability) this.regionConnector.setContentCapability?.(snapshot.contentCapability);
+  if (snapshot.contentCapability) this.regionConnector.setContentCapability?.(snapshot.contentCapability, snapshot.contentCapabilityExpiresAt);
   this.state.observe(snapshot, {requestId:snapshot.requestId, now:this.clock()});
   this.#observeDoorStates( snapshot.doorStates );
   const own = snapshot.players.find(value => value.id === snapshot.playerId);

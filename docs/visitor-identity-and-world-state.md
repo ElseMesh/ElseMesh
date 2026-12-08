@@ -146,12 +146,26 @@ were visited in the meantime. Each world chooses whether to save data and
 whether concurrent sessions for the same identity are allowed. A claimed
 unverified identifier must not be sufficient to retrieve private state.
 
-**Implementation gap:** Current gateway sessions use newly generated
-session-derived player IDs. They are not stable returning-visitor identities.
-A general visitor-key proof and owner-side persistent record lookup/binding
-contract is not yet implemented. Identity recovery, key rotation, revocation
-and cross-world linkability/privacy remain design decisions. Ordinary guest
-visits need not require account sign-in.
+Invite claims now bind to a non-extractable Ed25519 browser key held in
+IndexedDB. Before admission, the browser signs a fresh challenge from the
+world owner; `worldd` stores only the key fingerprint with the invite claim.
+The proof is world-scoped and the private key stays in the browser. A matching
+key permits reuse of the same invite after its 24-hour bearer period. If the
+browser key is lost, signing in with a provider already bound to the claim
+allows `worldd` to replace the fingerprint. A guest claim without a provider
+binding cannot be recovered after key loss. This does not yet create a stable
+player profile or persist gameplay state across sessions. A visitor admitted
+by a valid invite or verified portal may remain a guest without linking an
+external account; a bare world URL does not grant guest access.
+
+Every hosted world is private by default. `worldd` requires a valid
+24-hour invite content capability before returning the signed
+manifest, package chunks, role state, dynamic regions, or presence. A
+still-valid bearer ticket may obtain a content
+capability for package delivery, but the client must still prove a recognized
+identity before entering the game. Invite clients use `worldd` for package
+bytes; copyright-sensitive assets must not be published to a public CDN that
+cannot enforce the same authorization.
 
 ## Facebook, Google, and Telegram visitor authentication
 
@@ -178,14 +192,16 @@ account. Do not infer it from the source IP. Linking it to another account
 identity is a separate explicit account-linking operation. A local world owner
 likewise authenticates as an account or owner key, not by being `localhost`.
 
-Guest access remains the default unless a world owner requires an authenticated
+Invite- or verified-portal-admitted guest access does not require an external
 account. The current account service implements Google sign-in for role-gated
-authoring and for binding an invite ticket to a world-scoped visitor identity.
-An invite bound while valid can be reused after its ticket expiry by the same
-Google account. Facebook/Telegram visitor login and ZeroTier NodeID visitor
-association are not implemented. `accountd` validates the short-lived account
-session when `worldd` binds the identity; accountd sessions are not persistent
-presence identities and are not stored in the invite URL.
+authoring and for recovering an invite claim after browser-key loss. The
+world-scoped browser-key proof itself works without account configuration or a
+provider login. When Google sign-in is used during the initial claim,
+`accountd` validates the short-lived session and `worldd` stores the resulting
+world-scoped subject beside the browser-key fingerprint. On recovery, the same
+verified subject authorizes replacing the lost key fingerprint. Facebook and
+Telegram login and ZeroTier NodeID visitor association are not implemented.
+Account sessions remain in memory and are never stored in the invite URL.
 
 **Roadmap — 33% done — public sign-in providers:** `accountd` currently verifies
 Google only. A Google Web client has been created with the `https://elsemesh.org`
@@ -434,7 +450,10 @@ and retain replay/revocation state only as long as required by policy.
 **Implementation gap:** trusted-neighbor identity introductions, signed
 cross-world account assertions, destination known-player records, and
 no-reprompt portal handoff are design requirements only. Current portal
-presence carries no verified account identity between worlds.
+presence carries no verified account identity between worlds. Because hosted
+worlds are private by default, a portal route alone does not grant access:
+until the handoff is implemented, a destination must reject manifest, asset,
+and presence requests that lack a valid invite or other recognized admission.
 
 ## State that does and does not traverse a portal
 

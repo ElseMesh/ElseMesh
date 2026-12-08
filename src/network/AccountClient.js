@@ -41,6 +41,11 @@ export function createAccountProofMessage( challenge, origin ) {
 	return new TextEncoder().encode( `${ PROOF_DOMAIN }${ challenge.challengeId}\n${ challenge.nonce}\n${ origin}` );
 }
 
+export function createWorldVisitorProofMessage( worldId, challenge ) {
+	if ( ! isWorldID( worldId ) || ! /^[0-9a-f]{32}$/.test( challenge?.visitorChallengeId || '' ) || typeof challenge?.visitorNonce !== 'string' || ! /^[A-Za-z0-9_-]{40,64}$/.test( challenge.visitorNonce ) ) throw new Error( 'Invalid world visitor challenge' );
+	return new TextEncoder().encode( `elsemesh.world-visitor-proof/1\n${ worldId }\n${ challenge.visitorChallengeId }\n${ challenge.visitorNonce }` );
+}
+
 export async function createWorldProposalSubmission( proposal, grant, keyPair ) {
 	if ( ! keyPair?.privateKey || ! keyPair?.publicKey || proposal?.protocol !== 'elsemesh.world-proposal/1' || ! isWorldID( proposal.worldId ) || grant?.protocol !== 'elsemesh.world-role/1' ) throw new Error( 'Invalid world proposal submission inputs' );
 	const accountPublicKey = encodeBase64URL( new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) ) );
@@ -79,6 +84,20 @@ export class AccountClient {
 	}
 
 	get signedIn() { return !! this.sessionToken && this.expiresAt > Date.now(); }
+
+	configureForConnector( connector ) {
+		const config = accountConfiguration( globalThis.ELSEMESH_CONFIG, accountdEndpointForConnector( connector ) );
+		if ( config ) this.config = config;
+		return !! this.config;
+	}
+
+	async createWorldVisitorProof( worldId, challenge ) {
+		if ( ! globalThis.isSecureContext || ! globalThis.crypto?.subtle || ! globalThis.indexedDB ) throw new Error( 'Secure context, WebCrypto, and IndexedDB are required' );
+		const keyPair = await this.#keyPair();
+		const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
+		const signature = new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, createWorldVisitorProofMessage( worldId, challenge ) ) );
+		return { visitorChallengeId: challenge.visitorChallengeId, visitorPublicKey: encodeBase64URL( publicKey ), visitorProof: encodeBase64URL( signature ) };
+	}
 	get status() {
 		if ( this.busy ) return 'Signing in…';
 		if ( this.signedIn ) return `Signed in · ${ this.fingerprint}`;
@@ -193,7 +212,13 @@ export class AccountClient {
 		const db = await openKeyDatabase();
 		try {
 			const existing = await idbRequest( db, 'readonly', ( store ) => store.get( KEY_ID ) );
-			if ( existing?.privateKey && existing?.publicKey ) return existing;
+			if ( existing?.privateKey && existing?.publicKey ) {
+				try {
+					const probe = crypto.getRandomValues( new Uint8Array( 32 ) );
+					const signature = await crypto.subtle.sign( { name: 'Ed25519' }, existing.privateKey, probe );
+					if ( await crypto.subtle.verify( { name: 'Ed25519' }, existing.publicKey, signature, probe ) ) return existing;
+				} catch { /* Replace an unreadable or mismatched local key; provider sign-in can recover its account binding. */ }
+			}
 			const pair = await crypto.subtle.generateKey( { name: 'Ed25519' }, false, [ 'sign', 'verify' ] );
 			await idbRequest( db, 'readwrite', ( store ) => store.put( pair, KEY_ID ) );
 			return pair;

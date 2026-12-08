@@ -174,13 +174,12 @@ not started by `worldd`; run it under a service manager or deployment
 supervisor. It can be shared by multiple world hosts. When a visitor submits a
 session for invite binding, `worldd` checks `accountd` on demand with a
 four-second timeout and distinguishes an unavailable service from a rejected
-session. Guest admission and unexpired bearer tickets do not depend on
-`accountd`. A visitor who binds while the invite is valid can reuse the same
-code after expiry with that account. The current ticket check gates presence
-admission only; the manifest and ordinary package assets are fetched before
-that check and are not private behind the invite. Use the admission-gated
-region-provider path for non-public region payloads until those other routes
-enforce invite and account authorization too.
+session. Guest package delivery during the ticket's 24-hour validity does not
+depend on `accountd`, but game admission requires a recognized browser key or
+provider identity. Issuing an invite enables the private-content gate before
+the manifest, package chunks, role state, regions, or presence are returned.
+After claim, the same browser key can reuse the invite after expiry. If that
+key is lost, a previously linked Google identity can authorize its replacement.
 
 `worldd` includes libzt and joins the dedicated network by default, without
 installing the separate ZeroTier One service or passing `--zerotier-network`.

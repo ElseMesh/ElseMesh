@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	worldInviteProtocol    = "elsemesh.world-invites/3"
-	worldInviteProtocolV2  = "elsemesh.world-invites/2"
+	worldInviteProtocol    = "elsemesh.world-invites/4"
+	previousWorldInviteV3  = "elsemesh.world-invites/3"
+	previousWorldInviteV2  = "elsemesh.world-invites/2"
 	worldInviteSecretBytes = 16
 	worldInviteCodePrefix  = "i1-"
 	worldInviteCodeChars   = 36
@@ -36,6 +37,7 @@ type worldInviteRecord struct {
 	CreatedAt    int64  `json:"createdAt"`
 	ExpiresAt    int64  `json:"expiresAt"`
 	BoundVisitor string `json:"boundVisitor,omitempty"`
+	BoundKey     string `json:"boundKey,omitempty"`
 	Revoked      bool   `json:"revoked,omitempty"`
 }
 
@@ -181,6 +183,87 @@ func bindWorldInviteVisitor(dataDir, zeroTierNodeID, code, visitorSubject string
 	return playerNumber, nil
 }
 
+func bindWorldInviteCredential(dataDir, zeroTierNodeID, code, visitorSubject, visitorKey string, now time.Time) (uint16, error) {
+	if !validVisitorFingerprint(visitorKey) || visitorSubject != "" && len(visitorSubject) > 160 {
+		return 0, errors.New("invite_identity_invalid")
+	}
+	ticket, err := decodeWorldInviteTicket(code)
+	if err != nil || !validZeroTierNodeID(zeroTierNodeID) || subtle.ConstantTimeCompare([]byte(ticket.ZeroTierNodeID), []byte(strings.ToLower(zeroTierNodeID))) != 1 {
+		return 0, errors.New("invite_invalid")
+	}
+	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
+	digest := sha256.Sum256(secret)
+	key := hex.EncodeToString(digest[:])
+	var playerNumber uint16
+	valid := false
+	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		if record, claimed := store.Claims[key]; claimed {
+			keyMatches := record.BoundKey != "" && subtle.ConstantTimeCompare([]byte(record.BoundKey), []byte(visitorKey)) == 1
+			subjectMatches := visitorSubject != "" && record.BoundVisitor != "" && subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) == 1
+			if !record.Revoked && (keyMatches || subjectMatches) {
+				if subjectMatches {
+					record.BoundKey = visitorKey
+				}
+				if record.BoundVisitor == "" && visitorSubject != "" {
+					record.BoundVisitor = visitorSubject
+				}
+				store.Claims[key] = record
+				playerNumber, valid = record.PlayerNumber, true
+			}
+			return nil
+		}
+		record, exists := store.Invites[key]
+		if !exists || record.Revoked || record.ExpiresAt <= now.Unix() {
+			return nil
+		}
+		if record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundKey != "" && record.BoundKey != visitorKey {
+			return nil
+		}
+		record.BoundVisitor, record.BoundKey = visitorSubject, visitorKey
+		delete(store.Invites, key)
+		store.Claims[key] = record
+		playerNumber, valid = record.PlayerNumber, true
+		return nil
+	})
+	if err != nil || !valid {
+		return 0, errors.New("invite_invalid")
+	}
+	return playerNumber, nil
+}
+
+func validateWorldInviteContent(dataDir, zeroTierNodeID, code, visitorSubject string, now time.Time) (uint16, time.Time, error) {
+	ticket, err := decodeWorldInviteTicket(code)
+	if err != nil || !validZeroTierNodeID(zeroTierNodeID) || subtle.ConstantTimeCompare([]byte(ticket.ZeroTierNodeID), []byte(strings.ToLower(zeroTierNodeID))) != 1 {
+		return 0, time.Time{}, errors.New("invite_invalid")
+	}
+	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
+	digest := sha256.Sum256(secret)
+	key := hex.EncodeToString(digest[:])
+	var playerNumber uint16
+	var expiresAt time.Time
+	valid := false
+	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		if record, exists := store.Claims[key]; exists {
+			subjectMatches := visitorSubject != "" && record.BoundVisitor != "" && subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) == 1
+			if !record.Revoked && (record.ExpiresAt > now.Unix() || subjectMatches) {
+				playerNumber, valid = record.PlayerNumber, true
+				expiresAt = time.Unix(record.ExpiresAt, 0)
+			}
+			return nil
+		}
+		record, exists := store.Invites[key]
+		if exists && !record.Revoked && record.ExpiresAt > now.Unix() && (record.BoundVisitor == "" || visitorSubject != "" && record.BoundVisitor == visitorSubject) {
+			playerNumber, valid = record.PlayerNumber, true
+			expiresAt = time.Unix(record.ExpiresAt, 0)
+		}
+		return nil
+	})
+	if err != nil || !valid {
+		return 0, time.Time{}, errors.New("invite_invalid")
+	}
+	return playerNumber, expiresAt, nil
+}
+
 func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInviteStore) error) error {
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return fmt.Errorf("create world invite data directory: %w", err)
@@ -207,7 +290,16 @@ func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInv
 		if err := json.Unmarshal(contents, &store); err != nil {
 			return errors.New("world invite store is invalid")
 		}
-		if store.Protocol != worldInviteProtocol && store.Protocol != worldInviteProtocolV2 || store.Invites == nil {
+		if store.Protocol != worldInviteProtocol {
+			if store.Protocol != previousWorldInviteV2 && store.Protocol != previousWorldInviteV3 {
+				return errors.New("world invite store is invalid")
+			}
+			// Old bearer tickets are intentionally invalidated when the new
+			// protocol is first read. Private-world enforcement is independent
+			// of this persisted invite data.
+			store = worldInviteStore{Protocol: worldInviteProtocol, Invites: map[string]worldInviteRecord{}, Claims: map[string]worldInviteRecord{}}
+		}
+		if store.Invites == nil {
 			return errors.New("world invite store is invalid")
 		}
 		if store.Claims == nil {
@@ -218,10 +310,7 @@ func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInv
 		return fmt.Errorf("read world invite store: %w", err)
 	}
 	for key, record := range store.Invites {
-		if record.BoundVisitor != "" {
-			store.Claims[key] = record
-			delete(store.Invites, key)
-		} else if record.Revoked || record.ExpiresAt <= now.Unix() {
+		if record.Revoked || record.ExpiresAt <= now.Unix() {
 			delete(store.Invites, key)
 		}
 	}

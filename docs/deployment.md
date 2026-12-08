@@ -96,12 +96,14 @@ hostname hides changes to the owner's public IP, so those do not require a
 resolver write. The invite's ticket expiry and any host-grant expiry remain
 independent from the provider locator.
 
-This ticket currently gates presence admission. The browser obtains the signed
-manifest and ordinary package assets before presence admission, so it is not
-owner-defined access control for those routes. Keep non-public assets on the
-admission-gated region-provider path until manifest and asset authorization
-uses the same invite/account policy. See the
-[wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
+Hosted worlds are private by default. `worldd` requires an invite content
+capability before returning a manifest or asset, and requires recognized
+identity before admitting gameplay presence. A plain world URL or a route
+record cannot unlock content. Verified portal admission is not implemented
+yet; until the signed source-session handoff and destination policy check are
+available, portal preview and crossing into a private destination must fail
+closed. See the [wire contract](world-network-protocol.md#invitation-admission-and-launch-grants)
+and [trusted-neighbor identity introduction](world-network-protocol.md#trusted-neighbor-identity-introduction).
 
 GitHub Pages serves the app files; it does not resolve a changing world
 address. The configured HTTPS resolver looks up the ticket's stable HostID and
@@ -123,15 +125,18 @@ without redirect query-string handling. If deployment later changes to an
 HTTP redirect to another origin, configure it to preserve the complete query
 string and verify the final app receives `invite` unchanged.
 
-The ticket is a bearer code until a visitor binds it to a Google account while
-it is valid. Facebook/Telegram sign-in and visitor ZeroTier NodeID association
+An invite ticket is valid for 24 hours and can authorize package delivery
+during that period. Every hosted world rejects unauthenticated
+manifest, package, region and presence requests. The bearer ticket alone never
+admits a player: entry requires a browser-key proof or verified provider
+identity. After claim, the same browser key can reuse the ticket after expiry.
+If that key is lost, a previously bound Google account can authorize
+replacement; Facebook/Telegram sign-in and visitor ZeroTier NodeID association
 are not implemented. Do not infer a visitor identity from an arbitrary IP
 address. Keep provider credentials and reusable account tokens out of invite
-URLs. The
-current ticket check gates presence admission only; it does not protect the
-manifest or ordinary package assets downloaded before admission. See [visitor
-identity and world-local state](visitor-identity-and-world-state.md) for the
-broader identity and admission model.
+URLs. Copyright-sensitive assets must not be published to a public CDN. See
+[visitor identity and world-local state](visitor-identity-and-world-state.md)
+for the broader identity and admission model.
 
 The static client accepts `worldId`, `nodeId`, `gateway` and `directory` query
 arguments. For example (replace the placeholder with an actual world gateway):

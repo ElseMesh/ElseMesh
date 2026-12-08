@@ -59,9 +59,9 @@ try { inviteNetworkId = inviteZeroTierNetworkId(); }
 catch ( error ) { console.error( 'Invalid invited network route:', error.message ); }
 if ( inviteNetworkId ) await ui.showInviteNetworkOnboarding( inviteNetworkId );
 const accountConfig = accountConfiguration();
-const accountClient = accountConfig ? new AccountClient( accountConfig ) : null;
+const accountClient = new AccountClient( accountConfig );
 const inviteLink = new URLSearchParams( location.search ).has( 'invite' ) ? worldLinkFromLocation() : null;
-if ( inviteLink?.inviteTicket && accountClient && window.confirm( 'Sign in with Google now to bind this invitation to your account, so the same code can keep working after it expires? Choose Cancel to enter as a guest.' ) ) {
+if ( inviteLink?.inviteTicket && accountConfig && window.confirm( 'Use this browser’s saved key to recognize you on future visits? Signing in with Google also lets you recover access if browser storage is lost. If you choose Cancel, losing this browser key means this invite cannot be recovered after expiry.' ) ) {
 	try { await accountClient.signIn(); }
 	catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Sign-in was not completed: ${ error.message }`, 5000 ); }
 }
