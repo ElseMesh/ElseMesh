@@ -139,8 +139,8 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	pose := presenceTestPose()
 	pose.Position = []float64{0, 1.38, 8}
 	session, capability, authenticated, err := presenceTestAdmitInvite(t, d, code, "", now)
-	if err != nil || !authenticated {
-		t.Fatalf("browser-key invite authentication failed: authenticated=%t err=%v", authenticated, err)
+	if err != nil || authenticated {
+		t.Fatalf("bearer invite admission was misreported as account authentication: authenticated=%t err=%v", authenticated, err)
 	}
 	join := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), ContentCapability: capability}
 	bindPresenceRequest(&join, d.host.ID().String(), session)
