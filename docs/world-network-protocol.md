@@ -206,9 +206,15 @@ the CDN validates the same invite capability or a destination-accepted portal
 grant before serving the immutable object. A URL, digest, provider record,
 signed manifest, or client-reported portal route does not grant access. The
 current client skips CDN delivery for invite launches; the protected shared
-CDN path remains roadmap work. Portal handoff authorization is also not yet
-implemented, so portal previews into private destinations currently fail
-closed until the source-session proof and destination policy check are added.
+CDN path remains roadmap work. Portal previews now obtain a short-lived,
+source-owner-signed grant from the visitor's active source presence before
+requesting destination content. The grant binds the visitor's browser-key
+fingerprint and exact reciprocal portal route. The destination accepts it only
+when its signed return route pins the source owner PeerID, then checks a fresh
+destination-scoped proof of the same key before issuing a content capability.
+Portal-only routes therefore need reciprocal portal IDs/sides, reciprocal
+scale ratios, and the source owner's PeerID in the destination return route's
+`destinationPeerId`. Missing pins fail closed.
 
 When a host enables supervised `accountd`, `worldd` exposes only the broker's
 browser API paths through the same public HTTPS/WSS gateway and forwards them to
@@ -677,14 +683,15 @@ details.
 1. Select the signed route matching the side of the portal plane. Front and
    optional back routes have distinct destination records; the back requires
    `elsemesh.portal-two-sided/1`.
-2. Resolve the destination by world ID (or validate the pinned provider), fetch
-   and verify its owner-signed manifest, then stage `portal-preview` and
-   `visible` assets. A reused source-world gateway is only a route/discovery
-   service unless it is also authorized to serve the destination world. Abort
-   preparation if the portal is no longer selected. The source route must name
-   a destination portal ID and side; that signed destination route must point
-   back to this route, and the ratios must be reciprocal. Missing or mismatched
-   agreement means no preview and no crossing.
+2. Ask the active source presence session for an owner-signed, short-lived
+   admission grant bound to the exact route and browser key. Resolve the
+   destination by world ID (or validate the pinned provider), prove possession
+   of that same key to the destination, and present the grant before fetching
+   its owner-signed manifest or assets. The destination checks its reciprocal
+   signed route and the pinned source-owner PeerID. A reused source-world
+   gateway is only a route/discovery service unless it is also authorized to
+   serve the destination world. Abort preparation if the portal is no longer
+   selected. Missing or mismatched agreement means no preview and no crossing.
 3. Render a read-only view of the destination when requested and prepared. Do
    not start destination presence while the visitor is only looking through it.
 4. Hold the player at the source threshold until destination content is ready.

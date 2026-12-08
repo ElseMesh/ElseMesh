@@ -103,6 +103,15 @@ require invitation authorization even for portal visitors. A portal link is
 never a way around an invitation-gated world's access policy. Another world's
 admission decision does not bind the destination owner.
 
+Portal-only admission uses an owner-signed, short-lived introduction from the
+active source presence. The grant binds the destination world, both reciprocal
+portal routes, the visitor's browser-key fingerprint, and a one-use nonce. The
+destination accepts it only when its signed return route pins the source
+owner's PeerID, then requires a fresh proof from the same browser key before
+serving the destination manifest or package. Each world's owner remains
+responsible for authoring the reciprocal route and pin. The browser does not
+send source account subjects or provider tokens to the destination.
+
 ## Departure and session expiry
 
 On a successful crossing, the client begins a new destination presence

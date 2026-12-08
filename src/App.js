@@ -2114,7 +2114,7 @@ export class App {
 			preparation = { status: 'loading', noticeShown: false, attempt, controller: new AbortController() };
 			this.portalPreparations.set( portalKey, preparation );
 			const signal = preparation.controller.signal;
-			connector.preparePortal( portal, { signal, onPortalView: async ( { connector: destination, assets } ) => {
+			connector.preparePortal( portal, { signal, sourcePresenceConnector: this.worldPresence?.connector, onPortalView: async ( { connector: destination, assets } ) => {
 				if ( signal.aborted ) return null;
 				if ( ! portal.openView ) return null;
 				preparation.connector = destination;

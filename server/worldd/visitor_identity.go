@@ -29,6 +29,9 @@ type inviteContentToken struct {
 	PresenceKey           string
 	PlayerNumber          uint16
 	IdentityAuthenticated bool
+	PortalAdmitted        bool
+	VisitorKeyFingerprint string
+	VisitorSubject        string
 	ExpiresAt             time.Time
 }
 
@@ -98,14 +101,40 @@ func (d *daemon) inviteAdmissionPlayerNumber(token, presenceKey string, now time
 	d.presenceMu.Lock()
 	defer d.presenceMu.Unlock()
 	if grant, ok := d.inviteContentTokens[hash]; ok && grant.PresenceKey == presenceKey && grant.ExpiresAt.After(now) {
+		if grant.PortalAdmitted {
+			return nil, grant.IdentityAuthenticated
+		}
 		number := grant.PlayerNumber
 		return &number, grant.IdentityAuthenticated
 	}
-	if player, ok := d.players[presenceKey]; ok && player.contentCapabilityHash == hash && now.Sub(player.updated) < presenceTTL && player.invitePlayerNumber != nil {
+	if player, ok := d.players[presenceKey]; ok && player.contentCapabilityHash == hash && now.Sub(player.updated) < presenceTTL && player.identityAuthenticated {
+		if player.invitePlayerNumber == nil {
+			return nil, true
+		}
 		number := *player.invitePlayerNumber
 		return &number, true
 	}
 	return nil, false
+}
+
+func (d *daemon) inviteAdmissionIdentity(token, presenceKey string, now time.Time) (string, string, bool) {
+	if len(token) != 64 || presenceKey == "" {
+		return "", "", false
+	}
+	if _, err := hex.DecodeString(token); err != nil {
+		return "", "", false
+	}
+	digest := sha256.Sum256([]byte(token))
+	hash := hex.EncodeToString(digest[:])
+	d.presenceMu.Lock()
+	defer d.presenceMu.Unlock()
+	if grant, ok := d.inviteContentTokens[hash]; ok && grant.PresenceKey == presenceKey && grant.ExpiresAt.After(now) {
+		return grant.VisitorKeyFingerprint, grant.VisitorSubject, grant.IdentityAuthenticated
+	}
+	if visitor, ok := d.players[presenceKey]; ok && visitor.contentCapabilityHash == hash && now.Sub(visitor.updated) < presenceTTL {
+		return visitor.visitorKeyFingerprint, visitor.visitorSubject, visitor.identityAuthenticated
+	}
+	return "", "", false
 }
 
 func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerResponse, error) {
@@ -125,12 +154,14 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 	}
 	playerNumber := uint16(0)
 	identityAuthenticated := false
+	visitorKeyFingerprint := ""
 	contentExpiresAt := now.Add(inviteContentTokenLifetime)
 	if request.VisitorChallengeID != "" {
 		visitorKey, proofErr := d.consumeVisitorProof(request, now)
 		if proofErr != nil {
 			return peerResponse{}, proofErr
 		}
+		visitorKeyFingerprint = visitorKey
 		playerNumber, err = bindWorldInviteCredential(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, visitorSubject, visitorKey, now)
 		identityAuthenticated = err == nil
 	} else if visitorSubject != "" {
@@ -159,7 +190,7 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 	if len(d.inviteContentTokens) >= maxInviteContentTokens {
 		return peerResponse{}, errors.New("invite_content_capacity")
 	}
-	d.inviteContentTokens[tokenHash] = inviteContentToken{PresenceKey: request.presenceKey, PlayerNumber: playerNumber, IdentityAuthenticated: identityAuthenticated, ExpiresAt: contentExpiresAt}
+	d.inviteContentTokens[tokenHash] = inviteContentToken{PresenceKey: request.presenceKey, PlayerNumber: playerNumber, IdentityAuthenticated: identityAuthenticated, VisitorKeyFingerprint: visitorKeyFingerprint, VisitorSubject: visitorSubject, ExpiresAt: contentExpiresAt}
 	return peerResponse{Type: "invite.admitted", WorldID: d.world.WorldID, RequestID: request.RequestID, ContentCapability: token, ContentCapabilityExpiresAt: contentExpiresAt.Unix(), IdentityAuthenticated: identityAuthenticated}, nil
 }
 

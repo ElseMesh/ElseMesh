@@ -659,18 +659,23 @@ export class WorldConnector {
 
 	// Load the portal view's initial content first while the rest of the destination
 	// world continues loading through its own connector.
-	async preparePortal( portal, { onPortalView, signal } = {} ) {
+	async preparePortal( portal, { onPortalView, signal, sourcePresenceConnector } = {} ) {
 		throwIfAborted( signal );
 		invariant( portal && portal.enabled && portal.destinationWorldId, 'Portal has no active destination' );
+		invariant( sourcePresenceConnector && sourcePresenceConnector.worldId === this.worldId, 'Portal handoff requires an active source presence session' );
+		const portalGrant = await sourcePresenceConnector.requestPortalAdmissionGrant( portal, { signal } );
+		throwIfAborted( signal );
 		const destination = new WorldConnector( {
 			worldId: portal.destinationWorldId,
 			nodeId: portal.destinationPeerId || '',
 			gateway: portal.destinationGateway || this.gateway,
 			directory: this.directory,
 			chunkBytes: this.chunkBytes,
+			visitorIdentity: this.visitorIdentity,
 			loadWorldProviders: this.loadWorldProviders,
 		} );
 		try {
+			await destination.authorizePortalAdmission( portalGrant, { signal } );
 			await destination.getManifest( { signal } );
 			throwIfAborted( signal );
 			invariant( matchingPortalAgreement( this.worldId, portal, destination.manifest ), 'Destination world has not agreed to this portal route and scale' );
@@ -685,6 +690,25 @@ export class WorldConnector {
 			destination.close();
 			throw error;
 		}
+	}
+
+	async requestPortalAdmissionGrant( portal, { signal } = {} ) {
+		if ( ! portal?.enabled || ! portal.id || ! [ 'front', 'back' ].includes( portal.side || 'front' ) ) throw new Error( 'Portal route is invalid' );
+		const reply = await this.#request( { type: 'portal.issue', portalId: portal.id, portalSide: portal.side || 'front' }, { signal } );
+		invariant( reply.type === 'portal.grant' && reply.worldId === this.worldId && reply.portalGrant?.protocol === 'elsemesh.portal-admission/1', 'Source world did not issue a portal admission grant' );
+		return reply.portalGrant;
+	}
+
+	async authorizePortalAdmission( portalGrant, { signal } = {} ) {
+		if ( ! this.visitorIdentity?.createWorldVisitorProof ) throw new Error( 'Portal admission requires this browser’s saved visitor key' );
+		const challenge = await this.#request( { type: 'visitor.challenge' }, { signal } );
+		invariant( challenge.type === 'visitor.challenge' && challenge.worldId === this.worldId, 'Destination world returned an invalid visitor challenge' );
+		const proof = await this.visitorIdentity.createWorldVisitorProof( this.worldId, challenge );
+		const reply = await this.#request( { type: 'portal.admit', portalGrant, ...proof }, { signal } );
+		invariant( reply.type === 'portal.admitted' && reply.worldId === this.worldId && typeof reply.contentCapability === 'string' && /^[a-f0-9]{64}$/.test( reply.contentCapability ) && Number.isSafeInteger( reply.contentCapabilityExpiresAt ), 'Destination world rejected the portal admission grant' );
+		this.contentCapability = reply.contentCapability;
+		this.contentCapabilityExpiresAt = reply.contentCapabilityExpiresAt * 1000;
+		this.inviteIdentityAuthenticated = true;
 	}
 
 	async #connection( signal ) {
@@ -844,7 +868,7 @@ export class WorldConnector {
 
 	async #request( message, { signal, directOnly = false } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
-		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
+		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );

@@ -66,6 +66,9 @@ type playerPresence struct {
 	movementCredit        float64
 	contentCapabilityHash string
 	invitePlayerNumber    *uint16
+	visitorKeyFingerprint string `json:"-"`
+	visitorSubject        string `json:"-"`
+	identityAuthenticated bool   `json:"-"`
 }
 
 func newContentCapability() (string, string, error) {
@@ -406,12 +409,14 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 	if request.Type != "presence.update" && request.Type != "presence.leave" {
 		return peerResponse{}, errors.New("unsupported_presence_request")
 	}
+	presenceIdentityAuthenticated := false
 	if request.Type == "presence.update" {
 		if d.inviteProtectionEnabled() {
 			if !d.validInviteContentToken(request.ContentCapability, request.presenceKey, now) {
 				return peerResponse{}, errors.New("invite_auth_required")
 			}
-			if _, identityAuthenticated := d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now); !identityAuthenticated {
+			_, presenceIdentityAuthenticated = d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now)
+			if !presenceIdentityAuthenticated {
 				return peerResponse{}, errors.New("visitor_identity_required")
 			}
 		}
@@ -439,8 +444,10 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		return peerResponse{}, errors.New("invite_admission_required")
 	}
 	var invitePlayerNumber *uint16
+	visitorKeyFingerprint, visitorSubject := "", ""
 	if request.Type == "presence.update" && request.ContentCapability != "" {
-		invitePlayerNumber, _ = d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now)
+		invitePlayerNumber, presenceIdentityAuthenticated = d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now)
+		visitorKeyFingerprint, visitorSubject, _ = d.inviteAdmissionIdentity(request.ContentCapability, request.presenceKey, now)
 	}
 	var checkedPrior playerPresence
 	checkedPriorExists := false
@@ -580,7 +587,13 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		if exists && invitePlayerNumber == nil {
 			invitePlayerNumber = old.invitePlayerNumber
 		}
-		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, invitePlayerNumber: invitePlayerNumber}
+		if exists && visitorKeyFingerprint == "" {
+			visitorKeyFingerprint, visitorSubject = old.visitorKeyFingerprint, old.visitorSubject
+		}
+		if exists {
+			presenceIdentityAuthenticated = presenceIdentityAuthenticated || old.identityAuthenticated
+		}
+		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated}
 	}
 	players := make([]playerPresence, 0, len(d.players))
 	for _, p := range d.players {
@@ -646,7 +659,7 @@ func (d *daemon) presenceCapsulesOverlap(a, b []float64) bool {
 func bindPresenceRequest(message *gatewayMessage, gatewayID, session string) {
 	message.PresenceSession = ""
 	message.presenceKey = ""
-	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "visitor.challenge" || message.Type == "invite.admit" || message.Type == "manifest.get" || message.Type == "role-revocations.get" || message.Type == "asset.get" || message.Type == "world.door.set" || message.Type == "region.get") && presenceSessionPattern.MatchString(session) {
+	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "visitor.challenge" || message.Type == "invite.admit" || message.Type == "portal.issue" || message.Type == "portal.admit" || message.Type == "manifest.get" || message.Type == "role-revocations.get" || message.Type == "asset.get" || message.Type == "world.door.set" || message.Type == "region.get") && presenceSessionPattern.MatchString(session) {
 		message.PresenceSession = session
 		message.presenceKey = presenceKey(gatewayID, session)
 	}

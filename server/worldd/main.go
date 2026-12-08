@@ -86,6 +86,7 @@ type daemon struct {
 	players                map[string]playerPresence
 	visitorChallenges      map[string]visitorChallenge
 	inviteContentTokens    map[string]inviteContentToken
+	portalGrantUses        map[string]time.Time
 	doorStates             map[string]worldDoorState
 	browserHostsMu         sync.RWMutex
 	browserHosts           map[string]*browserHostSession
@@ -1743,17 +1744,20 @@ func browserGatewayOriginAllowed(origin, requestHost string, secure bool, allowe
 }
 
 type gatewayMessage struct {
-	PresenceSession     string      `json:"presenceSession,omitempty"`
-	Pose                *playerPose `json:"pose,omitempty"`
-	InviteTicket        string      `json:"inviteTicket,omitempty"`
-	AccountSessionToken string      `json:"accountSessionToken,omitempty"`
-	ContentCapability   string      `json:"contentCapability,omitempty"`
-	VisitorChallengeID  string      `json:"visitorChallengeId,omitempty"`
-	VisitorPublicKey    string      `json:"visitorPublicKey,omitempty"`
-	VisitorProof        string      `json:"visitorProof,omitempty"`
-	SpawnCandidates     [][]float64 `json:"spawnCandidates,omitempty"`
-	DoorID              string      `json:"doorId,omitempty"`
-	DoorOpen            *bool       `json:"open,omitempty"`
+	PresenceSession     string          `json:"presenceSession,omitempty"`
+	Pose                *playerPose     `json:"pose,omitempty"`
+	InviteTicket        string          `json:"inviteTicket,omitempty"`
+	AccountSessionToken string          `json:"accountSessionToken,omitempty"`
+	ContentCapability   string          `json:"contentCapability,omitempty"`
+	VisitorChallengeID  string          `json:"visitorChallengeId,omitempty"`
+	VisitorPublicKey    string          `json:"visitorPublicKey,omitempty"`
+	VisitorProof        string          `json:"visitorProof,omitempty"`
+	PortalID            string          `json:"portalId,omitempty"`
+	PortalSide          string          `json:"portalSide,omitempty"`
+	PortalGrant         *signedDocument `json:"portalGrant,omitempty"`
+	SpawnCandidates     [][]float64     `json:"spawnCandidates,omitempty"`
+	DoorID              string          `json:"doorId,omitempty"`
+	DoorOpen            *bool           `json:"open,omitempty"`
 	presenceKey         string
 	gatewayPeerID       string
 	Type                string                   `json:"type"`
@@ -1798,6 +1802,7 @@ type peerResponse struct {
 	VisitorChallengeID         string            `json:"visitorChallengeId,omitempty"`
 	VisitorNonce               string            `json:"visitorNonce,omitempty"`
 	IdentityAuthenticated      bool              `json:"identityAuthenticated,omitempty"`
+	PortalGrant                *signedDocument   `json:"portalGrant,omitempty"`
 	RegionStatus               int               `json:"regionStatus,omitempty"`
 	RegionHeaders              map[string]string `json:"regionHeaders,omitempty"`
 	RegionBody                 string            `json:"regionBody,omitempty"`
@@ -1993,6 +1998,13 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		return d.issueVisitorChallenge(request, time.Now())
 	case "invite.admit":
 		return d.admitInvite(request, time.Now())
+	case "portal.issue":
+		if !d.contentRequestAuthorized(request, time.Now()) {
+			return peerResponse{}, errors.New("invite_auth_required")
+		}
+		return d.issuePortalAdmission(request, time.Now())
+	case "portal.admit":
+		return d.admitPortal(request, time.Now())
 	case "presence.update", "presence.leave":
 		return d.presenceRequest(request, time.Now())
 	case "world.door.set":
@@ -2052,7 +2064,7 @@ func (d *daemon) gatewayRequest(ctx context.Context, request gatewayMessage) (pe
 		return d.localRequest(request)
 	}
 	if session := d.browserHostSession(request.WorldID, request.TargetPeerID); session != nil {
-		if (request.Type == "manifest.get" || request.Type == "asset.get" || request.Type == "role-revocations.get" || request.Type == "region.get") && !d.contentRequestAuthorized(request, time.Now()) {
+		if (request.Type == "manifest.get" || request.Type == "asset.get" || request.Type == "role-revocations.get" || request.Type == "region.get" || request.Type == "portal.issue") && !d.contentRequestAuthorized(request, time.Now()) {
 			return peerResponse{}, errors.New("invite_auth_required")
 		}
 		return session.request(ctx, request)

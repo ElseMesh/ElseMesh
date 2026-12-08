@@ -34,16 +34,17 @@ versions describe structure, not authored world-content revisions.
 
 ## Private hosted-world admission
 
-- **50% done — Closed-by-default invite admission:** `worldd` now treats every
+- **60% done — Closed-by-default invite and portal admission:** `worldd` now treats every
   hosted world as private, including worlds with no invite file. Gateway
   manifest and asset requests require an invite content capability; HTTP
-  manifest and asset routes do too. Gameplay presence still requires a
-  recognized visitor identity. The authenticated portal handoff is **0% done**:
-  portal preview currently fetches destination content before crossing, and
-  portal route data is not proof of source-world membership. Implement the
-  source-signed, session-bound introduction plus destination trust/policy check
-  before allowing portal-only entry. Do not make a destination public to keep
-  portal previews working.
+  manifest and asset routes do too. Gameplay presence requires a recognized
+  visitor key. Portal preview now obtains a 90-second source-owner signature,
+  bound to the active source presence, browser-key fingerprint, and exact
+  reciprocal route, before asking the destination for content. Destination
+  admission checks its signed reciprocal route and pinned source-owner PeerID,
+  verifies a fresh key proof, and consumes each grant once. Portal-only routes
+  must configure the reciprocal IDs/sides, scale ratios, and owner PeerID pin;
+  no production portal handoff has been verified yet.
 
 Focused spawn, presence-session, source-manifest, portal, proposal, and
 directory-signature tests pass. The complete Go worldd suite passes with
