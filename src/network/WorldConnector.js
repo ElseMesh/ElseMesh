@@ -9,7 +9,7 @@ import { isWorldID, WORLD_PROTOCOL_NAMESPACE } from './WorldIdentity.js';
 import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { loadWorldManifestProviders } from './WorldProviderLoader.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isWorldInviteTicketCode, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
-import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
+import { isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
 
 export { verifySignedDocument } from './SignedDocument.js';
 
@@ -552,17 +552,6 @@ export class WorldConnector {
 	}
 
 	async #downloadAsset( assetId, asset, signal ) {
-		if ( asset.cdnURL && ! this.inviteTicket ) {
-			const startedAt = performance.now();
-			try {
-				const bytes = await fetchWorldAssetFromCDN( asset, { signal } );
-				const rate = bytes.byteLength * 1000 / Math.max( 1, performance.now() - startedAt );
-				this.transferRateBytesPerSecond = this.transferRateBytesPerSecond === null ? rate : this.transferRateBytesPerSecond * 0.65 + rate * 0.35;
-				return bytes;
-			} catch ( error ) {
-				if ( signal?.aborted ) throw signal.reason || error;
-			}
-		}
 		let lastError;
 		for ( ;; ) {
 			throwIfAborted( signal );

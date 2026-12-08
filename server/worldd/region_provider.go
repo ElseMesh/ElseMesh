@@ -735,7 +735,7 @@ func validRegionProviderID(value string) bool {
 }
 
 func isRegionContentPath(path string) bool {
-	return strings.HasPrefix(path, "/v1/regions/") || strings.HasPrefix(path, "/v1/leases/")
+	return path == "/v1/descriptor" || path == "/v1/regions" || strings.HasPrefix(path, "/v1/regions/") || strings.HasPrefix(path, "/v1/leases/")
 }
 
 func (gateway *regionProviderGateway) authorizeRegionCatalogRequest(request *http.Request) bool {

@@ -56,6 +56,7 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 	if ( document.payload.protocol !== 'elsemesh.world/1' || document.payload.ownerPeerId !== document.signer ) throw new Error( 'CDN publishing requires a valid owner-signed world manifest' );
 	const assets = validateWorldAssets( document.payload.assets );
 	const optedIn = assets.filter( asset => asset.cdnURL !== undefined );
+	if ( optedIn.length > 0 ) throw new Error( 'Public CDN uploads are disabled for private hosted worlds until the CDN validates the same invite or portal admission capability as worldd.' );
 	if ( optedIn.length === 0 ) throw new Error( 'Signed manifest contains no explicitly public CDN assets' );
 	const result = [];
 	for ( const asset of optedIn ) {

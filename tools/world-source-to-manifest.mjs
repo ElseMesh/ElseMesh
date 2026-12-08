@@ -30,7 +30,7 @@ async function main() {
 	const authorityEpoch = args[ 'authority-epoch' ] === undefined ? 1 : Number( args[ 'authority-epoch' ] );
 	if ( ! Number.isSafeInteger( authorityEpoch ) || authorityEpoch < 1 ) throw new Error( '--authority-epoch must be a positive integer' );
 	if ( args.discoverable !== undefined && ! [ 'true', 'false' ].includes( args.discoverable ) ) throw new Error( '--discoverable must be true or false' );
-	if ( args[ 'cdn-base-url' ] !== undefined ) args[ 'cdn-base-url' ] = normalizeWorldAssetCDNBase( args[ 'cdn-base-url' ] );
+	if ( args[ 'cdn-base-url' ] !== undefined ) throw new Error( 'Hosted-world CDN URLs are disabled until the CDN validates the same invite or portal admission capability as worldd.' );
 	if ( source.styleGuide.length > 512 ) throw new Error( 'styleGuide exceeds the runtime manifest limit of 512 characters' );
 	const updatedAt = Date.parse( source.updatedAt );
 	const validTimestamp = typeof source.updatedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test( source.updatedAt ) && Number.isFinite( updatedAt );

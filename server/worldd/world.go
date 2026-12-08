@@ -960,8 +960,8 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 		if asset.Priority != "portal-preview" && asset.Priority != "visible" && asset.Priority != "nearby" && asset.Priority != "background" {
 			return fmt.Errorf("invalid priority for asset %s", asset.ID)
 		}
-		if asset.CDNURL != "" && !validWorldAssetCDNURL(asset.CDNURL, asset.ID) {
-			return fmt.Errorf("invalid content-addressed CDN URL for asset %s", asset.ID)
+		if asset.CDNURL != "" {
+			return fmt.Errorf("public CDN delivery is disabled for private hosted-world asset %s", asset.ID)
 		}
 		seenAssets[asset.ID] = true
 	}
