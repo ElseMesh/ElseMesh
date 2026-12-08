@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, discoverLocalWorldURL, getHomeWorld, homeWorldStorageKey, inviteZeroTierNetworkId, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
 import { createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
-import { decodeWorldInviteTicket, encodeWorldInviteTicket, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
+import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteTicket, isWorldInviteTicketCode, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
 
 class MemoryStorage {
 	items = new Map();
@@ -66,9 +66,11 @@ assert.equal( inviteZeroTierNetworkId( binaryTicketURL.href ), null, 'compact ti
 const accountInviteURL = new URL( createWorldInviteURL( {
 	pageURL, worldId: 'elsemesh:cave', zeroTierNodeId: '3af4fd5d50', directory: 'https://resolver.example', identityRequired: true,
 } ) );
-assert.equal( accountInviteURL.searchParams.get( 'identityRequired' ), '1', 'pre-registered-identity invites explicitly require identity admission' );
-assert.equal( accountInviteURL.searchParams.has( 'invite' ), false, 'identity-bound invites contain no bearer secret' );
-assert.equal( accountInviteURL.searchParams.has( 'playerNumber' ), false, 'identity-bound invites do not expose a player number' );
+const accountInviteCode = accountInviteURL.searchParams.get( 'invite' );
+assert.ok( accountInviteCode && ! isWorldInviteTicketCode( accountInviteCode ), 'identity-bound invites use route data, not a bearer ticket' );
+const accountInviteRoute = decodeWorldInviteRoute( accountInviteCode );
+assert.equal( accountInviteRoute.get( 'identityRequired' ), '1', 'pre-registered-identity invites explicitly require identity admission' );
+assert.equal( accountInviteRoute.has( 'playerNumber' ), false, 'identity-bound invites do not include a player number' );
 const accountInviteLink = worldLinkFromLocation( { search: accountInviteURL.search, origin: accountInviteURL.origin } );
 assert.equal( accountInviteLink.identityRequired, true );
 assert.equal( accountInviteLink.inviteTicket, null );
