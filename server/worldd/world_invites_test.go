@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -36,6 +37,23 @@ func TestWorldInviteTicketWireFormat(t *testing.T) {
 		if _, err := decodeWorldInviteTicket(invalid); err == nil {
 			t.Errorf("invalid ticket %q was accepted", invalid)
 		}
+	}
+}
+
+func TestWorldInviteTicketAllowsBase64URLHyphensInsideFields(t *testing.T) {
+	raw := bytes.Repeat([]byte{0xfb}, worldInviteSecretBytes)
+	field := base64.RawURLEncoding.EncodeToString(raw)
+	if !strings.Contains(field, "-") {
+		t.Fatalf("test field %q does not contain a URL-safe hyphen", field)
+	}
+	ticket := worldInviteTicket{ZeroTierNodeID: "8e23729743", OwnerPeerIDHash: field, Secret: field}
+	code, err := encodeWorldInviteTicket(ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeWorldInviteTicket(code)
+	if err != nil || decoded != ticket {
+		t.Fatalf("round-trip ticket %+v, %v; want %+v", decoded, err, ticket)
 	}
 }
 

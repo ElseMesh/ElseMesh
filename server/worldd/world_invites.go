@@ -177,14 +177,14 @@ func decodeWorldInviteTicket(code string) (worldInviteTicket, error) {
 	if len(code) != worldInviteCodeChars || !strings.HasPrefix(code, worldInviteCodePrefix) {
 		return worldInviteTicket{}, errors.New("invalid world invite ticket format")
 	}
-	zeroTierNodeID, remainder, ok := strings.Cut(code[len(worldInviteCodePrefix):], "-")
-	if !ok || !validZeroTierNodeID(zeroTierNodeID) {
+	zeroTierNodeID := code[len(worldInviteCodePrefix) : len(worldInviteCodePrefix)+10]
+	ownerStart := len(worldInviteCodePrefix) + 11
+	ownerEnd := ownerStart + 22
+	secretStart := ownerEnd + 1
+	if code[len(worldInviteCodePrefix)+10] != '-' || code[ownerEnd] != '-' || !validZeroTierNodeID(zeroTierNodeID) {
 		return worldInviteTicket{}, errors.New("invalid world invite ticket locator")
 	}
-	ownerHash, secret, ok := strings.Cut(remainder, "-")
-	if !ok {
-		return worldInviteTicket{}, errors.New("invalid world invite owner fingerprint")
-	}
+	ownerHash, secret := code[ownerStart:ownerEnd], code[secretStart:]
 	ticket := worldInviteTicket{ZeroTierNodeID: strings.ToLower(zeroTierNodeID), OwnerPeerIDHash: ownerHash, Secret: secret}
 	if _, err := encodeWorldInviteTicket(ticket); err != nil {
 		return worldInviteTicket{}, errors.New("invalid world invite ticket secret")
