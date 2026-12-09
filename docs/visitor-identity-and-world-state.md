@@ -255,28 +255,27 @@ also join and be authorized on that same network with its own ZeroTier
 identity. A browser then reaches the managed IP through the device's ZeroTier
 network interface.
 
-For traffic that arrives through this libzt ZeroTier path, `worldd` can
-associate the observed physical UDP source endpoint with the authenticated
-ZeroTier peer NodeID using libzt's port-source peer statistics API. The
-`libzt/examples/c/port-statistics.c` example demonstrates this address-and-port
-to authenticated-peer mapping. Do not treat an arbitrary source IP, a
-ZeroTier virtual IP, or the server's own NodeID as the visitor's identity; if
-the connection did not traverse libzt's authenticated ZeroTier transport,
-there is no visitor NodeID to bind. The association is device-specific and
-must be revocable by the world owner.
+The current libzt port-source statistics map an observed physical UDP
+address-and-port pair to an authenticated remote NodeID. They do not map the
+inner ZeroTier source address returned to `worldd` by the WebRTC packet socket
+to that NodeID. `worldd` therefore cannot currently make this association
+automatically. Never treat an arbitrary source IP, a client-supplied NodeID,
+the `172.22.0.0/16` address, or the server's own NodeID as visitor identity.
+See the transport API gap in
+[`world-network-design.md`](world-network-design.md#zero-tier-visitor-identity).
 
-When a valid invite is first redeemed over an authenticated ZeroTier
-connection, tell the visitor that this ZeroTier NodeID will be remembered for
-the invited player. Recommend that they link a persistent account identity
-such as Google, Facebook, or Telegram to that NodeID-backed player, so they
-can recover access from another ZeroTier node or device. Explain that
-NodeID-only recovery works only while
-they control that same ZeroTier node; changing or losing it without another
-linked identity can lock them out after the invite expires. Account linking
-must add a verified identity to the same player record without replacing or
-weakening the existing NodeID binding. For a visitor who connects without
-ZeroTier, use the invite's limited lifetime until they bind a supported
-persistent account identity.
+**Automatic ZeroTier player association — design: 50%; implementation: 0%.**
+When a future authenticated libzt ingress API makes the remote NodeID available
+for the incoming overlay connection, `worldd` should bind it to the invited
+player without asking the visitor to take another action. Recommend that they
+also link a persistent account identity such as Google, Facebook, or Telegram
+for recovery from another ZeroTier node or device. NodeID-only recovery works
+only while they control the same ZeroTier node; losing or changing it without
+another linked identity can lock them out after the invite expires. Any
+provider identity must be added to the same player record without replacing
+or weakening the ZeroTier association. A visitor connecting without ZeroTier
+uses the bearer invite only until its expiry or until they link another
+verified identity, whichever happens first.
 
 Browser-side ztlib/WebAssembly is not a delivery requirement. Browsers do not
 provide raw UDP sockets, so such a port would need another network adapter and
@@ -286,12 +285,6 @@ supported baseline is ordinary HTTPS/WSS to a signed public provider route;
 an already-connected device may additionally use its operating-system
 ZeroTier route without embedding the ZeroTier stack in the browser.
 
-When `worldd` can securely resolve an incoming ZeroTier connection to its
-authenticated NodeID, it should attach that NodeID to the invited player
-automatically, without asking the visitor to take another action. Never infer
-the NodeID from a browser-supplied value or the `172.22.0.0/16` source address
-alone. This automatic incoming-connection mapping is not implemented yet.
-
 This ZeroTier player association does not automatically link Facebook, Google,
 Telegram, or an ElseMesh account; those identities require their own sign-in
 and explicit account-linking flow. Do not expose another user's identity
@@ -299,7 +292,7 @@ secret or ZeroTier control-plane credentials to browser code. The current
 invite store binds one `BoundVisitor` subject and one active browser key
 fingerprint per claim. It does not implement multiple provider identities for
 one player, authenticated ZeroTier NodeID lookup, a full visitor recovery
-prompt, or revocation UI. **Player binding design: 25%; implementation: 15%.**
+prompt, or revocation UI. **General player binding design: 25%; implementation: 15%.**
 
 ## Multiple sign-in methods for one visitor
 

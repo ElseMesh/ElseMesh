@@ -812,6 +812,8 @@ Worker WebSocket only for signaling and does not require `--allow-browser-origin
 Never send manifest, player, or asset data through the Worker. See the dated
 result in [`PROGRESS.md`](../PROGRESS.md).
 
+### ZeroTier visitor identity
+
 When `worldd` is configured for ZeroTier, ztlib identifies the server node by
 default; it does not currently expose the authenticated visitor NodeID to the
 world admission path. `libzt/examples/c/port-statistics.c` demonstrates
