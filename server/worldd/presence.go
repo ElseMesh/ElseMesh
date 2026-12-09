@@ -65,6 +65,7 @@ type playerPresence struct {
 	updated               time.Time
 	movementCredit        float64
 	contentCapabilityHash string
+	inviteClaimKey        string `json:"-"`
 	invitePlayerNumber    *uint16
 	visitorKeyFingerprint string `json:"-"`
 	visitorSubject        string `json:"-"`
@@ -446,9 +447,11 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 	}
 	var invitePlayerNumber *uint16
 	visitorKeyFingerprint, visitorSubject := "", ""
+	inviteClaimKey := ""
 	if request.Type == "presence.update" && request.ContentCapability != "" {
 		invitePlayerNumber, presenceIdentityAuthenticated = d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now)
 		visitorKeyFingerprint, visitorSubject, _ = d.inviteAdmissionIdentity(request.ContentCapability, request.presenceKey, now)
+		inviteClaimKey = d.inviteAdmissionClaimKey(request.ContentCapability, request.presenceKey, now)
 	}
 	var checkedPrior playerPresence
 	checkedPriorExists := false
@@ -591,10 +594,13 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		if exists && visitorKeyFingerprint == "" {
 			visitorKeyFingerprint, visitorSubject = old.visitorKeyFingerprint, old.visitorSubject
 		}
+		if exists && inviteClaimKey == "" {
+			inviteClaimKey = old.inviteClaimKey
+		}
 		if exists {
 			presenceIdentityAuthenticated = presenceIdentityAuthenticated || old.identityAuthenticated
 		}
-		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated}
+		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, inviteClaimKey: inviteClaimKey, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated}
 	}
 	players := make([]playerPresence, 0, len(d.players))
 	for _, p := range d.players {

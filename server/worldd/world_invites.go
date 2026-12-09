@@ -234,6 +234,19 @@ func validZeroTierNodeID(value string) bool {
 	return err == nil
 }
 
+func worldInviteClaimKey(code string) (string, error) {
+	ticket, err := decodeWorldInviteTicket(code)
+	if err != nil {
+		return "", err
+	}
+	secret, err := base64.RawURLEncoding.DecodeString(ticket.Secret)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(secret)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 func worldInviteStorePaths(dataDir string) (string, string) {
 	return filepath.Join(dataDir, "invites.json"), filepath.Join(dataDir, "invites.lock")
 }

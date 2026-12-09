@@ -286,6 +286,12 @@ supported baseline is ordinary HTTPS/WSS to a signed public provider route;
 an already-connected device may additionally use its operating-system
 ZeroTier route without embedding the ZeroTier stack in the browser.
 
+When `worldd` can securely resolve an incoming ZeroTier connection to its
+authenticated NodeID, it should attach that NodeID to the invited player
+automatically, without asking the visitor to take another action. Never infer
+the NodeID from a browser-supplied value or the `172.22.0.0/16` source address
+alone. This automatic incoming-connection mapping is not implemented yet.
+
 This ZeroTier player association does not automatically link Facebook, Google,
 Telegram, or an ElseMesh account; those identities require their own sign-in
 and explicit account-linking flow. Do not expose another user's identity
@@ -325,6 +331,13 @@ world-local visitor identifiers. Cross-provider account linking and its
 recovery behavior still need end-to-end verification.
 
 ## Invite provider choices and public identity
+
+A bearer invitation authorizes entry only until the earlier of its 24-hour
+expiry or the visitor linking a verified identity to that claim. Once linked,
+the bearer secret stops authorizing new admission and outstanding bearer
+content capabilities are revoked; the linked identity continues to authorize
+that player after the ticket expires. An unlinked browser key does not end or
+extend the bearer window.
 
 An invitation may authorize one or more sign-in providers: Facebook, Google,
 and Telegram are the initial target set. The invitation creator selects the

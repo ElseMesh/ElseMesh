@@ -4,8 +4,45 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
+
+func TestLinkingInviteRevokesOutstandingBearerCapabilities(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	bearerToken, bearerHash, err := newContentCapability()
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkedToken, linkedHash, err := newContentCapability()
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimKey := strings.Repeat("a", 64)
+	daemon := &daemon{
+		inviteContentTokens: map[string]inviteContentToken{
+			bearerHash: {PresenceKey: "bearer-session", InviteClaimKey: claimKey, ExpiresAt: now.Add(time.Hour)},
+			linkedHash: {PresenceKey: "linked-session", InviteClaimKey: claimKey, IdentityAuthenticated: true, ExpiresAt: now.Add(time.Hour)},
+		},
+		players: map[string]playerPresence{
+			"bearer-session": {ID: "bearer-session", contentCapabilityHash: bearerHash, inviteClaimKey: claimKey},
+		},
+	}
+	if !daemon.validInviteContentToken(bearerToken, "bearer-session", now) {
+		t.Fatal("bearer capability should work before identity linkage")
+	}
+	if !daemon.validInviteContentToken(linkedToken, "linked-session", now) {
+		t.Fatal("linked-identity capability should work before revocation")
+	}
+	daemon.revokeInviteBearerCapabilities(claimKey)
+	if daemon.validInviteContentToken(bearerToken, "bearer-session", now) {
+		t.Fatal("outstanding bearer capability remained valid after identity linkage")
+	}
+	if !daemon.validInviteContentToken(linkedToken, "linked-session", now) {
+		t.Fatal("identity-authenticated capability was revoked with bearer access")
+	}
+}
 
 func TestResolveWorldVisitorSubjectDistinguishesUnavailableServiceFromRejectedSession(t *testing.T) {
 	unavailable := &daemon{accountdURL: "http://127.0.0.1:1"}
