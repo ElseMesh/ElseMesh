@@ -188,6 +188,7 @@ export class AppUI {
 				providers: inviteGateway ? inviteProviders : [],
 				directory: hostedDocument ? '' : connector.directory,
 				identityRequired: true,
+				ownerNodeId: hostedDocument?.signer || inviteNodeId || connector.nodeId,
 			} );
 			try {
 				const title = hostedDocument?.payload.title || connector.manifest.title;

@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -90,6 +91,8 @@ type daemon struct {
 	doorStates             map[string]worldDoorState
 	browserHostsMu         sync.RWMutex
 	browserHosts           map[string]*browserHostSession
+	gatewayLimitInit       sync.Once
+	gatewayLimits          *gatewayLimitState
 	webrtcSTUNServers      []string
 	webrtcInterfaces       []string
 	webrtcNAT1To1IPs       []string
@@ -412,7 +415,7 @@ func run() error {
 			return readErr
 		}
 		now := time.Now()
-		code, inviteErr := createWorldInvite(*dataDir, zeroTierNodeID, uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now)
+		code, inviteErr := createWorldInvite(*dataDir, zeroTierNodeID, localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now)
 		if inviteErr != nil {
 			return inviteErr
 		}
@@ -1542,6 +1545,11 @@ func (d *daemon) handleLookup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if !d.gatewayLimitState().allowLookup(requestClientKey(r), time.Now()) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "too many world lookup requests", http.StatusTooManyRequests)
+		return
+	}
 	worldID := r.URL.Query().Get("worldId")
 	if !worldIDPattern.MatchString(worldID) {
 		http.Error(w, "invalid worldId", http.StatusBadRequest)
@@ -1845,6 +1853,13 @@ type peerResponse struct {
 }
 
 func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
+	client := requestClientKey(r)
+	limits := d.gatewayLimitState()
+	if !limits.reserveConnection(client, time.Now()) {
+		http.Error(w, "world gateway is busy", http.StatusTooManyRequests)
+		return
+	}
+	defer limits.releaseConnection(client)
 	upgrader := websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(request *http.Request) bool {
 		return browserGatewayOriginAllowed(request.Header.Get("Origin"), request.Host, request.TLS != nil, d.allowedBrowserOrigins)
 	}}
@@ -1867,7 +1882,6 @@ func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
 		_ = conn.WriteJSON(map[string]string{"type": "error", "code": "world_unreachable"})
 		return
 	}
-	_ = conn.SetReadDeadline(time.Time{})
 	if err := conn.WriteJSON(map[string]any{"type": "connected", "nodeId": d.host.ID().String(), "targetPeerId": first.TargetPeerID, "worldId": first.WorldID, "manifestProtocol": manifestProtocol, "iceServers": d.webrtcICEServers()}); err != nil {
 		return
 	}
@@ -1881,11 +1895,21 @@ func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
 	var requestGroup sync.WaitGroup
 	var writeMu sync.Mutex
 	requestSlots := make(chan struct{}, 3)
+	connectedAt := time.Now()
+	admitted := atomic.Bool{}
 	defer func() {
 		cancelRequests()
 		requestGroup.Wait()
 	}()
 	for {
+		deadline := time.Now().Add(browserGatewayIdleWindow)
+		if !admitted.Load() {
+			deadline = connectedAt.Add(browserGatewayAdmissionWindow)
+			if !time.Now().Before(deadline) {
+				return
+			}
+		}
+		_ = conn.SetReadDeadline(deadline)
 		var message gatewayMessage
 		if err := conn.ReadJSON(&message); err != nil {
 			return
@@ -1904,6 +1928,9 @@ func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
 			response, err := d.gatewayRequest(requestCtx, message)
 			if err != nil {
 				response = peerResponse{Type: "error", WorldID: first.WorldID, RequestID: message.RequestID, Error: err.Error()}
+			}
+			if response.Type == "invite.admitted" || response.Type == "portal.admitted" || response.Type == "manifest" || response.Type == "presence" && response.ContentCapability != "" {
+				admitted.Store(true)
 			}
 			writeMu.Lock()
 			writeErr := conn.WriteJSON(response)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, discoverLocalWorldURL, getHomeWorld, homeWorldStorageKey, inviteZeroTierNetworkId, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
 import { createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
-import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteTicket, isWorldInviteTicketCode, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
+import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
 
 class MemoryStorage {
 	items = new Map();
@@ -22,13 +22,17 @@ globalThis.ELSEMESH_CONFIG = { worldResolver: 'https://resolver.example' };
 
 assert.equal( builtInWorldURL( pageURL ), 'https://app.example/tidewater/' );
 assert.equal( parseWorldInviteURL( invite, pageURL ), invite );
-const ticketFields = { zeroTierNodeId: '8e23729743', secret: 'AAAAAAAAAAAAAAAAAAAAAA' };
+const ticketFields = { zeroTierNodeId: '8e23729743', ownerPeerIdHash: 'AAAAAAAAAAAAAAAAAAAAAA', secret: 'AAAAAAAAAAAAAAAAAAAAAA' };
 const ticketCode = encodeWorldInviteTicket( ticketFields );
-assert.equal( WORLD_INVITE_TICKET_CODE_CHARS, 36, 'version, HostID, and a 128-bit random secret form the opaque ticket' );
+assert.equal( WORLD_INVITE_TICKET_CODE_CHARS, 59, 'version, HostID, 128-bit owner pin, and 128-bit random secret form the opaque ticket' );
 assert.equal( ticketCode.length, WORLD_INVITE_TICKET_CODE_CHARS );
 assert.deepEqual( decodeWorldInviteTicket( ticketCode ), { ...ticketFields, ticketCode }, 'versioned tickets round-trip their route locator and random secret' );
 assert.throws( () => encodeWorldInviteTicket( { ...ticketFields, secret: 'short' } ), /invalid/ );
 assert.throws( () => decodeWorldInviteTicket( `${ticketCode}=` ), /invalid format/ );
+const ownerDigest = new Uint8Array( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( `elsemesh.world-invite-owner.v1\n${peerId}` ) ) );
+const ownerHash = btoa( String.fromCharCode( ...ownerDigest.slice( 0, 16 ) ) ).replace( /\+/g, '-' ).replace( /\//g, '_' ).replace( /=+$/g, '' );
+assert.equal( await worldInviteOwnerMatches( { ownerPeerIdHash: ownerHash }, peerId ), true, 'compact bearer ticket pins the advertised signing PeerID' );
+assert.equal( await worldInviteOwnerMatches( { ownerPeerIdHash: ownerHash }, `${peerId}x` ), false, 'directory poisoning cannot redirect the ticket to another signing PeerID' );
 const compactInvite = createWorldInviteURL( {
 	pageURL,
 	worldId: 'elsemesh:cave',
@@ -64,17 +68,19 @@ assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, origi
 assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).zeroTierNodeId, ticketFields.zeroTierNodeId );
 assert.equal( inviteZeroTierNetworkId( binaryTicketURL.href ), null, 'compact tickets use the public tunnel or WebRTC route without requiring ZeroTier onboarding' );
 const accountInviteURL = new URL( createWorldInviteURL( {
-	pageURL, worldId: 'elsemesh:cave', zeroTierNodeId: '3af4fd5d50', directory: 'https://resolver.example', identityRequired: true,
+	pageURL, worldId: 'elsemesh:cave', zeroTierNodeId: '3af4fd5d50', directory: 'https://resolver.example', identityRequired: true, ownerNodeId: peerId,
 } ) );
 const accountInviteCode = accountInviteURL.searchParams.get( 'invite' );
 assert.ok( accountInviteCode && ! isWorldInviteTicketCode( accountInviteCode ), 'identity-bound invites use route data, not a bearer ticket' );
 const accountInviteRoute = decodeWorldInviteRoute( accountInviteCode );
 assert.equal( accountInviteRoute.get( 'identityRequired' ), '1', 'pre-registered-identity invites explicitly require identity admission' );
 assert.equal( accountInviteRoute.has( 'playerNumber' ), false, 'identity-bound invites do not include a player number' );
+assert.equal( accountInviteRoute.get( 'ownerNodeId' ), peerId, 'identity-bound invites pin the intended world provider' );
 const accountInviteLink = worldLinkFromLocation( { search: accountInviteURL.search, origin: accountInviteURL.origin } );
 assert.equal( accountInviteLink.identityRequired, true );
 assert.equal( accountInviteLink.inviteTicket, null );
 assert.throws( () => createWorldInviteURL( { pageURL, inviteTicket: ticketFields, identityRequired: true } ), /separate invite methods/ );
+assert.throws( () => createWorldInviteURL( { pageURL, worldId: 'elsemesh:cave', identityRequired: true } ), /pin the intended owner PeerID/ );
 assert.throws( () => parseWorldInviteURL( 'https://app.example/tidewater/?invite=bad!', pageURL ), /route code is invalid/ );
 assert.throws( () => parseWorldInviteURL( `${pageURL}&worldId=elsemesh:cave&invite=${compactInviteURL.searchParams.get( 'invite' )}`, pageURL ), /cannot be combined/ );
 assert.equal( parseWorldInviteURL( 'elsemesh:cave', pageURL ), 'https://app.example/tidewater/?worldId=elsemesh%3Acave&directory=https%3A%2F%2Fresolver.example', 'a bare canonical ThruHold ID becomes a resolver-backed world link' );

@@ -132,7 +132,7 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	dataDir := t.TempDir()
 	d.inviteDataDir = dataDir
 	d.zeroTierNodeID = "8e23729743"
-	code, err := createWorldInvite(dataDir, d.zeroTierNodeID, 321, now.Add(time.Hour), now)
+	code, err := createWorldInvite(dataDir, d.zeroTierNodeID, d.host.ID().String(), 321, now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestPresenceBindsInviteToAuthenticatedWorldAccountAndAllowsExpiredReuse(t *
 	owner.accountdURL = accountd.URL
 	owner.zeroTierNodeID = "8e23729743"
 	now := time.Now()
-	code, err := createWorldInvite(owner.inviteDataDir, owner.zeroTierNodeID, 321, now.Add(time.Hour), now)
+	code, err := createWorldInvite(owner.inviteDataDir, owner.zeroTierNodeID, owner.host.ID().String(), 321, now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}

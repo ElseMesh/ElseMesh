@@ -173,12 +173,12 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 			return peerResponse{}, proofErr
 		}
 		visitorKeyFingerprint = visitorKey
-		playerNumber, identityAuthenticated, err = bindWorldInviteCredential(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, visitorSubject, visitorKey, now)
+		playerNumber, identityAuthenticated, err = bindWorldInviteCredential(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, visitorKey, now)
 	} else if visitorSubject != "" {
-		playerNumber, err = bindWorldInviteVisitor(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, visitorSubject, now)
+		playerNumber, err = bindWorldInviteVisitor(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, now)
 		identityAuthenticated = err == nil
 	} else {
-		playerNumber, contentExpiresAt, err = validateWorldInviteContent(d.inviteDataDir, d.zeroTierNodeID, request.InviteTicket, "", now)
+		playerNumber, contentExpiresAt, err = validateWorldInviteContent(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, "", now)
 	}
 	if err != nil {
 		return peerResponse{}, errors.New("invite_invalid")

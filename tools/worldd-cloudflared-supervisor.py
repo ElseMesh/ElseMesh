@@ -14,6 +14,16 @@ from urllib.request import ProxyHandler, build_opener
 
 
 QUICK_TUNNEL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+PROVIDER_SECRET_ENV = frozenset((
+	"ELSEMESH_FACEBOOK_APP_SECRET", "FACEBOOK_APP_SECRET",
+	"ELSEMESH_TELEGRAM_CLIENT_SECRET", "TELEGRAM_CLIENT_SECRET",
+	"TELEGRAM_BOT_SECRET", "TELEGRAM_BOT_TOKEN",
+	"ELSEMESH_GOOGLE_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET",
+))
+
+
+def cloudflared_environment(environment):
+	return {key: value for key, value in environment.items() if key not in PROVIDER_SECRET_ENV}
 
 
 def load_private_secret(environment, variable, filenames):
@@ -182,6 +192,7 @@ async def main():
 			return 0
 		tunnel = await asyncio.create_subprocess_exec(
 			args.cloudflared, "tunnel", "--url", args.target, "--no-autoupdate",
+			env=cloudflared_environment(os.environ),
 			stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
 		children.append(tunnel)
 		tunnel_exit = asyncio.create_task(tunnel.wait())

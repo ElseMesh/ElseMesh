@@ -8,7 +8,7 @@ import { verifySignedDocument } from './SignedDocument.js';
 import { isWorldID, WORLD_PROTOCOL_NAMESPACE } from './WorldIdentity.js';
 import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { loadWorldManifestProviders } from './WorldProviderLoader.js';
-import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isWorldInviteTicketCode, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
+import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
 import { isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
 
 export { verifySignedDocument } from './SignedDocument.js';
@@ -121,7 +121,7 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 		};
 	}
 	const worldId = params.get( 'worldId' );
-	for ( const key of [ 'worldId', 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord', 'directory', 'identityRequired' ] ) invariant( params.getAll( key ).length <= 1, `Invite contains duplicate ${key}` );
+	for ( const key of [ 'worldId', 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord', 'directory', 'identityRequired', 'ownerNodeId' ] ) invariant( params.getAll( key ).length <= 1, `Invite contains duplicate ${key}` );
 	const identityRequired = params.get( 'identityRequired' ) === '1';
 	invariant( ! params.has( 'identityRequired' ) || identityRequired, 'Invite identity requirement is invalid' );
 	const zeroTierNodeId = params.get( 'ztNodeId' ) || '';
@@ -148,6 +148,7 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 		zeroTierNodeRecord,
 		inviteTicket,
 		identityRequired,
+		ownerNodeId: params.get( 'ownerNodeId' ) || '',
 		nodeId: nodeIds[ 0 ] || '',
 		gateway: gateways[ 0 ] || location.origin,
 		providers: nodeIds.map( ( nodeId, index ) => ( { nodeId, gateway: gateways[ index ] } ) ),
@@ -156,7 +157,7 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 	};
 }
 
-export function createWorldInviteURL( { pageURL = globalThis.location?.href, worldId, zeroTierNodeId = '', zeroTierGateway = '', zeroTierNodeRecord = null, nodeId, gateway, providers = [], directory = '', inviteTicket = null, identityRequired = false } = {} ) {
+export function createWorldInviteURL( { pageURL = globalThis.location?.href, worldId, zeroTierNodeId = '', zeroTierGateway = '', zeroTierNodeRecord = null, nodeId, gateway, providers = [], directory = '', inviteTicket = null, identityRequired = false, ownerNodeId = '' } = {} ) {
 	invariant( zeroTierNodeId || ! zeroTierGateway && ! zeroTierNodeRecord, 'Direct ZeroTier route data requires a ZeroTier HostID' );
 	invariant( ! inviteTicket || ! identityRequired, 'Bearer tickets and account-only invite routes are separate invite methods' );
 	const url = new URL( pageURL );
@@ -172,6 +173,8 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 		return url.href;
 	}
 	invariant( isWorldID( worldId ), 'A valid worldId is required for an invite' );
+	const pinnedOwnerNodeId = ownerNodeId || zeroTierNodeRecord?.payload?.nodeId || nodeId || '';
+	if ( pinnedOwnerNodeId ) invariant( /^[A-Za-z0-9]{20,256}$/.test( pinnedOwnerNodeId ), 'Invite owner PeerID is invalid' );
 	if ( ! zeroTierNodeId ) url.searchParams.set( 'worldId', worldId );
 	if ( zeroTierNodeId ) {
 		invariant( /^[0-9a-f]{10}$/i.test( zeroTierNodeId ), 'Invalid ZeroTier node ID for invite' );
@@ -209,6 +212,8 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 	const route = new URLSearchParams();
 	for ( const key of WORLD_INVITE_ROUTE_KEYS ) for ( const value of url.searchParams.getAll( key ) ) route.append( key, value );
 	if ( identityRequired ) route.set( 'identityRequired', '1' );
+	if ( pinnedOwnerNodeId ) route.set( 'ownerNodeId', pinnedOwnerNodeId );
+	invariant( ! identityRequired || pinnedOwnerNodeId, 'Identity-bound invites must pin the intended owner PeerID' );
 	const code = encodeWorldInviteRoute( route );
 	for ( const key of WORLD_INVITE_ROUTE_KEYS ) url.searchParams.delete( key );
 	url.searchParams.set( 'invite', code );
@@ -217,10 +222,11 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
+		invariant( ! ownerNodeId || /^[A-Za-z0-9]{20,256}$/.test( ownerNodeId ), 'Invalid invited owner PeerID' );
 		invariant( ! zeroTierNodeId || /^[0-9a-f]{10}$/.test( zeroTierNodeId ) && zeroTierNetworkId === DEFAULT_ZEROTIER_NETWORK_ID && ( directory || zeroTierGateway || providers.length > 0 || nodeId && gateway ), 'ZeroTier lookup requires a valid HostID, the configured network, and a direct gateway or HTTPS resolver' );
 		invariant( ! zeroTierGateway || zeroTierNodeId && validZeroTierGateway( zeroTierGateway ) && zeroTierNodeRecord && typeof zeroTierNodeRecord === 'object', 'ZeroTier private gateway requires a valid ZeroTier node ID, private-network HTTP(S) origin, and signed node record' );
 		this.worldId = worldId;
@@ -230,10 +236,12 @@ export class WorldConnector {
 		this.zeroTierNodeId = zeroTierNodeId;
 		this.zeroTierNetworkId = zeroTierNetworkId;
 		if ( inviteTicket ) {
-			invariant( inviteTicket.zeroTierNodeId === zeroTierNodeId && typeof inviteTicket.secret === 'string' && typeof inviteTicket.ticketCode === 'string', 'Invite ticket does not match the configured ZeroTier HostID' );
+			invariant( inviteTicket.zeroTierNodeId === zeroTierNodeId && typeof inviteTicket.ownerPeerIdHash === 'string' && typeof inviteTicket.secret === 'string' && typeof inviteTicket.ticketCode === 'string', 'Invite ticket does not match the configured world identity' );
 		}
 		this.inviteTicket = inviteTicket ? inviteTicket.ticketCode : '';
+		this.inviteTicketDetails = inviteTicket;
 		this.identityRequired = identityRequired;
+		this.ownerNodeId = ownerNodeId;
 		this.pendingInviteTicket = this.inviteTicket;
 		this.accountSessionToken = accountSessionToken;
 		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
@@ -477,8 +485,9 @@ export class WorldConnector {
 		throwIfAborted( signal );
 		invariant( result.worldId === this.worldId && Array.isArray( result.providers ) && result.providers.length > 0, 'No node currently advertises this world' );
 		const peerIDs = [ ...new Set( result.providers.filter( ( peerId ) => typeof peerId === 'string' && /^[A-Za-z0-9]{20,256}$/.test( peerId ) ) ) ];
-		invariant( peerIDs.length > 0, 'World lookup returned no valid provider identities' );
-		return peerIDs;
+		const filteredPeerIDs = this.ownerNodeId ? peerIDs.filter( peerId => peerId === this.ownerNodeId ) : peerIDs;
+		invariant( filteredPeerIDs.length > 0, 'World lookup returned no provider matching the invited owner' );
+		return filteredPeerIDs;
 	}
 
 	async #discoverDirectoryProviders( signal ) {
@@ -497,6 +506,7 @@ export class WorldConnector {
 				continue;
 			}
 			const node = document.payload;
+			if ( this.ownerNodeId && node.nodeId !== this.ownerNodeId ) continue;
 			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || ! node.worldIds?.includes( this.worldId ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === this.zeroTierNetworkId ) ) continue;
 			if ( validSecureGateway( node.gateway ) ) providers.push( { nodeId: node.nodeId, gateway: node.gateway, rendezvous: false } );
 			if ( node.rendezvous === true && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === this.zeroTierNetworkId ) providers.push( { nodeId: node.nodeId, gateway: '', rendezvous: true, zeroTierNodeId: node.zeroTierNodeId, zeroTierNetworkId: node.zeroTierNetworkId } );
@@ -521,6 +531,8 @@ export class WorldConnector {
 				continue;
 			}
 			const node = document.payload;
+			if ( this.ownerNodeId && node.nodeId !== this.ownerNodeId ) continue;
+			if ( this.inviteTicketDetails && ! await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) continue;
 			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || node.zeroTierNodeId !== this.zeroTierNodeId || node.zeroTierNetworkId !== this.zeroTierNetworkId || ! Array.isArray( node.worldIds ) || node.worldIds.length !== 1 || ! isWorldID( node.worldIds[ 0 ] ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' ) || node.zeroTierGateway && ! validZeroTierGateway( node.zeroTierGateway ) ) continue;
 			const common = { nodeId: node.nodeId, zeroTierGateway: node.zeroTierGateway || '', zeroTierNodeId: node.zeroTierNodeId, zeroTierNetworkId: node.zeroTierNetworkId, worldIds: node.worldIds };
 			if ( validSecureGateway( node.gateway ) ) providers.push( { ...common, gateway: node.gateway, rendezvous: false } );
@@ -540,7 +552,7 @@ export class WorldConnector {
 		await verifySignedDocument( document, 'elsemesh.node/1' );
 		throwIfAborted( signal );
 		const node = document.payload;
-	invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && node.zeroTierNodeId === this.zeroTierNodeId && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === this.zeroTierGateway && Array.isArray( node.worldIds ) && node.worldIds.length === 1 && isWorldID( node.worldIds[ 0 ] ) && ( ! this.worldId || node.worldIds[ 0 ] === this.worldId ), 'Direct ZeroTier node record does not match the invited world and host identity' );
+	invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && node.zeroTierNodeId === this.zeroTierNodeId && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === this.zeroTierGateway && Array.isArray( node.worldIds ) && node.worldIds.length === 1 && isWorldID( node.worldIds[ 0 ] ) && ( ! this.worldId || node.worldIds[ 0 ] === this.worldId ), 'Direct ZeroTier node record does not match the invited world and host identity' );
 	this.worldId = node.worldIds[ 0 ];
 		return { nodeId: node.nodeId };
 	}

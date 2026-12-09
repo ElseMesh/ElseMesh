@@ -1163,10 +1163,7 @@ func (b *broker) removeSession(r *http.Request) {
 }
 
 func (b *broker) allowRate(r *http.Request) bool {
-	client, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		client = r.RemoteAddr
-	}
+	client := requestClientAddress(r)
 	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -1181,6 +1178,29 @@ func (b *broker) allowRate(r *http.Request) bool {
 	window.count++
 	b.rate[client] = window
 	return window.count <= 120
+}
+
+func requestClientAddress(r *http.Request) string {
+	client, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		client = r.RemoteAddr
+	}
+	remoteIP := net.ParseIP(client)
+	if remoteIP == nil || !remoteIP.IsLoopback() {
+		return client
+	}
+	// accountd only listens on loopback. Its callers are local reverse proxies,
+	// which append the address they observed to X-Forwarded-For. Walk from the
+	// nearest forwarded address outward and ignore loopback hops, so all browser
+	// visitors do not collapse into the shared worldd->accountd loopback bucket.
+	forwarded := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	for i := len(forwarded) - 1; i >= 0; i-- {
+		ip := net.ParseIP(strings.TrimSpace(forwarded[i]))
+		if ip != nil && !ip.IsLoopback() {
+			return ip.String()
+		}
+	}
+	return client
 }
 
 func (b *broker) pruneLocked(now time.Time) {

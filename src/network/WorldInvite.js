@@ -1,9 +1,10 @@
-const ROUTE_KEYS = Object.freeze( [ 'worldId', 'ztNodeId', 'ztGateway', 'ztNodeRecord', 'nodeId', 'gateway', 'directory', 'identityRequired' ] );
+const ROUTE_KEYS = Object.freeze( [ 'worldId', 'ztNodeId', 'ztGateway', 'ztNodeRecord', 'nodeId', 'gateway', 'directory', 'identityRequired', 'ownerNodeId' ] );
 const ROUTE_KEY_SET = new Set( ROUTE_KEYS );
 const MAX_ROUTE_PAYLOAD_CHARS = 3072;
 const MAX_ROUTE_CODE_CHARS = 4096;
 export const WORLD_INVITE_TICKET_SECRET_BYTES = 16;
-export const WORLD_INVITE_TICKET_CODE_CHARS = 36;
+export const WORLD_INVITE_TICKET_OWNER_HASH_BYTES = 16;
+export const WORLD_INVITE_TICKET_CODE_CHARS = 59;
 
 function encodeBase64URL( value ) {
 	const bytes = new TextEncoder().encode( value );
@@ -40,20 +41,28 @@ function decodeBase64URLBytes( value, expectedLength ) {
 }
 
 export function isWorldInviteTicketCode( value ) {
-	return typeof value === 'string' && /^i1-[0-9a-f]{10}-[A-Za-z0-9_-]{22}$/.test( value );
+	return typeof value === 'string' && /^i2-[0-9a-f]{10}-[A-Za-z0-9_-]{22}-[A-Za-z0-9_-]{22}$/.test( value );
 }
 
-export function encodeWorldInviteTicket( { zeroTierNodeId, secret } = {} ) {
+export function encodeWorldInviteTicket( { zeroTierNodeId, ownerPeerIdHash, secret } = {} ) {
 	if ( ! /^[0-9a-f]{10}$/i.test( zeroTierNodeId || '' ) ) throw new Error( 'Invite ticket fields are invalid' );
+	decodeBase64URLBytes( ownerPeerIdHash, WORLD_INVITE_TICKET_OWNER_HASH_BYTES );
 	decodeBase64URLBytes( secret, WORLD_INVITE_TICKET_SECRET_BYTES );
-	return `i1-${ zeroTierNodeId.toLowerCase() }-${ secret }`;
+	return `i2-${ zeroTierNodeId.toLowerCase() }-${ ownerPeerIdHash }-${ secret }`;
 }
 
 export function decodeWorldInviteTicket( code ) {
-	const match = typeof code === 'string' && /^i1-([0-9a-f]{10})-([A-Za-z0-9_-]{22})$/.exec( code );
+	const match = typeof code === 'string' && /^i2-([0-9a-f]{10})-([A-Za-z0-9_-]{22})-([A-Za-z0-9_-]{22})$/.exec( code );
 	if ( ! match || code.length !== WORLD_INVITE_TICKET_CODE_CHARS ) throw new Error( 'Invite ticket has an invalid format' );
-	decodeBase64URLBytes( match[ 2 ], WORLD_INVITE_TICKET_SECRET_BYTES );
-	return { zeroTierNodeId: match[ 1 ], secret: match[ 2 ], ticketCode: code };
+	decodeBase64URLBytes( match[ 2 ], WORLD_INVITE_TICKET_OWNER_HASH_BYTES );
+	decodeBase64URLBytes( match[ 3 ], WORLD_INVITE_TICKET_SECRET_BYTES );
+	return { zeroTierNodeId: match[ 1 ], ownerPeerIdHash: match[ 2 ], secret: match[ 3 ], ticketCode: code };
+}
+
+export async function worldInviteOwnerMatches( ticket, peerId ) {
+	if ( ! ticket?.ownerPeerIdHash || typeof peerId !== 'string' || ! /^[A-Za-z0-9]{20,256}$/.test( peerId ) || ! globalThis.crypto?.subtle ) return false;
+	const digest = new Uint8Array( await globalThis.crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( `elsemesh.world-invite-owner.v1\n${peerId}` ) ) );
+	return encodeBase64URLBytes( digest.slice( 0, WORLD_INVITE_TICKET_OWNER_HASH_BYTES ) ) === ticket.ownerPeerIdHash;
 }
 
 export function encodeWorldInviteRoute( params ) {
@@ -66,10 +75,11 @@ export function encodeWorldInviteRoute( params ) {
 export function decodeWorldInviteRoute( code ) {
 	const route = new URLSearchParams( decodeBase64URL( code ) );
 	for ( const key of route.keys() ) if ( ! ROUTE_KEY_SET.has( key ) ) throw new Error( `Invite route contains unsupported field: ${key}` );
-	for ( const key of [ 'worldId', 'ztNodeId', 'ztGateway', 'ztNodeRecord', 'directory', 'identityRequired' ] ) {
+	for ( const key of [ 'worldId', 'ztNodeId', 'ztGateway', 'ztNodeRecord', 'directory', 'identityRequired', 'ownerNodeId' ] ) {
 		if ( route.getAll( key ).length > 1 ) throw new Error( `Invite route contains duplicate ${key}` );
 	}
 	if ( route.has( 'identityRequired' ) && route.get( 'identityRequired' ) !== '1' ) throw new Error( 'Invite identity requirement is invalid' );
+	if ( route.has( 'ownerNodeId' ) && ! /^[A-Za-z0-9]{20,256}$/.test( route.get( 'ownerNodeId' ) ) ) throw new Error( 'Invite route contains an invalid owner PeerID' );
 	const nodeIds = route.getAll( 'nodeId' );
 	const gateways = route.getAll( 'gateway' );
 	if ( nodeIds.length !== gateways.length && ! ( nodeIds.length === 0 && gateways.length === 1 ) ) throw new Error( 'Invite provider IDs and gateways must be paired' );
