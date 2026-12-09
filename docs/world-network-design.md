@@ -813,17 +813,31 @@ Never send manifest, player, or asset data through the Worker. See the dated
 result in [`PROGRESS.md`](../PROGRESS.md).
 
 When `worldd` is configured for ZeroTier, ztlib identifies the server node by
-default; it does not authenticate every visitor. For connections arriving
-through libzt, its port-source peer statistics can map an observed physical
-UDP address-and-port pair to the authenticated remote NodeID, as demonstrated
-by `libzt/examples/c/port-statistics.c`. This does not apply to ordinary
-public Internet connections and must not be approximated by trusting a
-client-supplied ID or arbitrary source IP. Remembering a verified NodeID
-recognizes that ZeroTier device; prompt the visitor to link a persistent
-account as recovery for a different device. This account link is separate from
-the ZeroTier association. A `worldd` instance without ZeroTier configuration
-cannot participate in the shared overlay. Browser-side ztlib/WebAssembly
-remains out of scope; the browser uses the device's OS network route.
+default; it does not currently expose the authenticated visitor NodeID to the
+world admission path. `libzt/examples/c/port-statistics.c` demonstrates
+mapping an observed *physical* UDP address-and-port pair to an authenticated
+remote NodeID. That is not the source address returned to `worldd` by
+`zts_bsd_recvfrom`: the WebRTC packet connection sees the peer's inner
+ZeroTier address and port (for this network, `172.22.0.0/16`). The current API
+does not provide a verified mapping from that incoming overlay datagram to its
+authenticated NodeID, and the physical-endpoint statistics are not sufficient
+to establish that association. Do not join the two using timing, client input,
+or an IP address alone.
+
+Automatic NodeID binding needs a libzt/ZeroTier ingress API that returns the
+authenticated source NodeID alongside the overlay packet or accepted
+connection. `worldd` can then bind that NodeID to the invited player in the
+same admission transaction, without asking the visitor to do anything. If a
+connection arrives over public UDP or HTTPS and has no authenticated
+ZeroTier-peer context, it must not create a ZeroTier identity. This mapping
+does not apply to ordinary public Internet connections and must not be
+approximated by trusting a client-supplied ID or arbitrary source IP.
+Remembering a verified NodeID recognizes that ZeroTier device; recommend that
+the visitor link a persistent provider account for recovery from another
+device. This account link is separate from the automatic ZeroTier association.
+A `worldd` instance without ZeroTier configuration cannot participate in the
+shared overlay. Browser-side ztlib/WebAssembly remains out of scope; the
+browser uses the device's OS network route.
 Owners may choose a high-entropy bearer invitation or require
 an authenticated account through any providers allowed by the invite, initially
 Facebook, Google, and Telegram, linked through a verified account key. IP
