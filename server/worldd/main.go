@@ -1832,7 +1832,7 @@ type peerResponse struct {
 	ContentCapabilityExpiresAt int64             `json:"contentCapabilityExpiresAt,omitempty"`
 	VisitorChallengeID         string            `json:"visitorChallengeId,omitempty"`
 	VisitorNonce               string            `json:"visitorNonce,omitempty"`
-	IdentityAuthenticated      bool              `json:"identityAuthenticated,omitempty"`
+	IdentityAuthenticated      bool              `json:"identityAuthenticated"`
 	PortalGrant                *signedDocument   `json:"portalGrant,omitempty"`
 	RegionStatus               int               `json:"regionStatus,omitempty"`
 	RegionHeaders              map[string]string `json:"regionHeaders,omitempty"`

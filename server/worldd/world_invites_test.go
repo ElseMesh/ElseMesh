@@ -33,6 +33,21 @@ func TestWorldInviteTicketWireFormat(t *testing.T) {
 	}
 }
 
+func TestInviteAdmittedResponseIncludesFalseIdentityAuthentication(t *testing.T) {
+	response := peerResponse{Type: "invite.admitted", IdentityAuthenticated: false}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(fields["identityAuthenticated"]); got != "false" {
+		t.Fatalf("identityAuthenticated = %s, want explicit false in %s", got, encoded)
+	}
+}
+
 func TestWorldInviteBearerLifetimeCannotExceed24Hours(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	if _, err := createWorldInvite(filepath.Join(t.TempDir(), "world"), "8e23729743", 1, now.Add(24*time.Hour+time.Second), now); err == nil {
