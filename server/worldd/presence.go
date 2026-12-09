@@ -415,10 +415,11 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 			if !d.validInviteContentToken(request.ContentCapability, request.presenceKey, now) {
 				return peerResponse{}, errors.New("invite_auth_required")
 			}
+			// A live content capability proves this session passed an invite or
+			// portal admission. The bearer ticket may authorize play only until its
+			// own expiry; provider identity is tracked separately for recovery and
+			// must not be required for a still-valid bearer admission.
 			_, presenceIdentityAuthenticated = d.inviteAdmissionPlayerNumber(request.ContentCapability, request.presenceKey, now)
-			if !presenceIdentityAuthenticated {
-				return peerResponse{}, errors.New("visitor_identity_required")
-			}
 		}
 		if err := validatePlayerPose(request.Pose); err != nil {
 			return peerResponse{}, err
