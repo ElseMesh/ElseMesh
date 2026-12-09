@@ -108,6 +108,12 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	if _, err := bindWorldInviteVisitor(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:bob", now.Add(2*time.Second)); err == nil {
 		t.Fatal("invite was rebound to a different authenticated visitor")
 	}
+	if _, _, err := validateWorldInviteContent(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", now.Add(2*time.Second)); err == nil {
+		t.Fatal("bearer content authorization remained valid after identity linkage")
+	}
+	if number, _, err := validateWorldInviteContent(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:alice", now.Add(2*time.Second)); err != nil || number != 42 {
+		t.Fatalf("linked identity could not authorize content before ticket expiry: player=%d err=%v", number, err)
+	}
 	if number, err := validateWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:alice", now.Add(25*time.Hour)); err != nil || number != 42 {
 		t.Fatalf("bound visitor could not reuse expired invite: player=%d err=%v", number, err)
 	}

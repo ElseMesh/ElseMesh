@@ -399,7 +399,8 @@ func validateWorldInviteContent(dataDir, zeroTierNodeID, ownerPeerID, code, visi
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		if record, exists := store.Claims[key]; exists {
 			subjectMatches := visitorSubject != "" && record.BoundVisitor != "" && subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) == 1
-			if !record.Revoked && (record.ExpiresAt > now.Unix() || subjectMatches) {
+			bearerValid := record.BoundVisitor == "" && record.ExpiresAt > now.Unix()
+			if !record.Revoked && (bearerValid || subjectMatches) {
 				playerNumber, valid = record.PlayerNumber, true
 				expiresAt = time.Unix(record.ExpiresAt, 0)
 			}
