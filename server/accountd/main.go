@@ -962,7 +962,7 @@ func (b *broker) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 	if verified.Username != "" {
 		identifiers = append(identifiers, worldidentity.Identifier{Provider: "telegram", Kind: "username", Value: verified.Username})
 	}
-	if verified.PhoneVerified && verified.PhoneNumber != "" {
+	if verified.PhoneNumberVerified && verified.PhoneNumber != "" {
 		identifiers = append(identifiers, worldidentity.Identifier{Provider: "telegram", Kind: "phone", Value: verified.PhoneNumber})
 	}
 	b.issueProviderSession(w, "telegram", verified.Subject, identifiers, flow.publicKey, now)

@@ -415,7 +415,7 @@ func TestTelegramRejectsInvalidStateClaimsAndSignature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid token rejected: %v", err)
 	}
-	if verified.Subject != "subject" || verified.Username != "alice_123" || verified.PhoneNumber != "+351912345678" || !verified.PhoneVerified {
+	if verified.Subject != "subject" || verified.Username != "alice_123" || verified.PhoneNumber != "+351912345678" || !verified.PhoneNumberVerified {
 		t.Fatalf("verified Telegram claims were not preserved: %+v", verified)
 	}
 	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))

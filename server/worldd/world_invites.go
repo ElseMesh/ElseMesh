@@ -496,7 +496,9 @@ func bindWorldInviteVisitorWithIdentities(dataDir, worldID, ownerPeerID, code, v
 		return 0, errors.New("invite_identity_invalid")
 	}
 	candidateIDs := append([]string(nil), identifiers...)
-	candidateIDs = append(candidateIDs, visitorSubject)
+	if validWorldVisitorSubject(visitorSubject) {
+		candidateIDs = append(candidateIDs, visitorSubject)
+	}
 	if additionalSubject != "" {
 		candidateIDs = append(candidateIDs, additionalSubject)
 	}
@@ -575,7 +577,7 @@ func bindWorldInviteCredentialWithIdentities(dataDir, worldID, ownerPeerID, code
 		return 0, false, errors.New("invite_identity_invalid")
 	}
 	candidateIDs := append([]string(nil), identifiers...)
-	if visitorSubject != "" {
+	if validWorldVisitorSubject(visitorSubject) {
 		candidateIDs = append(candidateIDs, visitorSubject)
 	}
 	if additionalSubject != "" {
