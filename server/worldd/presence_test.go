@@ -21,10 +21,10 @@ import (
 	"github.com/libp2p/go-libp2p/core/peerstore"
 )
 
-func presenceTestAdmitInviteForSession(t *testing.T, d *daemon, session, code, accountToken string, now time.Time) (string, bool, error) {
+func presenceTestAdmitInviteForSession(t *testing.T, d *daemon, gatewayID, session, code, accountToken string, now time.Time) (string, bool, error) {
 	t.Helper()
 	request := gatewayMessage{Type: "invite.admit", WorldID: d.world.WorldID, InviteTicket: code, AccountSessionToken: accountToken}
-	bindPresenceRequest(&request, d.host.ID().String(), session)
+	bindPresenceRequest(&request, gatewayID, session)
 	if accountToken == "" {
 		challenge, challengeErr := d.issueVisitorChallenge(request, now)
 		if challengeErr != nil {
@@ -49,7 +49,7 @@ func presenceTestAdmitInvite(t *testing.T, d *daemon, code, accountToken string,
 	if err != nil {
 		return "", "", false, err
 	}
-	capability, authenticated, err := presenceTestAdmitInviteForSession(t, d, session, code, accountToken, now)
+	capability, authenticated, err := presenceTestAdmitInviteForSession(t, d, d.host.ID().String(), session, code, accountToken, now)
 	return session, capability, authenticated, err
 }
 
@@ -63,7 +63,7 @@ var presenceTestGrants = make(map[presenceTestGrantKey]string)
 
 // presenceTestAuthorizeRequest models the browser's invite.admit exchange and
 // attaches the resulting session-bound capability to a protected request.
-func presenceTestAuthorizeRequest(t *testing.T, d *daemon, request *gatewayMessage, now time.Time) {
+func presenceTestAuthorizeRequest(t *testing.T, d *daemon, request *gatewayMessage, gatewayID string, now time.Time) {
 	t.Helper()
 	if request.presenceKey == "" {
 		t.Fatal("bind the presence session before authorizing its request")
@@ -80,13 +80,18 @@ func presenceTestAuthorizeRequest(t *testing.T, d *daemon, request *gatewayMessa
 		if err != nil {
 			t.Fatal(err)
 		}
-		capability, _, err = presenceTestAdmitInviteForSession(t, d, request.PresenceSession, code, "", now)
+		capability, _, err = presenceTestAdmitInviteForSession(t, d, gatewayID, request.PresenceSession, code, "", now)
 		if err != nil {
 			t.Fatalf("admit test invite: %v", err)
 		}
 		presenceTestGrantMu.Lock()
 		presenceTestGrants[key] = capability
 		presenceTestGrantMu.Unlock()
+		t.Cleanup(func() {
+			presenceTestGrantMu.Lock()
+			delete(presenceTestGrants, key)
+			presenceTestGrantMu.Unlock()
+		})
 	}
 	request.ContentCapability = capability
 }
@@ -144,7 +149,7 @@ func TestRegionContentCapabilityFollowsAcceptedPresenceLifetime(t *testing.T) {
 	}
 	join := gatewayMessage{Type: "presence.update", WorldID: d.world.WorldID, Pose: pose, SpawnCandidates: presenceTestSpawnCandidates()}
 	bindPresenceRequest(&join, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &join, now)
+	presenceTestAuthorizeRequest(t, d, &join, d.host.ID().String(), now)
 	response, err := d.presenceRequest(join, now)
 	if err != nil {
 		t.Fatalf("admit player: %v", err)
@@ -167,7 +172,7 @@ func TestRegionContentCapabilityFollowsAcceptedPresenceLifetime(t *testing.T) {
 	pose.Sequence++
 	update := gatewayMessage{Type: "presence.update", WorldID: d.world.WorldID, Pose: pose}
 	bindPresenceRequest(&update, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &update, now.Add(100*time.Millisecond))
+	presenceTestAuthorizeRequest(t, d, &update, d.host.ID().String(), now.Add(100*time.Millisecond))
 	updated, err := d.presenceRequest(update, now.Add(100*time.Millisecond))
 	if err != nil {
 		t.Fatalf("update presence: %v", err)
@@ -357,7 +362,7 @@ func TestPresenceLimitsExpiryAndIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindPresenceRequest(&request, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &request, now)
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 	reply, err := d.presenceRequest(request, now)
 	if err != nil || len(reply.Players) != 1 {
 		t.Fatalf("join: %+v %v", reply, err)
@@ -382,7 +387,7 @@ func TestPresenceLimitsExpiryAndIdentity(t *testing.T) {
 		d.players["other"+strings.Repeat("x", i)] = playerPresence{updated: now}
 	}
 	bindPresenceRequest(&request, "other-gateway", session)
-	presenceTestAuthorizeRequest(t, d, &request, now)
+	presenceTestAuthorizeRequest(t, d, &request, "other-gateway", now)
 	request.Pose = presenceTestPose()
 	if _, err := d.presenceRequest(request, now); err == nil {
 		t.Fatal("capacity exceeded")
@@ -414,7 +419,7 @@ func TestPresenceBoundsHorizontalSpeedWithCappedBurstCredit(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindPresenceRequest(&request, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &request, now)
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 	if _, err := d.presenceRequest(request, now); err != nil {
 		t.Fatalf("admit player: %v", err)
 	}
@@ -456,7 +461,7 @@ func TestPresenceRejectsInitialPoseOutsideSpawnRadius(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindPresenceRequest(&request, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &request, now)
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 	if _, err := d.presenceRequest(request, now); err == nil || err.Error() != "spawn_outside_radius" {
 		t.Fatalf("initial pose outside signed spawn radius accepted: %v", err)
 	}
@@ -494,7 +499,7 @@ func TestPresenceGhostLifecycle(t *testing.T) {
 	}
 	update := gatewayMessage{Type: "presence.update", Pose: presenceTestPose()}
 	bindPresenceRequest(&update, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &update, now)
+	presenceTestAuthorizeRequest(t, d, &update, d.host.ID().String(), now)
 	if _, err := d.presenceRequest(update, now); err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +541,7 @@ func TestPresenceGhostRevivalAndNonblockingAdmission(t *testing.T) {
 		p.Position = []float64{0, 1.38, 8}
 		request := gatewayMessage{Type: "presence.update", Pose: p, SpawnCandidates: [][]float64{{0, 1.38, 8}}}
 		bindPresenceRequest(&request, gateway, session)
-		presenceTestAuthorizeRequest(t, d, &request, at)
+		presenceTestAuthorizeRequest(t, d, &request, gateway, at)
 		reply, err := d.presenceRequest(request, at)
 		if err != nil {
 			t.Fatal(err)
@@ -591,7 +596,7 @@ func TestPresenceEnforcesSignedVehicleAdmissionPolicy(t *testing.T) {
 		}
 		bindPresenceRequest(&request, d.host.ID().String(), session)
 		at := now.Add(time.Duration(sequence) * time.Second)
-		presenceTestAuthorizeRequest(t, d, &request, at)
+		presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), at)
 		_, err = d.presenceRequest(request, at)
 		return err
 	}
@@ -635,7 +640,7 @@ func TestPresenceEnforcesSignedVehicleAdmissionPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindPresenceRequest(&request, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &request, now.Add(5*time.Second))
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now.Add(5*time.Second))
 	if _, err := d.presenceRequest(request, now.Add(5*time.Second)); err == nil || err.Error() != "vehicle_speed_exceeded" {
 		t.Fatalf("vehicle above signed speed cap should be rejected, got %v", err)
 	}
@@ -656,7 +661,7 @@ func TestPresenceEnforcesSignedAvatarAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindPresenceRequest(&request, d.host.ID().String(), session)
-	presenceTestAuthorizeRequest(t, d, &request, now)
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 	if _, err := d.presenceRequest(request, now); err == nil || err.Error() != "avatar_not_allowed" {
 		t.Fatalf("owner should reject an unlisted avatar profile, got %v", err)
 	}
@@ -755,7 +760,7 @@ func TestPresenceCannotChangeWorldAvatarSelectionMidSession(t *testing.T) {
 	}
 	bindPresenceRequest(&request, d.host.ID().String(), session)
 	now := time.Now()
-	presenceTestAuthorizeRequest(t, d, &request, now)
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 	if _, err := d.presenceRequest(request, now); err != nil {
 		t.Fatalf("valid initial world avatar selection was rejected: %v", err)
 	}
@@ -782,7 +787,7 @@ func TestWorldDoorStateIsRangeCheckedAndReplicated(t *testing.T) {
 		}
 		bindPresenceRequest(&request, d.host.ID().String(), session)
 		now := time.Now()
-		presenceTestAuthorizeRequest(t, d, &request, now)
+		presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 		reply, err := d.presenceRequest(request, now)
 		if err != nil {
 			t.Fatalf("admit visitor: %v", err)
@@ -858,7 +863,7 @@ func TestWorldDoorStateEnforcesHouseEntryRangeAndLock(t *testing.T) {
 			}
 			bindPresenceRequest(&request, d.host.ID().String(), session)
 			now := time.Now()
-			presenceTestAuthorizeRequest(t, d, &request, now)
+			presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 			if _, err := d.presenceRequest(request, now); err != nil {
 				t.Fatalf("valid house entry admission: %v", err)
 			}
@@ -884,7 +889,7 @@ func TestPresenceEnforcesWorldVisitorLimit(t *testing.T) {
 			return err
 		}
 		bindPresenceRequest(&request, gateway, session)
-		presenceTestAuthorizeRequest(t, d, &request, now)
+		presenceTestAuthorizeRequest(t, d, &request, gateway, now)
 		_, err = d.presenceRequest(request, now)
 		return err
 	}
@@ -913,7 +918,7 @@ func TestPresenceAdmissionSelectsNearestUnoccupiedSpawnCandidate(t *testing.T) {
 			t.Fatal(err)
 		}
 		bindPresenceRequest(&request, gateway, session)
-		presenceTestAuthorizeRequest(t, d, &request, now)
+		presenceTestAuthorizeRequest(t, d, &request, gateway, now)
 		reply, err := d.presenceRequest(request, now)
 		if err != nil {
 			t.Fatalf("admission for %s: %v", gateway, err)
