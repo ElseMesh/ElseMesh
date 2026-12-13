@@ -206,22 +206,25 @@ in `docs/`.
   [implementation status](docs/elsemesh-status.md).
 - **Optional identity and editing (65%):** keep worlds usable without an account;
   support optional Google login, owner-signed roles/revocations, and the
-  reviewable AI/Blender editing boundary. **Multi-provider sign-in, public
-  identity choice, and trusted-neighbor introduction: 0%.** Support Facebook,
-  Google, and Telegram; allow an invite creator to choose which providers the
-  visitor may use. One ElseMesh account key can link multiple verified accounts
-  from those providers. After sign-in, ask which verified, linkable public
-  profile the visitor consents to show; keep this choice separate from the
-  authentication proof, and allow no public link. A destination may accept a
+  reviewable AI/Blender editing boundary. **Google, Facebook, and Telegram
+  sign-in: 80% done.** Provider verification and browser sign-in flows are
+  implemented in source; end-to-end sign-in remains unverified, and Meta's app
+  remains in Development. **Provider selection, public identity choice, and
+  trusted-neighbor introduction: 0% done.** Let an invite creator choose which
+  verified providers a visitor may use. One ElseMesh account key can link
+  multiple verified accounts from those providers. After sign-in, ask which
+  verified, linkable public profile the visitor consents to show; keep this
+  choice separate from the authentication proof, and allow no public link. A
+  destination may accept a
   signed, destination-bound introduction from a trusted portal neighbor
   without prompting for sign-in again, then store its own known-player record
   while retaining final admission authority. **ZeroTier identity association
-  via ztlib and
-  owner-controlled ZeroTier NodeID-to-player association: 0%.** Enable it by
-  default when `worldd` is configured for ZeroTier; this authenticates the
-  server's network node, not the browser visitor. Visitor sign-in requires the
-  visitor's own ZeroTier client identity and a verified proof path. **Optional,
-  non-blocking browser-managed ZeroTier feasibility study: 0%.** Only pursue it
+  via ztlib: 60% done.** `worldd` binds an authenticated NodeID from accepted
+  overlay TCP sockets to the admitted player; focused tests and the
+  ZeroTier-enabled build pass. Browser reachability and UDP/WebRTC identity
+  propagation remain unverified. A public TCP connection does not provide a
+  ZeroTier identity. **Optional, non-blocking browser-managed ZeroTier
+  feasibility study: 0% done.** Only pursue it
   if a measured user need justifies joining ZeroTier inside the browser; public
   world-ID discovery and HTTPS/WSS access do not depend on it. See
   [account roles](docs/account-roles.md) and [visitor identity and world-local
@@ -245,9 +248,9 @@ in `docs/`.
   [browser hosting](docs/browser-hosting.md),
   [direct WebRTC](docs/browser-direct-webrtc.md), and
   [relay deployment](docs/relay-deployment.md#publish-a-browser-gateway-with-tls).
-  **Connection-path diagnostics TODO:** show and capture whether a session used
-  the private route, direct WebRTC, or a fallback; record why preferred paths
-  failed, connection timing, and transferred byte counts without recording
+  **Connection-path diagnostics TODO — 0% done:** show and capture whether a
+  session used the private route, direct WebRTC, or a fallback; record why
+  preferred paths failed, connection timing, and transferred byte counts without recording
   invite secrets or identity tokens. Do not silently send world assets through
   a Cloudflare Tunnel: it may carry bounded lookup/signaling only. If direct
   data transfer is unavailable, explain the failure and stop until another
