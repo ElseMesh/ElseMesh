@@ -3504,13 +3504,13 @@ export class UI {
 			const networkId = connectionHelp?.zeroTierNetworkId;
 			if ( /^[0-9a-f]{16}$/.test( networkId || '' ) ) {
 				const heading = document.createElement( 'h2' );
-				heading.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'This network needs ElseMesh ZeroTier';
+				heading.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'Could not establish a direct connection';
 				const explanation = document.createElement( 'p' );
 				explanation.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED'
 					? 'This connection requires WebRTC, which this browser does not provide. Try a current version of Chrome, Firefox, or Edge.'
 					: connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE'
-						? 'The browser could not establish the public route to this world. The host may be offline or this network may block the route. The resolver also advertised a private ZeroTier gateway; joining ElseMesh’s shared network may provide another path.'
-						: 'The direct UDP connection to the world could not be established. To connect from this network, join ElseMesh’s shared ZeroTier network on this device and retry. Ordinary networks that allow direct UDP do not need ZeroTier. You can use the same shared network for all participating worlds.';
+						? 'The browser could not reach this world over its public route. The host may be offline, or the route may be blocked. The resolver also advertised a private ZeroTier gateway; joining ElseMesh’s shared network may provide another path.'
+						: 'The direct UDP connection to the world could not be established. This can result from the browser network, firewall, NAT, or host configuration. Joining ElseMesh’s shared ZeroTier network may provide another path; networks that allow direct UDP do not need ZeroTier, and the same shared network works across participating worlds.';
 				const idRow = document.createElement( 'div' );
 				idRow.className = 'loader-connection-id';
 				const idLabel = document.createElement( 'span' );

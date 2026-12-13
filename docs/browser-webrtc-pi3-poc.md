@@ -181,8 +181,10 @@ It can keep WebRTC data direct. The project deliberately excludes TURN because
 relaying world traffic creates an ongoing bandwidth cost. STUN remains for
 candidate discovery, but cannot relay a connection. Visitors normally use
 ordinary internet without joining ZeroTier; if direct UDP fails, the client
-must explain that this network needs ElseMesh's shared ZeroTier connection and
-show the onboarding steps. Never silently switch to a paid relay.
-**Roadmap — 0% done — direct-ICE reliability:** measure direct WebRTC success
-across representative NAT/firewall types and improve browser diagnostics and
-retry guidance without adding a TURN dependency or recurring service cost.
+must explain that the direct path failed and offer ElseMesh's shared ZeroTier
+network as an alternate route, without claiming the network requires it unless
+that has been established. Never silently switch to a paid relay.
+**Roadmap — 10% done — direct-ICE reliability:** one cross-network pair has
+completed direct WebRTC successfully, but reliability across representative
+NAT/firewall types remains unmeasured. Improve browser diagnostics and retry
+guidance without adding a TURN dependency or recurring service cost.
