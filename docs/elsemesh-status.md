@@ -331,11 +331,12 @@ The browser client now has an owner worker and controls at **World → Browser
 hosting**. It loads a profile, verifies the owner-signed manifest and each
 declared asset, checks `node.key` against the owner key, registers with a fresh
 challenge, maintains heartbeats, and serves bounded asset ranges. Hosted-world
-invites include the chosen gateway. The Go gateway enforces session and request
-limits. The focused browser-host worker test creates a temporary signed profile,
-drives the actual worker against a live loopback `worldd`, verifies its owner
-proof and heartbeat, and has a visitor fetch the signed manifest and asset
-bytes through the gateway; it is part of `npm test`. The separate
+route links include the chosen gateway, but they do not yet provide browser-host
+invite admission. The Go gateway enforces session and request limits. The
+focused browser-host worker test creates a temporary signed profile, drives the
+actual worker against a live loopback `worldd`, verifies its owner proof and
+heartbeat, and confirms that an unadmitted visitor receives neither manifest
+nor asset bytes; it is part of `npm test`. The separate
 `world-gateway-e2e.mjs` test covers the secure WSS proxy path. The frontend
 build, full npm test suite, Go `worldd` tests, and loopback WSS gateway test
 passed for the current implementation. The current Example Island package
@@ -365,6 +366,11 @@ Still open:
   test exist; a durable deployment has not been verified.
 - **0% done — Browser-host presence:** implement and verify presence for a
   browser-hosted world.
+- **0% done — Browser-host invite admission:** let `worldd` validate a per-world
+  bearer invite or accepted portal handoff for a reverse-hosted browser world
+  before forwarding any manifest or asset request. The current share control
+  creates a route-only link; this gateway does not handle `invite.admit` for a
+  browser-hosted world yet.
 - **10% done — Cross-NAT WebRTC:** verify direct data transport between peers
   behind independent restrictive NATs. The direct WebRTC code and local POC
   exist, but public cross-NAT behavior is unverified.

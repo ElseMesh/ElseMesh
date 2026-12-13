@@ -53,8 +53,12 @@ registration has a 15-second deadline, requests have a 20-second deadline,
 and a host with no heartbeat for 45 seconds is removed. A same-owner
 re-registration replaces that owner's session. Browser-host presence messages
 and deployed public gateway operation are not implemented; this reverse-host
-relay still supports signed manifest and asset retrieval only. Direct WebRTC is
-implemented for standalone `worldd` owners, not browser-hosted owner workers.
+relay still supports signed manifest and asset retrieval only after the visitor
+has been authorized by the gateway. The browser-host route does not yet support
+`invite.admit`, so a new visitor cannot obtain that authorization for a
+browser-hosted world; an invite link currently identifies a route but does not
+grant access. Direct WebRTC is implemented for standalone `worldd` owners, not
+browser-hosted owner workers.
 
 ## Browser-host workflow and limits
 
@@ -80,9 +84,11 @@ current implementation target.
    range requests. The gateway authenticates it with the fresh challenge and
    relays manifest and asset retrieval to visitors. It does not receive the
    owner's private key or acquire signing authority.
-4. Use **Share world invite** while the host status is `Hosting <world>` to
-   copy or share a URL containing the world ID, owner PeerID, and selected
-   gateway. When the tab closes or disconnects, the gateway removes the host.
+4. The **Share world invite** control can construct a route URL, but it does
+   not currently create or validate an admission ticket for a browser-hosted
+   world. Visitors cannot retrieve the manifest or assets through this route
+   until gateway-side invite admission is implemented. When the tab closes or
+   disconnects, the gateway removes the host.
 
 Browser hosting uses browser-native APIs and does not require WASM. It does
 require a reachable gateway that supports authenticated reverse connections
@@ -146,13 +152,15 @@ bounded asset ranges. `npm test` includes `test/browser-host-client.mjs`, which
 builds a temporary `worldd` profile and drives the actual worker against a
 live loopback `worldd` gateway. It checks owner-key matching, declared asset
 hashes, the nonce-bound signature accepted by the server, registration and
-heartbeat messages, and a visitor retrieving the signed manifest and exact
-asset bytes through the gateway. The separate `world-gateway-e2e.mjs` test
-covers the secure WSS proxy path. The full test suite and Go `worldd` tests pass,
-including serving the Example Island and cave as separate portal-linked
-worlds. These checks do not yet exercise the owner worker in a real browser
-against a deployed public WSS gateway or test a second browser fetching from
-it. Flip7 is offline at present, so no device-side graphics check was run.
+heartbeat messages, and verifies that unadmitted visitor manifest and asset
+requests return `invite_auth_required` without forwarding requests or bytes.
+The Go browser-host integration test separately exercises trusted internal
+manifest and asset relay after checking that the public gateway rejects an
+unadmitted visitor. Browser-host invite admission is not implemented yet. The
+separate `world-gateway-e2e.mjs` test covers the secure WSS proxy path. These
+checks do not yet exercise the owner worker in a real browser against a
+deployed public WSS gateway or test a second browser fetching from it. Flip7
+is offline at present, so no device-side graphics check was run.
 
 The gateway integration tests cover owner proof, replay rejection, provider
 lookup, signed manifest retrieval, declared asset range forwarding, chunk-size

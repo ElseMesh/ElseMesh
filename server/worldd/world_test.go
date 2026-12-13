@@ -32,16 +32,12 @@ func TestWorldAssetCDNURLUsesContentIdentity(t *testing.T) {
 	}
 }
 
-func TestWorldManifestValidatesSignedAssetCDNURL(t *testing.T) {
+func TestWorldManifestRejectsPublicAssetCDNURLForPrivateWorld(t *testing.T) {
 	d := presenceTestDaemon(t)
 	assetID := "sha256:" + strings.Repeat("a", 64)
 	d.world.Assets = []assetRef{{ID: assetID, Bytes: 1, Kind: "glb", Priority: "visible", CDNURL: "https://assets.example.net/shared/sha256/" + strings.TrimPrefix(assetID, "sha256:")}}
-	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err != nil {
-		t.Fatalf("valid content-addressed CDN reference rejected: %v", err)
-	}
-	d.world.Assets[0].CDNURL = "https://assets.example.net/shared/sha256/" + strings.Repeat("b", 64)
-	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil {
-		t.Fatal("CDN reference for a different content digest accepted")
+	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil || !strings.Contains(err.Error(), "public CDN delivery is disabled") {
+		t.Fatalf("private-world manifest accepted public CDN delivery or returned an unrelated error: %v", err)
 	}
 }
 

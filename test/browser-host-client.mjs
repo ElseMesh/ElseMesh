@@ -172,15 +172,15 @@ try {
 		visitor.send( JSON.stringify( { type: 'connect', worldId: document.payload.worldId, targetPeerId: ownerID } ) );
 		await waitForFrame( visitor, frame => frame.type === 'connected', 'gateway did not route the visitor to the browser-host session' );
 		visitor.send( JSON.stringify( { type: 'manifest.get', worldId: document.payload.worldId, requestId: 'manifest-request-1' } ) );
-		const manifestReply = await waitForFrame( visitor, frame => frame.requestId === 'manifest-request-1', 'visitor did not receive the hosted signed manifest' );
-		assert.equal( manifestReply.type, 'manifest' );
-		assert.equal( manifestReply.document.signature, document.signature );
+		const manifestReply = await waitForFrame( visitor, frame => frame.requestId === 'manifest-request-1', 'visitor did not receive the admission result' );
+		assert.equal( manifestReply.type, 'error' );
+		assert.equal( manifestReply.error, 'invite_auth_required' );
+		assert.equal( Object.hasOwn( manifestReply, 'document' ), false, 'unadmitted visitors must not receive the signed manifest' );
 		visitor.send( JSON.stringify( { type: 'asset.get', worldId: document.payload.worldId, requestId: 'asset-request-1', assetId: assetID, offset: 0, length: assetBytes.length } ) );
-		const assetReply = await waitForFrame( visitor, frame => frame.requestId === 'asset-request-1', 'visitor did not receive the browser-hosted asset' );
-		assert.equal( assetReply.type, 'asset.chunk' );
-		assert.equal( Buffer.from( assetReply.chunk, 'base64' ).compare( assetBytes ), 0 );
-		assert.equal( assetReply.assetId, assetID );
-		assert.equal( assetReply.total, assetBytes.length );
+		const assetReply = await waitForFrame( visitor, frame => frame.requestId === 'asset-request-1', 'visitor did not receive the asset admission result' );
+		assert.equal( assetReply.type, 'error' );
+		assert.equal( assetReply.error, 'invite_auth_required' );
+		assert.equal( Object.hasOwn( assetReply, 'chunk' ), false, 'unadmitted visitors must not receive asset bytes' );
 		visitor.close();
 		globalThis.self.onmessage( { data: { type: 'stop' } } );
 	} finally {
@@ -193,7 +193,7 @@ try {
 		if ( originalSelf === undefined ) delete globalThis.self;
 		else globalThis.self = originalSelf;
 	}
-	console.log( 'Browser-host worker registered with live worldd and served a signed manifest and verified asset through the visitor gateway' );
+	console.log( 'Browser-host worker registered with live worldd; visitor manifest and asset requests were denied before invite admission' );
 } finally {
 	for ( const child of processes.reverse() ) await stopDaemon( child );
 	await rm( tempRoot, { recursive: true, force: true } );

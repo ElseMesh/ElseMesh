@@ -123,14 +123,31 @@ func TestBrowserHostReverseGatewayServesManifestAndBoundedAssets(t *testing.T) {
 	if err := guestConn.WriteJSON(gatewayMessage{Type: "manifest.get", WorldID: world.WorldID, RequestID: "manifest-1"}); err != nil {
 		t.Fatal(err)
 	}
-	var manifestReply peerResponse
-	if err := guestConn.ReadJSON(&manifestReply); err != nil || manifestReply.Type != "manifest" || manifestReply.Document == nil || manifestReply.Document.Signer != ownerID.String() {
-		t.Fatalf("gateway did not serve owner-signed manifest: %+v err=%v", manifestReply, err)
+	var denied peerResponse
+	if err := guestConn.ReadJSON(&denied); err != nil || denied.Type != "error" || denied.Error != "invite_auth_required" || denied.Document != nil {
+		t.Fatalf("gateway exposed browser-host manifest before invite admission: %+v err=%v", denied, err)
 	}
 	request := gatewayMessage{Type: "asset.get", WorldID: world.WorldID, RequestID: "asset-1", AssetID: assetID, Offset: 0, Length: int64(len(assetBytes))}
 	if err := guestConn.WriteJSON(request); err != nil {
 		t.Fatal(err)
 	}
+	if err := guestConn.ReadJSON(&denied); err != nil || denied.Type != "error" || denied.Error != "invite_auth_required" || denied.Chunk != "" {
+		t.Fatalf("gateway exposed browser-host asset before invite admission: %+v err=%v", denied, err)
+	}
+	manifestReply, err := session.request(context.Background(), gatewayMessage{Type: "manifest.get", WorldID: world.WorldID, RequestID: "manifest-after-gateway-check"})
+	if err != nil || manifestReply.Type != "manifest" || manifestReply.Document == nil || manifestReply.Document.Signer != ownerID.String() {
+		t.Fatalf("trusted browser-host session did not return owner-signed manifest: %+v err=%v", manifestReply, err)
+	}
+	assetReplyCh := make(chan peerResponse, 1)
+	assetErrCh := make(chan error, 1)
+	go func() {
+		response, requestErr := session.request(context.Background(), request)
+		if requestErr != nil {
+			assetErrCh <- requestErr
+			return
+		}
+		assetReplyCh <- response
+	}()
 	var hostRequest browserHostFrame
 	if err := hostConn.ReadJSON(&hostRequest); err != nil || hostRequest.Type != "host.request" || hostRequest.Request == nil || hostRequest.Request.AssetID != assetID {
 		t.Fatalf("gateway did not forward declared asset request: %+v err=%v", hostRequest, err)
@@ -140,11 +157,18 @@ func TestBrowserHostReverseGatewayServesManifestAndBoundedAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	var assetReply peerResponse
-	if err := guestConn.ReadJSON(&assetReply); err != nil || assetReply.Type != "asset.chunk" || assetReply.Chunk != chunk.Chunk {
-		t.Fatalf("gateway did not relay browser-host asset: %+v err=%v", assetReply, err)
+	select {
+	case assetReply = <-assetReplyCh:
+	case err := <-assetErrCh:
+		t.Fatalf("trusted browser-host asset request failed: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("trusted browser-host asset request timed out")
 	}
-	if _, err := gateway.gatewayRequest(context.Background(), gatewayMessage{Type: "asset.get", WorldID: world.WorldID, TargetPeerID: ownerID.String(), RequestID: "bad-range", AssetID: assetID, Offset: 0, Length: 192 << 10}); err == nil {
-		t.Fatal("gateway accepted an asset range longer than the declared asset")
+	if assetReply.Type != "asset.chunk" || assetReply.Chunk != chunk.Chunk {
+		t.Fatalf("trusted browser-host session did not relay asset: %+v", assetReply)
+	}
+	if _, err := session.request(context.Background(), gatewayMessage{Type: "asset.get", WorldID: world.WorldID, RequestID: "bad-range", AssetID: assetID, Offset: 0, Length: 192 << 10}); err == nil || err.Error() != "invalid_asset_range" {
+		t.Fatal("browser-host session accepted an asset range longer than the declared asset")
 	}
 	if err := hostConn.Close(); err != nil {
 		t.Fatal(err)
