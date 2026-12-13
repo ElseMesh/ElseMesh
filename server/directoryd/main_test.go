@@ -191,7 +191,7 @@ func TestDirectoryRejectsUntrustedWorldClaims(t *testing.T) {
 	node, nodeID := testIdentity(t)
 	now := time.Now()
 	manifest := testSignedDocument(t, manifestProtocol, map[string]any{
-		"protocol": manifestProtocol, "worldId": "elsemesh:private", "ownerPeerId": ownerID,
+		"protocol": manifestProtocol, "worldId": "elsemesh:private", "ownerPeerId": ownerID, "authorityEpoch": 1,
 		"discoverable": true, "hosts": []any{},
 	}, owner)
 	nodeRecord := testSignedDocument(t, nodeProtocol, map[string]any{
@@ -201,7 +201,7 @@ func TestDirectoryRejectsUntrustedWorldClaims(t *testing.T) {
 	if _, _, err := validateAnnouncement(announcement{Node: nodeRecord, Manifest: manifest}, now); err == nil {
 		t.Fatal("node without an owner content-cache grant was allowed to list a world")
 	}
-	manifestPayload := map[string]any{"protocol": manifestProtocol, "worldId": "elsemesh:private", "ownerPeerId": ownerID, "discoverable": false}
+	manifestPayload := map[string]any{"protocol": manifestProtocol, "worldId": "elsemesh:private", "ownerPeerId": ownerID, "authorityEpoch": 1, "discoverable": false}
 	privateManifest := testSignedDocument(t, manifestProtocol, manifestPayload, owner)
 	nodeRecord = testSignedDocument(t, nodeProtocol, map[string]any{
 		"protocol": nodeProtocol, "nodeId": ownerID, "gateway": "https://node.example", "worldIds": []string{"elsemesh:private"},
