@@ -134,10 +134,11 @@ independent from the provider locator.
 Hosted worlds are private by default. `worldd` requires an invite content
 capability before returning a manifest or asset, and requires recognized
 identity before admitting gameplay presence. A plain world URL or a route
-record cannot unlock content. Verified portal admission is not implemented
-yet; until the signed source-session handoff and destination policy check are
-available, portal preview and crossing into a private destination must fail
-closed. See the [wire contract](world-network-protocol.md#invitation-admission-and-launch-grants)
+record cannot unlock content. Signed portal admission is implemented in source:
+the destination verifies the source-session grant, reciprocal route, owner pin,
+and fresh browser-key proof before admitting the visitor. Production handoff
+verification remains outstanding, so portal previews and crossings still need
+live end-to-end verification. See the [wire contract](world-network-protocol.md#invitation-admission-and-launch-grants)
 and [trusted-neighbor identity introduction](world-network-protocol.md#trusted-neighbor-identity-introduction).
 
 GitHub Pages serves the app files; it does not resolve a changing world
@@ -147,9 +148,10 @@ these route records for invite resolution even when public discovery is off,
 but only after the first invite is created. `worldd` persists that registration
 state and refreshes the route before its 30-day resolver expiry. A running
 daemon publishes within about one second of invite creation; an offline daemon
-publishes when it next starts. The lookup does not return the manifest, and `worldd` still gates all
-world content on admission. Production Worker support for these private route
-records remains to be verified. For ordinary browser visitors, use a
+publishes when it next starts. The deployed Worker accepts private route
+records for exact WorldID lookup and omits them from broader ZeroTier NodeID
+discovery; live lookup verified that behavior. The lookup does not return the
+manifest, and `worldd` still gates all world content on admission. For ordinary browser visitors, use a
 stable HTTPS/WSS tunnel hostname to carry signaling to the owner-side gateway;
 the tunnel client connects outward, so the owner need not open an incoming
 router port. After signaling, WebRTC carries world data directly to `worldd`
