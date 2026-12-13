@@ -41,9 +41,11 @@ nonce fails.
 An active host sends `host.heartbeat` with its world ID at least every 45
 seconds. Visitors can discover its owner PeerID through that gateway's
 `/api/lookup` response or pin the owner PeerID in an invite. The ordinary
-`/gateway` and WebTransport visitor handshake then routes `manifest.get` to the
-registered signed document and forwards declared `asset.get` chunks to the
-host as `host.request` frames. Hosts answer with matching `host.response`
+`/gateway` and WebTransport visitor handshakes can route `manifest.get` to the
+registered signed document and forward declared `asset.get` chunks to the host
+as `host.request` frames only after admission. Until browser-host `invite.admit`
+is implemented, new visitors are rejected before those requests reach the host.
+Hosts answer authorized `host.request` frames with matching `host.response`
 frames. The gateway rejects undeclared assets, ranges outside the signed asset
 size, oversized chunks, duplicate request IDs and mismatched response IDs.
 
