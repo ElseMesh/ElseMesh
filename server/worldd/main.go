@@ -1293,6 +1293,7 @@ func (d *daemon) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	// This endpoint is reachable through public gateways. Keep it suitable for
 	// liveness checks only; peer counts, node identity, and WorldID belong in
 	// local diagnostics, not a public response.
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 

@@ -18,4 +18,7 @@ func TestHealthExposesOnlyLivenessStatus(t *testing.T) {
 	if recorder.Code != 200 || len(response) != 1 || response["status"] != "ok" {
 		t.Fatalf("health response = %d %v, want only status=ok", recorder.Code, response)
 	}
+	if recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("health Cache-Control = %q, want no-store", recorder.Header().Get("Cache-Control"))
+	}
 }
