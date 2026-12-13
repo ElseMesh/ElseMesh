@@ -118,6 +118,7 @@ func main() {
 
 func run() error {
 	version := flag.Bool("version", false, "print the build revision and exit")
+	newWorldID := flag.Bool("new-world-id", false, "print a new 8-byte WorldID to persist in a world's source configuration, then exit")
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -238,7 +239,7 @@ func run() error {
 		worldDirectory = positional[0]
 	}
 	operationCount := 0
-	for _, requested := range []bool{*printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *revokeVisitorSubject != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
+	for _, requested := range []bool{*newWorldID, *printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *revokeVisitorSubject != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
 		if requested {
 			operationCount++
 		}
@@ -252,6 +253,14 @@ func run() error {
 	}
 	if worldDirectory != "" && (operationCount > 0 && *createInviteNumber < 0 || *worldProfile != "" || *manifestPath != "") {
 		return errors.New("a world directory cannot be combined with one-shot operations, --world-profile, or --manifest")
+	}
+	if *newWorldID {
+		value, generateErr := newCompactWorldID(rand.Reader)
+		if generateErr != nil {
+			return fmt.Errorf("generate WorldID: %w", generateErr)
+		}
+		fmt.Println(value)
+		return nil
 	}
 	if *createInviteNumber >= 0 {
 		if *createInviteNumber > 0xffff || *inviteExpiresIn <= 0 || *inviteExpiresIn > worldInviteMaxLifetime {
