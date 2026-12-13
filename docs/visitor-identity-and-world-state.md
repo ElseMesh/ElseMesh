@@ -185,12 +185,11 @@ Visitors must be able to authenticate an ElseMesh account by signing in with
 Facebook, Google, or Telegram. The external provider verifies control of its
 account. ElseMesh maps the provider's issuer-scoped stable subject to the
 user-held ElseMesh account key. Email addresses are contact attributes, never
-account identifiers. The browser proves possession of that key, and the account
-broker issues a short-lived, audience- and world-bound signed visitor assertion for
-`worldd`. Assertions expose only the ElseMesh account identity and the
-authentication status needed by the world's signed access policy; external
-provider tokens and raw provider subject IDs stay between the browser and the
-account broker. Provider sign-in does not grant world access by itself: the
+account identifiers. The browser proves possession of that key and receives a
+short-lived account session from `accountd`. For invite admission, the browser
+sends that session token to `worldd`, which asks `accountd` over loopback for a
+world-scoped visitor identity. The current invite flow does not use a signed
+visitor assertion. Provider sign-in does not grant world access by itself: the
 world owner still applies invitations, visitor limits, bans and other signed
 admission rules.
 
@@ -212,7 +211,15 @@ Graph API `/debug_token`, verifies the app ID, validity and expiry, then uses
 only the stable app-scoped user ID. Raw provider subjects and tokens are not
 stored. Provider identities can be linked to one ElseMesh account by proving
 the same browser-held Ed25519 key. Account sessions remain in memory and are
-never stored in the invite URL.
+never stored in the invite URL. In the current deployment, the browser sends
+provider responses to the world's HTTPS gateway; `worldd` reverse-proxies
+those account API requests to the colocated `accountd` process. `worldd`
+therefore handles the request contents and is part of the trusted sign-in
+boundary, even though `accountd` performs provider verification and stores the
+account mapping. After sign-in, the browser sends its short-lived account
+session token to `worldd` during invite admission; `worldd` asks `accountd`
+over loopback for the world-scoped identity. The process split is a current
+deployment choice, not a requirement of the browser flow.
 
 **Roadmap — 80% done — public sign-in providers:** Google ID-token
 verification, Facebook JavaScript popup plus server-side token inspection,
@@ -245,6 +252,53 @@ registered callback route and verified through Cloudflare's edge. The Telegram
 OIDC client and protected secret file are configured for the local supervised
 accountd service. The browser-to-Worker-to-accountd callback and final sign-in
 still need an end-to-end test. See [Telegram Login](https://core.telegram.org/telegram-login).
+
+## Provider choice and identity when crossing worlds
+
+World owners should be able to choose either **Bring your own provider app** or
+**ElseMesh sign-in**. In the first mode, the owner configures provider IDs and
+private credentials in that world's account service; the service verifies the
+login and the owner keeps the player database and admission policy locally. In
+the second mode, an ElseMesh-hosted identity service verifies sign-ins using
+the ElseMesh provider applications, while each world still keeps its own
+player records and decides whether that identity may enter. The provider
+secrets now on one host must stay server-side; making this option available to
+remote world owners requires a hosted ElseMesh verification service, not
+copying those secret files into each world installation.
+
+**Roadmap — 0% done — selectable provider ownership and cross-world identity:**
+the current account service is configured per host and does not issue a
+portable credential trusted by other worlds. A shared ElseMesh identity
+service can issue a short-lived, signed identity credential, bound to proof
+from the browser key that was linked after verified sign-in. A destination
+world verifies the credential using a configured ElseMesh public trust key,
+checks its lifetime and audience, and then applies its own player mapping and
+admission policy. It must not receive the provider token, the account session
+token for another world, or the user's private browser key. The browser key
+alone is not identity proof: the destination requires both a valid signed
+credential and fresh proof from its linked key.
+
+For worlds using their own provider apps, identities are local to that
+provider configuration unless worlds explicitly trust an issuer. On a portal
+crossing, the existing source-world handoff can prove that the same linked
+browser key was admitted through a particular portal. It does not by itself
+prove to the destination that Google, Facebook, or Telegram authenticated the
+visitor. The destination can accept that handoff under its own portal policy,
+or ask the visitor to authenticate with a provider it recognizes. A
+cryptographically signed credential can avoid that second sign-in only when
+the destination trusts the credential's issuer; signature validation prevents
+forgery by strangers but does not make an untrusted issuer authoritative.
+With a shared ElseMesh verifier, this would mean publishing its verification
+key and configuring the destination to trust that issuer. With a world-owned
+provider app, it would mean an explicit trust relationship with that world's
+issuer. In either case, the destination still applies its own player mapping
+and access policy.
+
+Do not pass provider ID tokens or access tokens between worlds. OIDC ID tokens
+are issued for a client audience, and OIDC permits pairwise subject identifiers
+that differ between clients. A world must validate the token for its own
+registered client, or accept a separate credential from an issuer it trusts.
+See [OpenID Connect Core, ID Token validation and subject identifiers](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation).
 
 ## ZeroTier sign-in and player association
 
@@ -307,15 +361,24 @@ linking, unlinking, revocation, recovery, and key rotation without treating any
 provider as the owner of the ElseMesh account. A display name such as `loz` is a
 world-local label, not an identity.
 
-The broker must not send Facebook, Google, or Telegram bearer tokens, raw
-provider subject IDs, or account session secrets to `worldd` or neighboring
-worlds. After interactive sign-in, it issues a short-lived signed assertion
-that proves possession of the ElseMesh account key and, with the visitor's
-consent, identifies the verified authentication method or methods and their
-authentication time/assurance. A
-world can check which method was used or which linked methods were verified
-without receiving a reusable provider token. The world may request a stronger
-or more recent proof when its access policy requires one.
+In the current browser flow, provider requests pass through the selected
+world's HTTPS gateway: `worldd` reverse-proxies them to `accountd` and can see
+their request and response contents, including the short-lived account
+session. The world host is therefore trusted with those values; gateway and
+account-service logs must not record provider tokens, authorization codes or
+session tokens. `accountd` performs provider verification, and the invite path
+returns only a world-scoped account identity to `worldd` after validating the
+short-lived account session. Neighboring worlds never receive provider
+tokens, raw provider subjects, or another world's account session.
+
+For cross-world identity, the planned shared verifier can issue a short-lived
+signed credential that names the trusted issuer, destination audience,
+verified account identity and permitted authentication assurance. It must be
+bound to a browser key already linked after verified sign-in; the destination
+requires a fresh proof from that key. The credential replaces neither the
+destination's admission policy nor its local player mapping. This assertion
+flow is not implemented yet; current portal handoff proves portal admission
+and key continuity only.
 
 **Implementation gap:** the current broker verifies Google, Facebook, and
 Telegram sign-in and maps each provider identity to a browser-held account

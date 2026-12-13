@@ -188,24 +188,44 @@ flowchart LR
     Browser[Friend's browser]
     Pages[GitHub Pages<br/>ElseMesh app files]
     Resolver[HTTPS resolver / directory<br/>lookup and WebRTC signaling]
-    Tunnel[World host HTTPS/WSS gateway<br/>Cloudflare Tunnel or local gateway]
-    Worldd[worldd<br/>world-aware content coordinator<br/>and live state authority]
-    Accountd[accountd<br/>Google account identity]
+    Edge[World HTTPS/WSS gateway<br/>Cloudflare edge or local gateway]
+    subgraph Host[World owner's machine]
+        Tunnel[cloudflared or local gateway connector]
+        Worldd[worldd process<br/>world-aware content coordinator<br/>and live state authority]
+        Accountd[accountd process<br/>provider verification and account records]
+        Tunnel -->|loopback HTTP| Worldd
+        Worldd -->|loopback: resolve world identity| Accountd
+    end
+    Google[Google]
+    Meta[Facebook / Meta]
+    Telegram[Telegram]
+    Callback[elsemesh.org Telegram callback relay]
     CDN[HTTPS CDN<br/>future, admission-gated]
 
     Browser -->|GET app| Pages
     Browser -->|GET HostID provider record| Resolver
     Resolver -->|signed PeerID, gateway and addresses| Browser
-    Browser -->|HTTPS/WSS world requests and account API| Tunnel
-    Tunnel -->|owner's outbound tunnel connection| Worldd
-    Browser <-->|direct WebRTC data channel over UDP| Worldd
+    Browser -->|HTTPS/WSS signaling and account API| Edge
+    Edge -->|owner's outbound tunnel connection| Tunnel
+    Browser -->|login request| Google
+    Google -->|ID token| Browser
+    Browser -->|login request| Meta
+    Meta -->|access token| Browser
+    Browser -->|OIDC login request| Telegram
+    Telegram -->|redirect code and state| Callback
+    Callback -->|code and state via browser popup| Browser
+    Worldd -->|reverse proxy for account API| Accountd
+    Accountd -->|verify provider response| Google
+    Accountd -->|debug_token verification| Meta
+    Accountd -->|OIDC code exchange and ID-token verification| Telegram
+    Accountd -->|account response through reverse proxy| Worldd
+    Worldd --> Tunnel
+    Tunnel --> Edge
+    Edge -->|account response| Browser
+    Browser <-->|WebRTC data channel: world RPCs, invite proof and session token| Worldd
     Browser -->|optional direct ZeroTier TCP gateway| Worldd
     Worldd -->|signed manifest, asset IDs, URLs and streaming bounds| Browser
     Browser -->|future: fetch bytes with verified admission| CDN
-    Browser -->|presence, doors, vehicles and live world state| Worldd
-    Worldd -->|reverse proxy for account API requests| Accountd
-    Browser -->|invite ticket plus short-lived session token| Worldd
-    Worldd -->|resolve world-scoped visitor identity over loopback| Accountd
 ```
 
 Hosted-world content is private by default. A CDN URL may be used only when
@@ -225,10 +245,17 @@ scale ratios, and the source owner's PeerID in the destination return route's
 
 When a host enables supervised `accountd`, `worldd` exposes only the broker's
 browser API paths through the same public HTTPS/WSS gateway and forwards them to
-the separate loopback `accountd` process. The browser selects that endpoint
-from the connected world's secure gateway; the static ElseMesh site does not
-need a per-host tunnel URL. This also keeps the OAuth credential exchange on an
-HTTPS origin while avoiding another public service or tunnel.
+the separate `accountd` process over loopback. In the current supervised
+deployment both processes run on the same world-owner machine; the supervisor
+starts and monitors `accountd` with `worldd`. The browser chooses the connected
+world's secure gateway as its account API origin, so the static ElseMesh site
+does not need a per-host tunnel URL or another public service. The proxy means
+`worldd` handles provider sign-in request contents and the response containing
+the short-lived account session before forwarding them. The world host is
+trusted with these values; they must not be logged. `accountd` performs provider
+verification and keeps account records. Keeping `accountd` as a separate
+process is the current implementation, not a protocol requirement; it could
+be embedded in `worldd` without changing the browser-to-gateway flow.
 
 For ZeroTier access, `--p2p-port` is the stable TCP port advertised on the
 managed ZeroTier address. The libp2p TCP/QUIC listeners and the ZeroTier TCP

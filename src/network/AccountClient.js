@@ -31,7 +31,7 @@ export function accountdEndpointForConnector( connector ) {
 	// world. Prefer its signed provider records over a private ZeroTier route.
 	const candidates = [
 		...( connector?.providers || [] ).map( provider => provider.gateway ),
-		...( connector?.gatewayProvided || connector?.nodeId ? [ connector?.gateway ] : [] ),
+		connector?.gateway,
 	];
 	for ( const value of candidates ) {
 		try {

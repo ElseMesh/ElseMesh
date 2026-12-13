@@ -18,6 +18,9 @@ assert.deepEqual( accountConfiguration( { telegramClientId: '  123456789  ' }, '
 assert.equal( accountdEndpointForConnector( { gateway: 'http://172.22.1.2:42901', providers: [ { gateway: 'https://world.example' } ] } ), 'https://world.example', 'accountd does not use a private HTTP ZeroTier gateway' );
 assert.equal( accountdEndpointForConnector( { gateway: 'wss://world.example', providers: [] } ), 'https://world.example', 'secure WebSocket gateway maps to the same HTTPS account origin' );
 assert.equal( accountdEndpointForConnector( { gateway: 'http://world.example', providers: [] } ), '', 'accountd credentials are not sent to an insecure public gateway' );
+assert.equal( accountdEndpointForConnector( { gateway: 'https://fallback.example', providers: [ { gateway: '' } ] } ), 'https://fallback.example', 'world HTTPS gateway remains available when provider records have no HTTPS endpoint' );
+assert.equal( accountdEndpointForConnector( { gateway: 'https://fallback.example', providers: [ { gateway: 'http://private.example' } ] } ), 'https://fallback.example', 'insecure provider gateway falls back to the secure world gateway' );
+assert.equal( accountdEndpointForConnector( { gateway: 'https://fallback.example', providers: [ { gateway: 'https://provider.example' } ] } ), 'https://provider.example', 'signed provider gateway takes precedence over the general world gateway' );
 
 const challenge = { challengeId: 'one-time-id', nonce: 'fresh-nonce' };
 const message = createAccountProofMessage( challenge, 'https://game.example' );
