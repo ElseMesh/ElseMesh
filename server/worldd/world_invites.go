@@ -102,8 +102,52 @@ func revokeWorldVisitorIdentity(dataDir, subject string, now time.Time) error {
 	})
 }
 
+func bindWorldVisitorIdentityRecord(store *worldInviteStore, subject string, playerNumber uint16, visitorKey string, now time.Time) error {
+	if subject == "" {
+		return nil
+	}
+	if !validWorldVisitorSubject(subject) || playerNumber == 0 {
+		return errors.New("invalid visitor identity or player")
+	}
+	record, exists := store.VisitorIdentities[subject]
+	if exists && record.Revoked {
+		return errors.New("visitor identity has been revoked")
+	}
+	if exists && record.PlayerNumber != playerNumber {
+		return errors.New("visitor identity is already registered to another player")
+	}
+	if !exists {
+		record = worldVisitorIdentityRecord{PlayerNumber: playerNumber, CreatedAt: now.Unix()}
+	}
+	if record.ClaimedAt == 0 {
+		record.ClaimedAt = now.Unix()
+	}
+	if record.ExpiresAt <= now.Unix() {
+		record.ExpiresAt = now.Add(worldInviteMaxLifetime).Unix()
+	}
+	if visitorKey != "" {
+		record.BoundKey = visitorKey
+	}
+	record.PlayerNumber = playerNumber
+	store.VisitorIdentities[subject] = record
+	return nil
+}
+
+func bindWorldVisitorIdentityToPlayer(dataDir, subject string, playerNumber uint16, now time.Time) error {
+	if !validWorldVisitorSubject(subject) || playerNumber == 0 {
+		return errors.New("invalid visitor identity or player")
+	}
+	return updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		return bindWorldVisitorIdentityRecord(store, subject, playerNumber, "", now)
+	})
+}
+
 func bindWorldVisitorIdentity(dataDir, subject, visitorKey string, now time.Time) (uint16, error) {
-	if subject != "" && !validWorldVisitorSubject(subject) || visitorKey != "" && !validVisitorFingerprint(visitorKey) || subject == "" && visitorKey == "" {
+	return bindWorldVisitorIdentityWithAdditional(dataDir, subject, "", visitorKey, now)
+}
+
+func bindWorldVisitorIdentityWithAdditional(dataDir, subject, additionalSubject, visitorKey string, now time.Time) (uint16, error) {
+	if subject != "" && !validWorldVisitorSubject(subject) || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) || visitorKey != "" && !validVisitorFingerprint(visitorKey) || subject == "" && additionalSubject == "" && visitorKey == "" {
 		return 0, errors.New("visitor_identity_invalid")
 	}
 	var playerNumber uint16
@@ -114,21 +158,23 @@ func bindWorldVisitorIdentity(dataDir, subject, visitorKey string, now time.Time
 				if record.ClaimedAt == 0 {
 					record.ClaimedAt = now.Unix()
 				}
-				// A provider session for the registered identity is sufficient to
-				// recover after browser-key loss; the proof binds the replacement.
-				record.BoundKey = visitorKey
+				if visitorKey != "" {
+					record.BoundKey = visitorKey
+				}
 				store.VisitorIdentities[subject] = record
 				playerNumber, valid = record.PlayerNumber, true
-				return nil
 			}
 		}
-		if visitorKey != "" {
+		if !valid && visitorKey != "" {
 			for _, record := range store.VisitorIdentities {
 				if !record.Revoked && record.ClaimedAt > 0 && record.BoundKey == visitorKey {
 					playerNumber, valid = record.PlayerNumber, true
 					break
 				}
 			}
+		}
+		if valid && additionalSubject != "" && additionalSubject != subject {
+			return bindWorldVisitorIdentityRecord(store, additionalSubject, playerNumber, "", now)
 		}
 		return nil
 	})
@@ -282,7 +328,11 @@ func validateWorldInvite(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubj
 }
 
 func bindWorldInviteVisitor(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject string, now time.Time) (uint16, error) {
-	if visitorSubject == "" || len(visitorSubject) > 160 {
+	return bindWorldInviteVisitorWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, "", now)
+}
+
+func bindWorldInviteVisitorWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, additionalSubject string, now time.Time) (uint16, error) {
+	if visitorSubject == "" || len(visitorSubject) > 160 || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) {
 		return 0, errors.New("invite_identity_invalid")
 	}
 	ticket, err := decodeWorldInviteTicket(code)
@@ -297,6 +347,16 @@ func bindWorldInviteVisitor(dataDir, zeroTierNodeID, ownerPeerID, code, visitorS
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		if record, exists := store.Claims[key]; exists {
 			if !record.Revoked && record.BoundVisitor == visitorSubject {
+				if validWorldVisitorSubject(visitorSubject) {
+					if err := bindWorldVisitorIdentityRecord(store, visitorSubject, record.PlayerNumber, "", now); err != nil {
+						return err
+					}
+				}
+				if additionalSubject != "" && additionalSubject != visitorSubject {
+					if err := bindWorldVisitorIdentityRecord(store, additionalSubject, record.PlayerNumber, "", now); err != nil {
+						return err
+					}
+				}
 				playerNumber = record.PlayerNumber
 				valid = true
 			}
@@ -309,6 +369,16 @@ func bindWorldInviteVisitor(dataDir, zeroTierNodeID, ownerPeerID, code, visitorS
 		record.BoundVisitor = visitorSubject
 		delete(store.Invites, key)
 		store.Claims[key] = record
+		if validWorldVisitorSubject(visitorSubject) {
+			if err := bindWorldVisitorIdentityRecord(store, visitorSubject, record.PlayerNumber, "", now); err != nil {
+				return err
+			}
+		}
+		if additionalSubject != "" && additionalSubject != visitorSubject {
+			if err := bindWorldVisitorIdentityRecord(store, additionalSubject, record.PlayerNumber, "", now); err != nil {
+				return err
+			}
+		}
 		playerNumber = record.PlayerNumber
 		valid = true
 		return nil
@@ -320,7 +390,11 @@ func bindWorldInviteVisitor(dataDir, zeroTierNodeID, ownerPeerID, code, visitorS
 }
 
 func bindWorldInviteCredential(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, visitorKey string, now time.Time) (uint16, bool, error) {
-	if !validVisitorFingerprint(visitorKey) || visitorSubject != "" && len(visitorSubject) > 160 {
+	return bindWorldInviteCredentialWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, "", visitorKey, now)
+}
+
+func bindWorldInviteCredentialWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, additionalSubject, visitorKey string, now time.Time) (uint16, bool, error) {
+	if !validVisitorFingerprint(visitorKey) || visitorSubject != "" && len(visitorSubject) > 160 || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) {
 		return 0, false, errors.New("invite_identity_invalid")
 	}
 	ticket, err := decodeWorldInviteTicket(code)
@@ -361,6 +435,18 @@ func bindWorldInviteCredential(dataDir, zeroTierNodeID, ownerPeerID, code, visit
 			}
 			store.Claims[key] = record
 			playerNumber, valid = record.PlayerNumber, true
+			if identityAuthenticated {
+				if validWorldVisitorSubject(visitorSubject) {
+					if err := bindWorldVisitorIdentityRecord(store, visitorSubject, playerNumber, visitorKey, now); err != nil {
+						return err
+					}
+				}
+				if additionalSubject != "" && additionalSubject != visitorSubject {
+					if err := bindWorldVisitorIdentityRecord(store, additionalSubject, playerNumber, "", now); err != nil {
+						return err
+					}
+				}
+			}
 			return nil
 		}
 		record, exists := store.Invites[key]
@@ -377,6 +463,18 @@ func bindWorldInviteCredential(dataDir, zeroTierNodeID, ownerPeerID, code, visit
 		delete(store.Invites, key)
 		store.Claims[key] = record
 		playerNumber, valid = record.PlayerNumber, true
+		if identityAuthenticated {
+			if validWorldVisitorSubject(visitorSubject) {
+				if err := bindWorldVisitorIdentityRecord(store, visitorSubject, playerNumber, visitorKey, now); err != nil {
+					return err
+				}
+			}
+			if additionalSubject != "" && additionalSubject != visitorSubject {
+				if err := bindWorldVisitorIdentityRecord(store, additionalSubject, playerNumber, "", now); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil || !valid {
@@ -473,10 +571,10 @@ func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInv
 		}
 	}
 	for subject, record := range store.VisitorIdentities {
-		if !validWorldVisitorSubject(subject) || record.CreatedAt <= 0 || record.ExpiresAt <= 0 || record.ClaimedAt < 0 || record.ClaimedAt > 0 && !validVisitorFingerprint(record.BoundKey) || record.ClaimedAt == 0 && record.BoundKey != "" && !validVisitorFingerprint(record.BoundKey) {
+		if !validWorldVisitorSubject(subject) || record.CreatedAt <= 0 || record.ExpiresAt <= 0 || record.ClaimedAt < 0 || record.ClaimedAt > 0 && record.BoundKey != "" && !validVisitorFingerprint(record.BoundKey) || record.ClaimedAt == 0 && record.BoundKey != "" && !validVisitorFingerprint(record.BoundKey) {
 			return errors.New("world invite store contains an invalid visitor identity")
 		}
-		if record.Revoked || record.ClaimedAt == 0 && record.ExpiresAt <= now.Unix() {
+		if record.ClaimedAt == 0 && record.ExpiresAt <= now.Unix() {
 			delete(store.VisitorIdentities, subject)
 		}
 	}

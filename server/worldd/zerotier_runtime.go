@@ -16,10 +16,30 @@ type zeroTierRuntime interface {
 	OpenUDPPacketConn(port uint16) (net.PacketConn, error)
 	Libp2pOptions() []libp2p.Option
 	StartBridge(context.Context, int) error
-	StartHTTPBridge(context.Context, int) error
+	StartHTTPBridge(context.Context, int) (net.Listener, error)
 	StopAccepting() error
 	CloseListeners() error
 	Stop() error
+}
+
+type authenticatedZeroTierNodeIDContextKey struct{}
+
+type authenticatedZeroTierConnection interface {
+	AuthenticatedZeroTierNodeID() uint64
+}
+
+func authenticatedZeroTierNodeIDFromContext(ctx context.Context) uint64 {
+	if nodeID, ok := ctx.Value(authenticatedZeroTierNodeIDContextKey{}).(uint64); ok {
+		return nodeID
+	}
+	return 0
+}
+
+func withAuthenticatedZeroTierNodeID(ctx context.Context, nodeID uint64) context.Context {
+	if nodeID == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, authenticatedZeroTierNodeIDContextKey{}, nodeID)
 }
 
 type zeroTierUDPPacketProvider interface {

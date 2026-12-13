@@ -869,18 +869,27 @@ func run() error {
 			d.handleBrowserWebTransport(w, r, wtServer)
 		})
 	}
-	server := &http.Server{Addr: *httpAddress, Handler: securityHeaders(mux), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 90 * time.Second}
+	server := &http.Server{
+		Addr: *httpAddress, Handler: securityHeaders(mux), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 90 * time.Second,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			if peer, ok := conn.(authenticatedZeroTierConnection); ok {
+				return withAuthenticatedZeroTierNodeID(ctx, peer.AuthenticatedZeroTierNodeID())
+			}
+			return ctx
+		},
+	}
 	httpListener, err := net.Listen("tcp", *httpAddress)
 	if err != nil {
 		return err
 	}
-	serverErr := make(chan error, 1)
+	serverErr := make(chan error, 2)
 	go func() { serverErr <- server.Serve(httpListener) }()
 	if zeroTier != nil {
 		httpPort := httpListener.Addr().(*net.TCPAddr).Port
-		if bridgeErr := zeroTier.StartHTTPBridge(ctx, httpPort); bridgeErr != nil {
+		if ztListener, bridgeErr := zeroTier.StartHTTPBridge(ctx, httpPort); bridgeErr != nil {
 			log.Printf("ZeroTier browser gateway unavailable; clients will use the advertised HTTPS gateway or Worker lookup: %v", bridgeErr)
 		} else {
+			go func() { serverErr <- server.Serve(ztListener) }()
 			d.zeroTierGateway = zeroTierGatewayURL(zeroTier.Addresses(), *listenPort)
 			if d.zeroTierGateway != "" {
 				log.Printf("ZeroTier browser gateway=%s", d.zeroTierGateway)
@@ -1783,38 +1792,39 @@ func browserGatewayOriginAllowed(origin, requestHost string, secure bool, allowe
 }
 
 type gatewayMessage struct {
-	PresenceSession     string          `json:"presenceSession,omitempty"`
-	Pose                *playerPose     `json:"pose,omitempty"`
-	InviteTicket        string          `json:"inviteTicket,omitempty"`
-	AccountSessionToken string          `json:"accountSessionToken,omitempty"`
-	ContentCapability   string          `json:"contentCapability,omitempty"`
-	VisitorChallengeID  string          `json:"visitorChallengeId,omitempty"`
-	VisitorPublicKey    string          `json:"visitorPublicKey,omitempty"`
-	VisitorProof        string          `json:"visitorProof,omitempty"`
-	PortalID            string          `json:"portalId,omitempty"`
-	PortalSide          string          `json:"portalSide,omitempty"`
-	PortalGrant         *signedDocument `json:"portalGrant,omitempty"`
-	SpawnCandidates     [][]float64     `json:"spawnCandidates,omitempty"`
-	DoorID              string          `json:"doorId,omitempty"`
-	DoorOpen            *bool           `json:"open,omitempty"`
-	presenceKey         string
-	gatewayPeerID       string
-	Type                string                   `json:"type"`
-	WorldID             string                   `json:"worldId,omitempty"`
-	AssetID             string                   `json:"assetId,omitempty"`
-	TargetPeerID        string                   `json:"targetPeerId,omitempty"`
-	RequestID           string                   `json:"requestId,omitempty"`
-	SDP                 string                   `json:"sdp,omitempty"`
-	SignalSessionID     string                   `json:"signalSessionId,omitempty"`
-	Candidate           *webrtc.ICECandidateInit `json:"candidate,omitempty"`
-	Offset              int64                    `json:"offset,omitempty"`
-	Length              int64                    `json:"length,omitempty"`
-	RegionMethod        string                   `json:"regionMethod,omitempty"`
-	RegionPath          string                   `json:"regionPath,omitempty"`
-	RegionQuery         string                   `json:"regionQuery,omitempty"`
-	RegionHeaders       map[string]string        `json:"regionHeaders,omitempty"`
-	CancelRequestID     string                   `json:"cancelRequestId,omitempty"`
-	requestContext      context.Context
+	PresenceSession             string          `json:"presenceSession,omitempty"`
+	Pose                        *playerPose     `json:"pose,omitempty"`
+	InviteTicket                string          `json:"inviteTicket,omitempty"`
+	AccountSessionToken         string          `json:"accountSessionToken,omitempty"`
+	ContentCapability           string          `json:"contentCapability,omitempty"`
+	VisitorChallengeID          string          `json:"visitorChallengeId,omitempty"`
+	VisitorPublicKey            string          `json:"visitorPublicKey,omitempty"`
+	VisitorProof                string          `json:"visitorProof,omitempty"`
+	PortalID                    string          `json:"portalId,omitempty"`
+	PortalSide                  string          `json:"portalSide,omitempty"`
+	PortalGrant                 *signedDocument `json:"portalGrant,omitempty"`
+	SpawnCandidates             [][]float64     `json:"spawnCandidates,omitempty"`
+	DoorID                      string          `json:"doorId,omitempty"`
+	DoorOpen                    *bool           `json:"open,omitempty"`
+	presenceKey                 string
+	gatewayPeerID               string
+	Type                        string                   `json:"type"`
+	WorldID                     string                   `json:"worldId,omitempty"`
+	AssetID                     string                   `json:"assetId,omitempty"`
+	TargetPeerID                string                   `json:"targetPeerId,omitempty"`
+	RequestID                   string                   `json:"requestId,omitempty"`
+	SDP                         string                   `json:"sdp,omitempty"`
+	SignalSessionID             string                   `json:"signalSessionId,omitempty"`
+	Candidate                   *webrtc.ICECandidateInit `json:"candidate,omitempty"`
+	Offset                      int64                    `json:"offset,omitempty"`
+	Length                      int64                    `json:"length,omitempty"`
+	RegionMethod                string                   `json:"regionMethod,omitempty"`
+	RegionPath                  string                   `json:"regionPath,omitempty"`
+	RegionQuery                 string                   `json:"regionQuery,omitempty"`
+	RegionHeaders               map[string]string        `json:"regionHeaders,omitempty"`
+	CancelRequestID             string                   `json:"cancelRequestId,omitempty"`
+	requestContext              context.Context
+	authenticatedZeroTierNodeID uint64
 }
 
 type peerResponse struct {
@@ -1916,6 +1926,7 @@ func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
 		}
 		message.WorldID = first.WorldID
 		message.TargetPeerID = first.TargetPeerID
+		message.authenticatedZeroTierNodeID = authenticatedZeroTierNodeIDFromContext(r.Context())
 		bindPresenceRequest(&message, d.host.ID().String(), sessionID)
 		if message.Type == "webrtc.offer" {
 			message.PresenceSession = sessionID

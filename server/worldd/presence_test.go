@@ -166,6 +166,55 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	}
 }
 
+func TestZeroTierAuthenticatedNodeAutomaticallyLinksInviteIdentity(t *testing.T) {
+	d := presenceTestDaemon(t)
+	d.inviteDataDir = t.TempDir()
+	d.zeroTierNodeID = "8e23729743"
+	now := time.Now()
+	const remoteNodeID = uint64(0x123456789a)
+	code, err := createWorldInvite(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), 27, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := newPresenceSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := gatewayMessage{
+		Type: "invite.admit", WorldID: d.world.WorldID, InviteTicket: code,
+		authenticatedZeroTierNodeID: remoteNodeID,
+	}
+	bindPresenceRequest(&request, d.host.ID().String(), session)
+	response, err := d.admitInvite(request, now)
+	if err != nil || !response.IdentityAuthenticated {
+		t.Fatalf("authenticated ZeroTier invite admission: response=%+v err=%v", response, err)
+	}
+
+	// The claimed NodeID remains an identity after the bearer ticket expires.
+	returningSession, err := newPresenceSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	returning := gatewayMessage{Type: "invite.admit", WorldID: d.world.WorldID, authenticatedZeroTierNodeID: remoteNodeID}
+	bindPresenceRequest(&returning, d.host.ID().String(), returningSession)
+	returningResponse, err := d.admitInvite(returning, now.Add(25*time.Hour))
+	if err != nil || !returningResponse.IdentityAuthenticated {
+		t.Fatalf("returning ZeroTier identity admission: response=%+v err=%v", returningResponse, err)
+	}
+	if returningResponse.ContentCapability == "" {
+		t.Fatal("returning authenticated ZeroTier identity received no content capability")
+	}
+
+	// A browser cannot create this trust field through gateway JSON.
+	var browserMessage gatewayMessage
+	if err := json.Unmarshal([]byte(`{"authenticatedZeroTierNodeID":78187493530}`), &browserMessage); err != nil {
+		t.Fatal(err)
+	}
+	if browserMessage.authenticatedZeroTierNodeID != 0 {
+		t.Fatalf("browser JSON set trusted ZeroTier NodeID to %x", browserMessage.authenticatedZeroTierNodeID)
+	}
+}
+
 func TestPresenceBindsInviteToAuthenticatedWorldAccountAndAllowsExpiredReuse(t *testing.T) {
 	const subject = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	owner := presenceTestDaemon(t)

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,6 +18,14 @@ const visitorChallengeLifetime = 2 * time.Minute
 const maxVisitorChallenges = 4096
 const inviteContentTokenLifetime = 24 * time.Hour
 const maxInviteContentTokens = 4096
+
+func zeroTierWorldVisitorSubject(worldID string, nodeID uint64) string {
+	if nodeID == 0 || nodeID > (1<<40)-1 || !worldIDPattern.MatchString(worldID) {
+		return ""
+	}
+	digest := sha256.Sum256([]byte("elsemesh.world-visitor.zerotier.v1\n" + worldID + "\n" + strconv.FormatUint(nodeID, 16)))
+	return "sha256:" + hex.EncodeToString(digest[:])
+}
 
 type visitorChallenge struct {
 	PresenceKey string
@@ -181,10 +190,10 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 	if d.inviteDataDir == "" || d.zeroTierNodeID == "" || request.presenceKey == "" {
 		return peerResponse{}, errors.New("invite_invalid")
 	}
-	visitorSubject := ""
+	providerSubject := ""
 	var err error
 	if request.AccountSessionToken != "" {
-		visitorSubject, err = d.resolveWorldVisitorSubject(d.world.WorldID, request.AccountSessionToken)
+		providerSubject, err = d.resolveWorldVisitorSubject(d.world.WorldID, request.AccountSessionToken)
 		if err != nil {
 			if errors.Is(err, errAccountServiceUnavailable) {
 				return peerResponse{}, errAccountServiceUnavailable
@@ -192,20 +201,31 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 			return peerResponse{}, errAccountSessionInvalid
 		}
 	}
+	zeroTierSubject := zeroTierWorldVisitorSubject(d.world.WorldID, request.authenticatedZeroTierNodeID)
+	visitorSubject, additionalSubject := providerSubject, ""
+	if visitorSubject == "" {
+		visitorSubject = zeroTierSubject
+	} else if zeroTierSubject != "" && zeroTierSubject != visitorSubject {
+		additionalSubject = zeroTierSubject
+	}
 	playerNumber := uint16(0)
 	identityAuthenticated := false
 	visitorKeyFingerprint := ""
 	contentExpiresAt := now.Add(inviteContentTokenLifetime)
 	if request.InviteTicket == "" {
-		if request.VisitorChallengeID == "" {
+		if request.VisitorChallengeID == "" && visitorSubject == "" {
 			return peerResponse{}, errors.New("visitor_identity_required")
 		}
-		visitorKey, proofErr := d.consumeVisitorProof(request, now)
-		if proofErr != nil {
-			return peerResponse{}, proofErr
+		visitorKey := ""
+		if request.VisitorChallengeID != "" {
+			var proofErr error
+			visitorKey, proofErr = d.consumeVisitorProof(request, now)
+			if proofErr != nil {
+				return peerResponse{}, proofErr
+			}
+			visitorKeyFingerprint = visitorKey
 		}
-		visitorKeyFingerprint = visitorKey
-		playerNumber, err = bindWorldVisitorIdentity(d.inviteDataDir, visitorSubject, visitorKey, now)
+		playerNumber, err = bindWorldVisitorIdentityWithAdditional(d.inviteDataDir, visitorSubject, additionalSubject, visitorKey, now)
 		identityAuthenticated = err == nil
 	} else if request.VisitorChallengeID != "" {
 		visitorKey, proofErr := d.consumeVisitorProof(request, now)
@@ -213,9 +233,9 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 			return peerResponse{}, proofErr
 		}
 		visitorKeyFingerprint = visitorKey
-		playerNumber, identityAuthenticated, err = bindWorldInviteCredential(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, visitorKey, now)
+		playerNumber, identityAuthenticated, err = bindWorldInviteCredentialWithAdditional(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, visitorKey, now)
 	} else if visitorSubject != "" {
-		playerNumber, err = bindWorldInviteVisitor(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, now)
+		playerNumber, err = bindWorldInviteVisitorWithAdditional(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, now)
 		identityAuthenticated = err == nil
 	} else {
 		playerNumber, contentExpiresAt, err = validateWorldInviteContent(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, "", now)

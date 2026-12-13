@@ -4,14 +4,22 @@ package main
 
 import (
 	"bufio"
+	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
+
+type authenticatedTestConn struct {
+	net.Conn
+	nodeID uint64
+}
+
+func (c authenticatedTestConn) AuthenticatedZeroTierNodeID() uint64 { return c.nodeID }
 
 func TestZeroTierTCPMultiplexerRecognizesHTTPMethods(t *testing.T) {
 	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
@@ -42,47 +50,57 @@ func TestZeroTierTCPMultiplexerLeavesLibp2pAndUnknownMethodsAlone(t *testing.T) 
 }
 
 func TestZeroTierTCPProxyForwardsHTTPAndLibp2p(t *testing.T) {
-	t.Run("HTTP reaches the loopback gateway", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodGet || r.URL.Path != "/healthz" {
-				t.Errorf("gateway request = %s %s", r.Method, r.URL.Path)
-			}
-			_, _ = io.WriteString(w, "gateway-ok")
-		}))
-		defer server.Close()
-
-		runtime := &libztRuntime{httpTargetPort: server.Listener.Addr().(*net.TCPAddr).Port}
+	t.Run("HTTP is served directly with authenticated peer context", func(t *testing.T) {
+		const remoteNodeID = uint64(0x123456789a)
+		listener := newQueuedConnListener(&net.TCPAddr{IP: net.ParseIP("172.22.0.1"), Port: 43127}, 2)
+		server := &http.Server{
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/healthz" {
+					t.Errorf("gateway request = %s %s", r.Method, r.URL.Path)
+				}
+				_, _ = fmt.Fprintf(w, "%010x", authenticatedZeroTierNodeIDFromContext(r.Context()))
+			}),
+			ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+				if peer, ok := conn.(authenticatedZeroTierConnection); ok {
+					return withAuthenticatedZeroTierNodeID(ctx, peer.AuthenticatedZeroTierNodeID())
+				}
+				return ctx
+			},
+		}
+		serveDone := make(chan error, 1)
+		go func() { serveDone <- server.Serve(listener) }()
+		t.Cleanup(func() {
+			_ = server.Close()
+			<-serveDone
+		})
+		runtime := &libztRuntime{httpTargetPort: 1, httpListener: listener}
 		proxySide, visitorSide := net.Pipe()
 		defer visitorSide.Close()
 		done := make(chan struct{})
 		go func() {
-			runtime.proxyZeroTierTCP(proxySide, 1)
+			runtime.proxyZeroTierTCP(authenticatedTestConn{Conn: proxySide, nodeID: remoteNodeID}, 1)
 			close(done)
 		}()
 		_ = visitorSide.SetDeadline(time.Now().Add(3 * time.Second))
-		request, err := http.NewRequest(http.MethodGet, "http://worldd/healthz", nil)
+		_, err := io.WriteString(visitorSide, "GET /healthz HTTP/1.1\r\nHost: worldd\r\nConnection: close\r\n\r\n")
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeDone := make(chan error, 1)
-		go func() { writeDone <- request.Write(visitorSide) }()
+		request, _ := http.NewRequest(http.MethodGet, "http://worldd/healthz", nil)
 		response, err := http.ReadResponse(bufio.NewReader(visitorSide), request)
 		if err != nil {
-			t.Fatalf("read loopback gateway response: %v", err)
+			t.Fatalf("read direct gateway response: %v", err)
 		}
 		body, readErr := io.ReadAll(response.Body)
 		_ = response.Body.Close()
-		if readErr != nil || response.StatusCode != http.StatusOK || string(body) != "gateway-ok" {
+		if readErr != nil || response.StatusCode != http.StatusOK || string(body) != "123456789a" {
 			t.Fatalf("gateway response status=%d body=%q err=%v", response.StatusCode, body, readErr)
-		}
-		if err := <-writeDone; err != nil {
-			t.Fatalf("write gateway request: %v", err)
 		}
 		_ = visitorSide.Close()
 		select {
 		case <-done:
 		case <-time.After(3 * time.Second):
-			t.Fatal("HTTP proxy did not stop after visitor disconnect")
+			t.Fatal("direct HTTP handoff did not stop after visitor disconnect")
 		}
 	})
 

@@ -102,6 +102,7 @@ type libztRuntime struct {
 	bridgeCancel   context.CancelFunc
 	httpTargetMu   sync.RWMutex
 	httpTargetPort int
+	httpListener   *queuedConnListener
 	acceptWG       sync.WaitGroup
 	proxyWG        sync.WaitGroup
 }
@@ -553,20 +554,27 @@ func (z *libztRuntime) startBridgeListener(ctx context.Context, addressText stri
 	return z.startForwardListener(ctx, addressText, family, z.port, z.port)
 }
 
-func (z *libztRuntime) StartHTTPBridge(_ context.Context, port int) error {
+func (z *libztRuntime) StartHTTPBridge(_ context.Context, port int) (net.Listener, error) {
 	if port < 1 || port > 65535 {
-		return errors.New("HTTP gateway bridge requires an assigned TCP port")
+		return nil, errors.New("HTTP gateway bridge requires an assigned TCP port")
 	}
 	if z.port < 1 {
-		return errors.New("ZeroTier TCP peer bridge must start before the HTTP gateway is attached")
+		return nil, errors.New("ZeroTier TCP peer bridge must start before the HTTP gateway is attached")
 	}
 	z.httpTargetMu.Lock()
 	defer z.httpTargetMu.Unlock()
 	if z.httpTargetPort != 0 && z.httpTargetPort != port {
-		return errors.New("ZeroTier HTTP gateway is already attached to a different local port")
+		return nil, errors.New("ZeroTier HTTP gateway is already attached to a different local port")
 	}
 	z.httpTargetPort = port
-	return nil
+	if z.httpListener == nil {
+		address := z.ipv4
+		if address == nil {
+			address = z.address
+		}
+		z.httpListener = newQueuedConnListener(&net.TCPAddr{IP: address, Port: z.port}, 64)
+	}
+	return z.httpListener, nil
 }
 
 func (z *libztRuntime) startForwardListener(ctx context.Context, addressText string, family C.int, listenPort, targetPort int) error {
@@ -620,7 +628,7 @@ func (z *libztRuntime) startForwardListener(ctx context.Context, addressText str
 			if traceBridge {
 				log.Printf("libzt TCP connection accepted address=%s remote=%s:%d target=127.0.0.1:%d", addressText, C.GoString(&remote[0]), int(remotePort), targetPort)
 			}
-			ztConn, err := newZTConn(accepted, nil, nil)
+			ztConn, err := newAcceptedZTConn(accepted, nil, nil)
 			if err != nil {
 				C.zts_close(C.int(accepted))
 				continue
@@ -655,7 +663,13 @@ func (z *libztRuntime) proxyZeroTierTCP(ztConn net.Conn, peerPort int) {
 		}
 		conn = bufferedReadConn{Conn: ztConn, reader: reader}
 		if isHTTP {
-			targetPort = httpPort
+			z.httpTargetMu.RLock()
+			listener := z.httpListener
+			z.httpTargetMu.RUnlock()
+			if listener == nil || !listener.deliver(conn) {
+				_ = conn.Close()
+			}
+			return
 		}
 	}
 	z.proxy(conn, targetPort)
@@ -711,6 +725,12 @@ func (z *libztRuntime) StopAccepting() error {
 func (z *libztRuntime) CloseListeners() error {
 	if err := z.StopAccepting(); err != nil {
 		return err
+	}
+	z.httpTargetMu.RLock()
+	httpListener := z.httpListener
+	z.httpTargetMu.RUnlock()
+	if httpListener != nil {
+		_ = httpListener.Close()
 	}
 	z.closeListener()
 	return nil
@@ -801,6 +821,8 @@ type ztConn struct {
 	fd            int
 	localAddr     net.Addr
 	remoteAddr    net.Addr
+	peerNodeID    uint64
+	observedHops  uint32
 	ioMu          sync.Mutex
 	writeClosed   bool
 	deadlineMu    sync.RWMutex
@@ -821,6 +843,24 @@ func newZTConn(fd int, localAddr, remoteAddr net.Addr) (*ztConn, error) {
 	}
 	return &ztConn{fd: fd, localAddr: localAddr, remoteAddr: remoteAddr, closed: make(chan struct{})}, nil
 }
+
+func newAcceptedZTConn(fd int, localAddr, remoteAddr net.Addr) (*ztConn, error) {
+	conn, err := newZTConn(fd, localAddr, remoteAddr)
+	if err != nil {
+		return nil, err
+	}
+	var info C.zts_socket_peer_info_t
+	if code := int(C.zts_getpeerinfo(C.int(fd), &info)); code == int(C.ZTS_ERR_OK) {
+		nodeID := uint64(info.node_id)
+		if nodeID > 0 && nodeID <= (1<<40)-1 {
+			conn.peerNodeID = nodeID
+			conn.observedHops = uint32(info.observed_hops)
+		}
+	}
+	return conn, nil
+}
+
+func (c *ztConn) AuthenticatedZeroTierNodeID() uint64 { return c.peerNodeID }
 
 func (c *ztConn) Read(p []byte) (int, error) {
 	if len(p) == 0 {

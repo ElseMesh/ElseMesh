@@ -246,6 +246,39 @@ func TestPreRegisteredWorldIdentityBindsAndRecoversClaim(t *testing.T) {
 	}
 }
 
+func TestInviteClaimLinksAdditionalAuthenticatedIdentityAtomically(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	dataDir := t.TempDir()
+	accountSubject := "sha256:" + strings.Repeat("a", 64)
+	zeroTierSubject := "sha256:" + strings.Repeat("b", 64)
+	code, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 17, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if player, err := bindWorldInviteVisitorWithAdditional(dataDir, "8e23729743", testInviteOwnerPeerID, code, accountSubject, zeroTierSubject, now.Add(time.Second)); err != nil || player != 17 {
+		t.Fatalf("claim account and ZeroTier identities: player=%d err=%v", player, err)
+	}
+	if player, err := bindWorldVisitorIdentity(dataDir, zeroTierSubject, "", now.Add(25*time.Hour)); err != nil || player != 17 {
+		t.Fatalf("ZeroTier identity did not persist independently of the ticket: player=%d err=%v", player, err)
+	}
+
+	conflictDir := t.TempDir()
+	conflictingSubject := "sha256:" + strings.Repeat("c", 64)
+	if err := bindWorldVisitorIdentityToPlayer(conflictDir, conflictingSubject, 99, now); err != nil {
+		t.Fatal(err)
+	}
+	conflictCode, err := createWorldInvite(conflictDir, "8e23729743", testInviteOwnerPeerID, 17, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bindWorldInviteVisitorWithAdditional(conflictDir, "8e23729743", testInviteOwnerPeerID, conflictCode, accountSubject, conflictingSubject, now.Add(time.Second)); err == nil {
+		t.Fatal("ZeroTier identity was reassigned from its registered player")
+	}
+	if _, _, err := validateWorldInviteContent(conflictDir, "8e23729743", testInviteOwnerPeerID, conflictCode, "", now.Add(2*time.Second)); err != nil {
+		t.Fatalf("failed identity association consumed the bearer invite: %v", err)
+	}
+}
+
 func TestWorldInviteInvalidatesPreviousProtocol(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
