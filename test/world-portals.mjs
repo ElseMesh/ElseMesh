@@ -187,13 +187,10 @@ assert.equal( directoryLink.directory, 'https://thruhold.org', 'browser link can
 const backupPeerId = '12D3KooWBackupPeerIdentifier12345678901234567890';
 const pairedLink = worldLinkFromLocation( { search: `?worldId=elsemesh:coast&nodeId=12D3KooWAbcdefghijk1234567890123456&gateway=https%3A%2F%2Fdesktop.example&nodeId=${backupPeerId}&gateway=wss%3A%2F%2Fflip.example`, origin: 'https://app.example' } );
 assert.deepEqual( pairedLink.providers, [ { nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://desktop.example' }, { nodeId: backupPeerId, gateway: 'wss://flip.example' } ], 'browser links preserve each peer identity with its own secure gateway' );
-const zeroTierDirectLink = worldLinkFromLocation( { search: `?worldId=elsemesh:coast&ztNodeId=3af4fd5d50&nodeId=12D3KooWAbcdefghijk1234567890123456&gateway=https%3A%2F%2Fcoast.tailnet-example.ts.net&directory=https%3A%2F%2Fthruhold.org`, origin: 'https://app.example' } );
-assert.equal( zeroTierDirectLink.zeroTierNodeId, '3af4fd5d50', 'browser links retain the ZeroTier HostID for fallback discovery' );
-assert.equal( zeroTierDirectLink.zeroTierNetworkId, 'e3918db4832a3056', 'the app obtains its shared network ID from configuration, not the invite' );
-assert.equal( zeroTierDirectLink.zeroTierGateway, '', 'resolver discovery supplies the private gateway' );
-assert.equal( zeroTierDirectLink.zeroTierNodeRecord, null, 'signed node metadata is fetched through the resolver, not embedded in the invite' );
+assert.equal( pairedLink.zeroTierNodeId, '', 'browser invite routes do not carry a ZeroTier NodeID' );
+assert.equal( pairedLink.zeroTierNetworkId, 'e3918db4832a3056', 'the app obtains its shared network ID from configuration, not the invite' );
+assert.throws( () => worldLinkFromLocation( { search: `?worldId=elsemesh:coast&ztNodeId=3af4fd5d50&nodeId=12D3KooWAbcdefghijk1234567890123456&gateway=https%3A%2F%2Fcoast.tailnet-example.ts.net`, origin: 'https://app.example' } ), /must not contain ZeroTier IDs or private node records/, 'browser invite routes reject a ZeroTier NodeID even when a secure provider route is present' );
 assert.throws( () => worldLinkFromLocation( { search: `?worldId=elsemesh:coast&ztNodeId=3af4fd5d50&ztNetworkId=e3918db4832a3056`, origin: 'https://app.example' } ), /must not contain ZeroTier network IDs or private node records/ );
-assert.deepEqual( zeroTierDirectLink.providers, [ { nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://coast.tailnet-example.ts.net' } ], 'browser links retain a secure direct gateway before fallback discovery' );
 assert.throws( () => new WorldConnector( { worldId: 'elsemesh:coast', directory: 'http://thruhold.org' } ), 'directory endpoints must use HTTPS' );
 const invite = createWorldInviteURL( {
 	pageURL: 'https://app.example/tidewater/?noVeg=1',

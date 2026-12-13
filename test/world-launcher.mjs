@@ -44,7 +44,7 @@ assert.equal( expandedCompactInvite.searchParams.has( 'ztNodeId' ), false );
 assert.equal( expandedCompactInvite.searchParams.has( 'ztNetworkId' ), false );
 assert.equal( expandedCompactInvite.searchParams.has( 'ztGateway' ), false, 'invites resolve private gateway details instead of carrying a direct address' );
 assert.equal( expandedCompactInvite.searchParams.has( 'ztNodeRecord' ), false, 'invites never embed a signed node record containing ZeroTier network metadata' );
-assert.equal( expandedCompactInvite.searchParams.get( 'directory' ), 'https://resolver.example' );
+assert.equal( expandedCompactInvite.searchParams.has( 'directory' ), false, 'compact invite URLs rely on the client-configured resolver instead of exposing a separate resolver locator' );
 const compactBrowserLink = worldLinkFromLocation( { search: compactInviteURL.search, origin: compactInviteURL.origin } );
 assert.equal( compactBrowserLink.worldId, ticketFields.worldId );
 assert.equal( compactBrowserLink.zeroTierNodeId, '' );
