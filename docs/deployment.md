@@ -69,8 +69,9 @@ Worker. This flow uses Login Widget's Allowed URLs; the legacy `/setdomain`
 setting and bot group/privacy settings are not required. The client requests
 only `openid profile`, so no phone-number, messaging, or group permissions are
 needed. Use the Login Widget's Client ID and Client Secret, not the Bot API
-token. Visitor ZeroTier NodeID association is not
-implemented. The client removes the ticket query
+token. Current `worldd` source associates authenticated ZeroTier NodeIDs only
+with accepted libzt TCP sockets; UDP/WebRTC paths do not receive this identity
+metadata. The client removes the ticket query
 from browser history after parsing it, and link-preview GETs do not redeem it.
 `accountd` remains a separate process; `worldd` does not embed it. One centrally
 managed instance can serve multiple worlds. For a colocated deployment, the
@@ -173,10 +174,11 @@ previously bound identity. After expiry, a browser key permits silent return
 only if it was linked to a verified account identity on the claim; the key
 cannot make an otherwise anonymous bearer claim persistent. If that key is
 lost, the visitor can sign in with the provider identity already bound to the
-claim and register a replacement key. Visitor ZeroTier NodeID association is
-not implemented. Do not infer a visitor identity from an arbitrary IP
-address. Keep provider credentials and reusable account tokens out of invite
-URLs. Copyright-sensitive assets must not be published to a public CDN. See
+claim and register a replacement key. An authenticated NodeID from an accepted
+ZeroTier TCP socket can also be associated with the admitted player; do not
+infer visitor identity from an arbitrary IP address. Keep provider credentials
+and reusable account tokens out of invite URLs. Copyright-sensitive assets
+must not be published to a public CDN. See
 [visitor identity and world-local state](visitor-identity-and-world-state.md)
 for the broader identity and admission model.
 

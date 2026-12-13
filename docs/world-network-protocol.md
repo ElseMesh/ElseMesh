@@ -20,8 +20,10 @@ ElseMesh rendering remains browser-side WebGL/WebGPU.
   ZeroTier roots provide overlay path discovery, not ElseMesh world
   registration or membership authorization. When `worldd` is configured for
   ZeroTier, ztlib identifies the server node by default; this does not prove a
-  visitor's identity. A verified client integration may provide the visitor's
-  authenticated NodeID for association with a world-local player record.
+  visitor's identity. For TCP connections accepted through libzt, `worldd`
+  reads the authenticated remote NodeID from that accepted socket and may
+  associate it with a world-local player record. This value comes from
+  ZeroTier packet authentication, not the source IP, MAC, or browser request.
   Browser hosts can advertise
   the same HostID through their gateway without a ZeroTier client. IRC may be
   evaluated as a separate discovery lookup method, not an identity proof.
@@ -135,8 +137,11 @@ placed in the URL. Google, Facebook, and Telegram accountd flows are
 implemented in source and configured for the supervised test gateway. Google
 is in Production with branding review pending; Meta remains in Development
 pending business verification; Telegram's OIDC client and callback relay are
-configured. End-to-end provider sign-in remains unverified. Visitor ZeroTier
-NodeID association is not implemented.
+configured. End-to-end provider sign-in remains unverified. For accepted
+ZeroTier TCP connections, libzt exposes authenticated NodeID metadata through
+`zts_getpeerinfo`; `worldd` binds a WorldID-scoped hash of that NodeID to the
+admitted player. Focused tests and the ZeroTier-enabled build pass, but a live
+browser invite over this route remains unverified.
 Do not infer identity from an arbitrary IP address or public Internet
 connection.
 
@@ -152,18 +157,21 @@ less common “anyone with this link” invite carries the 16-bit player number
 and at least 128 random secret bits; `worldd` validates both against its
 server-side invite record. The player number is not authority by itself.
 
-The compact-ticket redesign is **60% done**: `worldd --new-world-id` creates
+The compact-ticket redesign is **70% done**: `worldd --new-world-id` creates
 the chosen fixed-width ID, and `i3-` bearer tickets now encode that ID, the
 optional private locator, player number, owner pin, and bearer secret. Browser
 parsing tries the private route first and retains WorldID resolver fallback.
 The local `directoryd` now accepts route records for private worlds and returns
 only signed provider records from WorldID lookup. A world registers this route
 only after its first invite has been created; the registration persists after
-the bearer ticket expires. The Cloudflare Worker now accepts non-discoverable
-world announcements for exact WorldID lookups while omitting them from the
-broader ZeroTier NodeID lookup. Unit coverage exists for the Worker and the
-`worldd` publisher, but deployment and a live end-to-end invite still need
-verification. The fixed
+the bearer ticket expires. The Cloudflare Worker accepts non-discoverable world
+announcements for exact WorldID lookups while omitting them from the broader
+ZeroTier NodeID lookup. The Worker is deployed; live lookup confirmed that the
+exact WorldID still returns its signed provider and the private route is absent
+from NodeID listing. Unit coverage exists for the Worker, local directory, and
+`worldd` publisher. The installed friend-invite `worldd` still uses an older
+invite-store format, so route registration from current source and a live
+end-to-end invite remain unverified. The fixed
 WorldID is 8 random bytes, rendered as
 `elsemesh:` plus 16 lowercase hex digits. The 47-byte bearer payload has a
 one-byte mode, 8-byte WorldID, 4-byte optional private locator, 2-byte player
@@ -497,10 +505,14 @@ matching are still missing. When
 be a registered identity, but the ZeroTier address is only a route. The
 owner need not know the visitor's NodeID if the visitor can use another
 registered method, such as Google. `worldd`'s ztlib identity proves the
-server's network node, not the visitor's. For traffic through libzt, `worldd`
-may associate the physical UDP source address-and-port pair with the
-authenticated remote NodeID using libzt's port-source peer statistics API; do
-not infer identity from an arbitrary IP or public Internet connection. After
+server's network node, not the visitor's. For TCP connections accepted through
+libzt, `zts_getpeerinfo` returns the authenticated remote NodeID that ZeroTier
+attached to that socket. `worldd` hashes it together with the WorldID before
+using it as a world-local player identity. Never derive it from an IP or MAC
+address, browser field, or public Internet connection. The observed hop count
+is mutable route metadata and must not affect admission. The port-source
+statistics API is for path diagnostics and CLI reporting; it is not used to
+infer identity from a UDP source-address-and-port pair. After
 entry through a recognized method, allow additional identities to be linked
 to the same player only after separate proof of control. Do not expose
 ZeroTier identity secrets to browser code. The browser WebAssembly path

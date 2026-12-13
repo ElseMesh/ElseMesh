@@ -312,16 +312,21 @@ network interface.
 The current libzt port-source statistics map an observed physical UDP
 address-and-port pair to an authenticated remote NodeID. They do not map the
 inner ZeroTier source address returned to `worldd` by the WebRTC packet socket
-to that NodeID. `worldd` therefore cannot currently make this association
-automatically. Never treat an arbitrary source IP, a client-supplied NodeID,
+to that NodeID. This is separate from TCP: accepted libzt TCP sockets expose
+the authenticated NodeID through `zts_getpeerinfo()`. UDP/WebRTC application
+sessions still have no equivalent per-connection identity propagation. Never
+treat an arbitrary source IP, a client-supplied NodeID,
 the `172.22.0.0/16` address, or the server's own NodeID as visitor identity.
-See the transport API gap in
+See the TCP binding implementation and remaining UDP limitation in
 [`world-network-design.md`](world-network-design.md#zero-tier-visitor-identity).
 
-**Automatic ZeroTier player association — design: 50%; implementation: 0%.**
-When a future authenticated libzt ingress API makes the remote NodeID available
-for the incoming overlay connection, `worldd` should bind it to the invited
-player without asking the visitor to take another action. Recommend that they
+**Automatic ZeroTier player association — design: 50%; implementation: 60%.**
+For accepted ZeroTier TCP sockets, the libzt fork's `zts_getpeerinfo()` API
+supplies the authenticated remote NodeID, which `worldd` hashes with the
+WorldID and binds to the admitted player without visitor action. This is
+covered by focused tests and a ZeroTier-enabled build, but browser reachability
+and a live invite remain unverified. Association for UDP/WebRTC ingress remains
+unimplemented. Recommend that visitors
 also link a persistent account identity such as Google, Facebook, or Telegram
 for recovery from another ZeroTier node or device. NodeID-only recovery works
 only while they control the same ZeroTier node; losing or changing it without
