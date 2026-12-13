@@ -721,7 +721,8 @@ short root URL such as `https://elsemesh.org/?invite=<opaque-ticket>`. Keep
 including expiry, revocation, replay, and account requirements. A player
 number or route claim supplied separately by the browser is not authority. A
 path-form URL may be supported as an alias. The compact ticket work below is a
-roadmap item (**0% done**);
+roadmap item (**5% done**; `worldd --new-world-id` generates the fixed-width
+ID, but invite tickets and resolver lookup do not yet use it);
 the current `i1-` format and its 128-bit bearer secret are documented in
 [`zerotier-worldd.md`](zerotier-worldd.md).
 

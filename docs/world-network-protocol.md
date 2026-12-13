@@ -151,7 +151,9 @@ less common “anyone with this link” invite carries the 16-bit player number
 and at least 128 random secret bits; `worldd` validates both against its
 server-side invite record. The player number is not authority by itself.
 
-The compact-ticket redesign is **0% done**. It must support direct ZeroTier
+The compact-ticket redesign is **5% done**: `worldd --new-world-id` now
+generates the chosen fixed-width ID, but manifests, resolver lookups, and
+invite tickets do not yet use it. The redesign must support direct ZeroTier
 access plus public resolver fallback without putting either the ZeroTier
 network ID or ZeroTier NodeID in the invite. Encode the two-byte host portion
 of `172.22.0.0/16` and two-byte `worldd` TCP port as the optional four-byte
