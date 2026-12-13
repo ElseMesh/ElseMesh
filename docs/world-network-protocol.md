@@ -395,7 +395,9 @@ private gateway currently depends on the HTTPS resolver. If that resolver is
 unreachable, ZeroTier onboarding alone cannot recover the missing route. The
 ZeroTier help is presented as a fallback for this world's unreachable public
 path only when a private route is actually available or the rendezvous data
-path failed. The network ID is not part of the invite secret.
+path failed. The network ID must not appear anywhere in an invite, including
+inside an embedded signed node record; clients obtain it from shared ElseMesh
+configuration and receive current private gateway metadata from the resolver.
 Per-world admission remains separate from overlay membership. Ordinary
 WebRTC uses the browser's ICE implementation and can use UDP without
 ZeroTier. Do not use the server's ztlib identity as the visitor's or trust a

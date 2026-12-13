@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, discoverLocalWorldURL, getHomeWorld, homeWorldStorageKey, inviteZeroTierNetworkId, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
+import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, discoverLocalWorldURL, getHomeWorld, homeWorldStorageKey, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
 import { createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
-import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
+import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
 
 class MemoryStorage {
 	items = new Map();
@@ -37,9 +37,6 @@ const compactInvite = createWorldInviteURL( {
 	pageURL,
 	worldId: 'elsemesh:cave',
 	zeroTierNodeId: '3af4fd5d50',
-	zeroTierNetworkId: 'e3918db4832a3056',
-	zeroTierGateway: 'http://10.147.20.4:43127',
-	zeroTierNodeRecord,
 	directory: 'https://resolver.example',
 } );
 const compactInviteURL = new URL( compactInvite );
@@ -49,15 +46,16 @@ const expandedCompactInvite = new URL( parseWorldInviteURL( compactInvite, pageU
 assert.equal( expandedCompactInvite.searchParams.has( 'worldId' ), false, 'HostID uniquely identifies the invited world through registration' );
 assert.equal( expandedCompactInvite.searchParams.get( 'ztNodeId' ), '3af4fd5d50' );
 assert.equal( expandedCompactInvite.searchParams.has( 'ztNetworkId' ), false );
-assert.equal( expandedCompactInvite.searchParams.has( 'ztGateway' ), true, 'legacy route links retain their signed direct-private-route hint' );
-assert.equal( expandedCompactInvite.searchParams.has( 'ztNodeRecord' ), true, 'legacy route links retain the signed node record for that direct route' );
+assert.equal( expandedCompactInvite.searchParams.has( 'ztGateway' ), false, 'invites resolve private gateway details instead of carrying a direct address' );
+assert.equal( expandedCompactInvite.searchParams.has( 'ztNodeRecord' ), false, 'invites never embed a signed node record containing ZeroTier network metadata' );
 assert.equal( expandedCompactInvite.searchParams.get( 'directory' ), 'https://resolver.example' );
 const compactBrowserLink = worldLinkFromLocation( { search: compactInviteURL.search, origin: compactInviteURL.origin } );
 assert.equal( compactBrowserLink.worldId, '' );
 assert.equal( compactBrowserLink.zeroTierNodeId, '3af4fd5d50' );
-assert.equal( compactBrowserLink.zeroTierNetworkId, 'e3918db4832a3056', 'compact invites use the application-configured ZeroTier network' );
-assert.equal( compactBrowserLink.zeroTierGateway, 'http://10.147.20.4:43127' );
-assert.deepEqual( compactBrowserLink.zeroTierNodeRecord, zeroTierNodeRecord );
+assert.equal( compactBrowserLink.zeroTierNetworkId, 'e3918db4832a3056', 'the application supplies its shared ZeroTier network configuration' );
+assert.equal( compactBrowserLink.zeroTierGateway, '', 'the resolver supplies the private gateway after invite parsing' );
+assert.equal( compactBrowserLink.zeroTierNodeRecord, null, 'the resolver supplies signed node metadata outside the invite' );
+assert.throws( () => encodeWorldInviteRoute( new URLSearchParams( 'worldId=elsemesh%3Acave&ztNetworkId=e3918db4832a3056' ) ), /unsupported field: ztNetworkId/, 'route tickets reject explicit network IDs' );
 const binaryTicketURL = new URL( createWorldInviteURL( { pageURL, inviteTicket: ticketFields, directory: 'https://resolver.example' } ) );
 assert.equal( binaryTicketURL.searchParams.get( 'invite' ), ticketCode, 'ticket shares use the versioned opaque code without route text' );
 assert.equal( binaryTicketURL.searchParams.has( 'worldId' ), false );
@@ -66,7 +64,7 @@ assert.equal( binaryTicketURL.searchParams.has( 'directory' ), false );
 assert.equal( parseWorldInviteURL( binaryTicketURL.href, pageURL ), binaryTicketURL.href, 'ticket paste preserves the opaque invite code on the current app path' );
 assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).inviteTicket, { ...ticketFields, ticketCode } );
 assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).zeroTierNodeId, ticketFields.zeroTierNodeId );
-assert.equal( inviteZeroTierNetworkId( binaryTicketURL.href ), null, 'compact tickets use the public tunnel or WebRTC route without requiring ZeroTier onboarding' );
+assert.equal( binaryTicketURL.href.includes( 'e3918db4832a3056' ), false, 'bearer ticket text never serializes a ZeroTier network ID' );
 const accountInviteURL = new URL( createWorldInviteURL( {
 	pageURL, worldId: 'elsemesh:cave', zeroTierNodeId: '3af4fd5d50', directory: 'https://resolver.example', identityRequired: true, ownerNodeId: peerId,
 } ) );
@@ -88,12 +86,7 @@ const zeroTierInvite = new URL( parseWorldInviteURL( '3AF4FD5D50', pageURL ) );
 assert.equal( zeroTierInvite.searchParams.get( 'ztNodeId' ), '3af4fd5d50', 'a bare ZeroTier ID becomes a normalized, lower-case locator' );
 assert.equal( zeroTierInvite.searchParams.has( 'ztNetworkId' ), false, 'a bare ZeroTier ID uses the application-configured network' );
 assert.equal( zeroTierInvite.searchParams.get( 'directory' ), 'https://resolver.example' );
-const directZeroTierInvite = new URL( parseWorldInviteURL( `https://app.example/tidewater/?worldId=elsemesh%3Acave&ztNodeId=3af4fd5d50&ztNetworkId=e3918db4832a3056&ztGateway=http%3A%2F%2F10.147.20.4%3A43127&ztNodeRecord=${encodeURIComponent( JSON.stringify( zeroTierNodeRecord ) )}&nodeId=${peerId}&gateway=https%3A%2F%2Fworld-host.tailnet-example.ts.net`, pageURL ) );
-assert.equal( directZeroTierInvite.searchParams.get( 'gateway' ), 'https://world-host.tailnet-example.ts.net', 'a secure direct gateway is retained alongside the ZeroTier fallback locator' );
-assert.equal( directZeroTierInvite.searchParams.get( 'ztNodeId' ), '3af4fd5d50' );
-assert.equal( directZeroTierInvite.searchParams.has( 'ztNetworkId' ), false );
-assert.deepEqual( JSON.parse( directZeroTierInvite.searchParams.get( 'ztNodeRecord' ) ), zeroTierNodeRecord );
-assert.equal( directZeroTierInvite.searchParams.get( 'ztGateway' ), 'http://10.147.20.4:43127', 'the invite keeps the private gateway as the first route candidate' );
+assert.throws( () => parseWorldInviteURL( `https://app.example/tidewater/?worldId=elsemesh%3Acave&ztNodeId=3af4fd5d50&ztNetworkId=e3918db4832a3056&ztGateway=http%3A%2F%2F10.147.20.4%3A43127&ztNodeRecord=${encodeURIComponent( JSON.stringify( zeroTierNodeRecord ) )}&nodeId=${peerId}&gateway=https%3A%2F%2Fworld-host.tailnet-example.ts.net`, pageURL ), /must not contain ZeroTier network IDs or private node records/ );
 assert.equal( parseWorldInviteURL( 'https://elsemesh.example/another-app/?worldId=elsemesh:cave&gateway=https%3A%2F%2Fworld.example', pageURL ), 'https://app.example/tidewater/?worldId=elsemesh%3Acave&gateway=https%3A%2F%2Fworld.example&directory=https%3A%2F%2Fresolver.example' );
 const backupPeerId = '12D3KooWBackupPeerIdentifier12345678901234567890';
 const multiGateway = new URL( pageURL );

@@ -170,19 +170,22 @@ try {
 	assert.equal( zeroTierConnector.nodeId, second.peerId, 'ZeroTier lookup selects the signed provider gateway and verifies the world manifest' );
 	assert.equal( zeroTierConnector.gateway, 'http://10.147.20.4:43127', 'after Worker lookup, the browser tries the signed private gateway before the public gateway' );
 	zeroTierConnector.close();
-	const zeroTierLookupsBeforePrivate = zeroTierLookups;
-	const directInviteURL = createWorldInviteURL( {
+	const zeroTierLookupsBeforeInvite = zeroTierLookups;
+	const resolverInviteURL = createWorldInviteURL( {
 		pageURL: 'https://elsemesh.org/', worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50',
-		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		directory: 'https://thruhold.org',
 	} );
-	const directInvite = worldLinkFromLocation( { search: new URL( directInviteURL ).search, origin: 'https://elsemesh.org' } );
-	const directZeroTierConnector = new WorldConnector( directInvite );
-	await directZeroTierConnector.getManifest();
-	assert.equal( directZeroTierConnector.nodeId, second.peerId, 'a direct private gateway reveals a signed node identity bound to the invited ZeroTier ID' );
-	assert.equal( directZeroTierConnector.gateway, 'http://10.147.20.4:43127' );
-	assert.equal( zeroTierLookups, zeroTierLookupsBeforePrivate, 'the generated invite uses its direct private route before Worker HostID lookup' );
-	assert.equal( directNodeRecordRequests, 0, 'the browser verifies the invite-bound node signature before contacting the private IP' );
-	directZeroTierConnector.close();
+	const resolverInviteText = new URL( resolverInviteURL ).searchParams.get( 'invite' );
+	assert.ok( resolverInviteText && ! resolverInviteText.includes( 'e3918db4832a3056' ), 'generated invite route never embeds a ZeroTier network ID' );
+	const resolverInvite = worldLinkFromLocation( { search: new URL( resolverInviteURL ).search, origin: 'https://elsemesh.org' } );
+	assert.equal( resolverInvite.zeroTierGateway, '', 'the invite carries no private gateway URL or signed node record' );
+	const resolverInviteConnector = new WorldConnector( resolverInvite );
+	await resolverInviteConnector.getManifest();
+	assert.equal( resolverInviteConnector.nodeId, second.peerId, 'resolver discovery finds the signed provider for the invited ZeroTier HostID' );
+	assert.equal( resolverInviteConnector.gateway, 'http://10.147.20.4:43127' );
+	assert.equal( zeroTierLookups, zeroTierLookupsBeforeInvite + 1, 'resolver lookup supplies the current private route for an invite' );
+	assert.equal( directNodeRecordRequests, 0, 'the client uses the signed provider returned by the resolver without an embedded record' );
+	resolverInviteConnector.close();
 	assert.throws( () => new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 		zeroTierGateway: 'http://10.147.20.4:43127', directory: 'https://thruhold.org',

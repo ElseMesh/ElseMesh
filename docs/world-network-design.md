@@ -729,10 +729,12 @@ the current `i1-` format and its 128-bit bearer secret are documented in
 
 The shared ElseMesh ZeroTier IPv4 range is `172.22.0.0/16`. With that prefix
 available in shared client configuration, a private route needs only the two
-host octets (16 bits) and the `worldd` TCP port (16 bits). The shared network
-ID and subnet prefix do not need to be repeated in every invite. This locator
-lets a browser whose device is already on the shared network try `worldd`
-directly before making a resolver request.
+host octets (16 bits) and the `worldd` TCP port (16 bits). An invite must never
+contain the ZeroTier network ID, including inside an embedded signed node
+record. The browser gets the shared network ID from ElseMesh configuration;
+the resolver supplies signed current gateway metadata. A future compact
+private locator lets a browser whose device is already on the shared network
+try `worldd` directly before making a resolver request.
 
 The same invite must continue to work for a browser outside ZeroTier. For that
 fallback, the ticket needs the world's five-byte ZeroTier HostID, which is the

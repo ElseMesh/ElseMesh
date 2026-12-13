@@ -2,7 +2,7 @@ import './core/BenchSeed.js';
 import { App } from './App.js';
 import { UI } from './ui/UI.js';
 import { AppUI } from './ui/AppUI.js';
-import { defaultHomeWorldURL, discoverLocalWorldURL, inviteZeroTierNetworkId } from './network/WorldLauncher.js';
+import { defaultHomeWorldURL, discoverLocalWorldURL } from './network/WorldLauncher.js';
 import { worldLinkFromLocation } from './network/WorldConnector.js';
 import { AccountClient, accountConfiguration } from './network/AccountClient.js';
 import { loadWorldProviders } from 'virtual:elsemesh-world-providers';
@@ -107,10 +107,6 @@ if ( /[?&]bench\b/.test( location.search ) ) {
 }
 
 const ui = new UI();
-let inviteNetworkId = null;
-try { inviteNetworkId = inviteZeroTierNetworkId(); }
-catch ( error ) { console.error( 'Invalid invited network route:', error.message ); }
-if ( inviteNetworkId ) await ui.showInviteNetworkOnboarding( inviteNetworkId );
 const accountConfig = accountConfiguration();
 const accountClient = new AccountClient( accountConfig );
 accountClient.promptSignIn = () => promptAccountSignIn( accountClient );

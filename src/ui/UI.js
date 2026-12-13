@@ -3400,47 +3400,6 @@ export class UI {
 	// scripts run. setLoadingDetail( done, total ): sub-progress of the current stage (e.g. pipelines
 	// compiled / total), mapped between p and `until`. setLoadingError( message ).
 
-	showInviteNetworkOnboarding( networkId ) {
-
-		if ( ! /^[0-9a-f]{16}$/.test( networkId || '' ) ) return Promise.resolve();
-		const acknowledgedKey = `elsemesh.zerotier-onboarding.v1.${ networkId }`;
-		try { if ( globalThis.localStorage?.getItem( acknowledgedKey ) === 'joined' ) return Promise.resolve(); } catch {}
-		const gate = document.getElementById( 'invite-network-onboarding' );
-		if ( ! gate ) return Promise.resolve();
-		for ( const element of gate.querySelectorAll( '[data-invite-network-id]' ) ) element.textContent = networkId;
-		const copyButton = gate.querySelector( '[data-copy-invite-network]' );
-		const joinButton = gate.querySelector( '[data-invite-network-joined]' );
-		const skipButton = gate.querySelector( '[data-invite-network-skip]' );
-		if ( ! copyButton || ! joinButton || ! skipButton ) return Promise.resolve();
-		gate.hidden = false;
-		joinButton.focus();
-		return new Promise( ( resolve ) => {
-
-			const controller = new AbortController();
-			const finish = ( joined ) => {
-				controller.abort();
-				gate.hidden = true;
-				if ( joined ) try { globalThis.localStorage?.setItem( acknowledgedKey, 'joined' ); } catch {}
-				resolve();
-			};
-			joinButton.addEventListener( 'click', () => finish( true ), { signal: controller.signal } );
-			skipButton.addEventListener( 'click', () => finish( false ), { signal: controller.signal } );
-			gate.addEventListener( 'keydown', ( event ) => {
-				if ( event.key === 'Escape' ) { event.preventDefault(); finish( false ); }
-			}, { signal: controller.signal } );
-			copyButton.addEventListener( 'click', async () => {
-				try {
-					await navigator.clipboard.writeText( networkId );
-					copyButton.textContent = 'Copied';
-				} catch {
-					copyButton.textContent = 'Select the ID to copy';
-				}
-			}, { signal: controller.signal } );
-
-		} );
-
-	}
-
 	setLoadingPresentation( title, experience ) {
 		this.worldExperience = experience || null;
 		this._updateWorldGuide();
