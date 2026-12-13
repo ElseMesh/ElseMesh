@@ -396,15 +396,32 @@ Still open:
   `172.22.0.0/16` address-plus-port locator, 16-bit player number, 16-byte
   owner PeerID fingerprint, and 16-byte secret. The ticket contains neither a
   ZeroTier NodeID nor network ID; shared ZeroTier configuration supplies the
-  network ID. The browser verifies the signed provider and owner pin before
-  sending the bearer ticket. `worldd` stores the verifier and expiry, and the
-  resolver route is published only after the first invite. Local `directoryd`
+  network ID. The invite URL can additionally carry a public HTTPS/WSS
+  `gateway` origin. The browser verifies the signed provider, WorldID, and
+  owner pin before sending the bearer ticket. `worldd` stores the verifier and
+  expiry, and the resolver route is published only after the first invite. Local `directoryd`
   and the Worker can resolve an invite-only route by its known WorldID without
   returning a manifest or asset; private worlds are omitted from ZeroTier
-  NodeID lookup results. Remaining: verify the deployed Worker route and
-  complete bearer redemption from independent public-only and shared-ZeroTier
-  browsers. The normal **Share world invite** route remains a separate
-  identity-required link for a pre-registered provider identity.
+  NodeID lookup results. Remaining: run a new explicit-gateway ticket through
+  the deployed browser bundle and `worldd`, and complete bearer redemption
+  from independent public-only and shared-ZeroTier browsers. The normal
+  **Share world invite** route remains a separate identity-required link for a
+  pre-registered provider identity.
+- **70% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific
+  invite gateway links, signed owner verification before bearer disclosure,
+  and security/limitation guidance are implemented or documented. A live
+  Funnel reached the running `worldd` from an off-tailnet client: health
+  returned 200, manifest/account/asset requests returned 401, and the browser
+  WebSocket upgrade returned 101. The public DNS answer worked when queried
+  directly, while that client's configured resolver did not yet resolve the
+  name. Remaining: verify normal DNS resolution and redeem a fresh invite from
+  an independent standard browser without a Tailscale client.
+- **0% done — Optional ElseMesh relay gateway:** document the architecture for
+  a stable HTTPS/WSS ingress that forwards to `worldd` over an authenticated
+  outbound connection, while leaving admission and content authority with
+  `worldd`. The relay would require volunteer/self-hosted operators or a
+  separately funded service; no shared relay implementation or capacity
+  policy exists yet.
 
 Direct browser-to-standalone-daemon WebRTC is implemented: headless Chromium
 uses a separate loopback signaling gateway and target `worldd`, retrieves its

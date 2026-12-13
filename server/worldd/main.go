@@ -152,6 +152,7 @@ func run() error {
 	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
 	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "bearer lifetime for --create-invite (maximum 24 hours)")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
+	inviteGateway := flag.String("invite-gateway", "", "optional public HTTPS/WSS gateway origin to embed alongside the bearer ticket")
 	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "optional 172.22.0.0/16 gateway address encoded in a new invite")
 	invitePrivatePort := flag.Uint("invite-private-port", 0, "optional worldd TCP port paired with --invite-private-ipv4")
 	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
@@ -281,9 +282,15 @@ func run() error {
 		if parseErr != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.Path != "" && base.Path != "/" {
 			return errors.New("--invite-base-url must be a root HTTPS URL without credentials, path, query, or fragment")
 		}
+		if *inviteGateway != "" {
+			gateway, gatewayErr := url.Parse(*inviteGateway)
+			if gatewayErr != nil || (gateway.Scheme != "https" && gateway.Scheme != "wss") || gateway.Host == "" || gateway.User != nil || gateway.Path != "" && gateway.Path != "/" || gateway.RawQuery != "" || gateway.Fragment != "" {
+				return errors.New("--invite-gateway must be a root HTTPS/WSS origin without credentials, path, query, or fragment")
+			}
+		}
 	}
-	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *invitePrivatePort != 0) {
-		return errors.New("--invite-private-ipv4 and --invite-private-port require --create-invite")
+	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *invitePrivatePort != 0 || *inviteGateway != "") {
+		return errors.New("invite route options require --create-invite")
 	}
 	if *registerVisitorSubject != "" && (!validWorldVisitorSubject(*registerVisitorSubject) || *visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0) {
 		return errors.New("--register-visitor-subject requires a world-scoped sha256 identity, --visitor-player-number from 0 to 65535, and a positive --visitor-expires-in duration")
@@ -449,7 +456,17 @@ func run() error {
 		if inviteErr != nil {
 			return inviteErr
 		}
-		fmt.Printf("%s?invite=%s\n", strings.TrimRight(*inviteBaseURL, "/"), code)
+		inviteURL, parseErr := url.Parse(strings.TrimRight(*inviteBaseURL, "/") + "/")
+		if parseErr != nil {
+			return fmt.Errorf("parse invite base URL: %w", parseErr)
+		}
+		query := inviteURL.Query()
+		query.Set("invite", code)
+		if *inviteGateway != "" {
+			query.Set("gateway", *inviteGateway)
+		}
+		inviteURL.RawQuery = query.Encode()
+		fmt.Println(inviteURL.String())
 		return nil
 	}
 	if *registerVisitorSubject != "" {

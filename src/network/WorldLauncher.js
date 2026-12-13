@@ -115,12 +115,16 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 	const inviteCodes = outerParams.getAll( 'invite' );
 	let params = outerParams;
 	if ( inviteCodes.length ) {
-		if ( inviteCodes.length !== 1 || [ ...WORLD_INVITE_ROUTE_KEYS, 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => outerParams.has( key ) ) || outerParams.has( 'localProvider' ) || outerParams.has( 'localMap' ) ) throw new Error( 'Compact invites cannot be combined with separate world or local-provider route parameters' );
+		if ( inviteCodes.length !== 1 || [ 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => outerParams.has( key ) ) || outerParams.has( 'localProvider' ) || outerParams.has( 'localMap' ) ) throw new Error( 'Compact invites cannot be combined with separate world or local-provider route parameters' );
 		if ( isWorldInviteTicketCode( inviteCodes[ 0 ] ) ) {
+			if ( [ ...WORLD_INVITE_ROUTE_KEYS ].some( key => key !== 'gateway' && outerParams.has( key ) ) || outerParams.getAll( 'gateway' ).length > 1 ) throw new Error( 'Compact invite contains conflicting route parameters' );
 			decodeWorldInviteTicket( inviteCodes[ 0 ] );
-			if ( ! resolver ) throw new Error( 'Compact invite tickets require the configured HTTPS Worker resolver' );
+			const directGateway = outerParams.get( 'gateway' ) || '';
+			if ( directGateway && ! validGateway( directGateway, page ) ) throw new Error( 'Compact invite gateway must be a secure HTTPS/WSS origin' );
+			if ( ! directGateway && ! resolver ) throw new Error( 'Compact invite tickets require a public gateway or the configured HTTPS Worker resolver' );
 			const ticketURL = appPageURL( page.href );
 			ticketURL.searchParams.set( 'invite', inviteCodes[ 0 ] );
+			if ( directGateway ) ticketURL.searchParams.set( 'gateway', directGateway );
 			return ticketURL.href;
 		}
 		params = decodeWorldInviteRoute( inviteCodes[ 0 ] );

@@ -111,9 +111,12 @@ subject to destination admission. A portal may admit visitors without codes
 where permitted, but cannot bypass a destination's invitation requirement.
 
 The public entry point is an ElseMesh invitation URL such as
-`https://elsemesh.org/?invite=<ticket>`. The current versioned `i3-` ticket
-contains the persistent WorldID, optional private locator, player number,
-truncated owner PeerID hash, and a cryptographically random 128-bit secret.
+`https://elsemesh.org/?invite=<ticket>&gateway=<https-origin>`. The current
+versioned `i3-` ticket contains the persistent WorldID, optional private
+locator, player number, truncated owner PeerID hash, and a cryptographically
+random 128-bit secret. The optional `gateway` parameter carries a public
+HTTPS/WSS origin such as a world owner's Tailscale Funnel endpoint. It is a
+route hint, not an identity proof.
 It never contains a ZeroTier NodeID, network ID, or embedded signed node
 record. `worldd` stores only a SHA-256 verifier with the player number,
 expiration, revocation state, optional world-scoped provider subject, and the
@@ -185,33 +188,41 @@ identity matching. Keep provider identities and credentials out of the
 ticket.
 
 For `i3-` links, the browser tries the optional private IPv4-plus-port route
-first and verifies the signed node record and owner pin before sending the
-ticket secret. If direct access is unavailable, the configured HTTPS resolver
-looks up providers by the persistent WorldID. The resolver handles
-lookup/signaling only, while world data flows directly between the browser
-and `worldd`. The browser verifies the provider record and owner-signed
-manifest before accepting content. Keep provider credentials and contact
-details out of the URL. Admission happens on the world connection, not on
-link-preview GETs; the client removes the ticket from browser history after
-parsing it.
+first, then an optional link-supplied public HTTPS/WSS gateway, and verifies
+the signed node record, WorldID, and owner pin before sending the ticket
+secret. If direct access is unavailable, the configured HTTPS resolver looks
+up providers by the persistent WorldID. The resolver handles lookup/signaling
+only, while world data flows directly between the browser and `worldd`. The
+browser verifies the provider record and owner-signed manifest before
+accepting content. Keep provider credentials and contact details out of the
+URL. Admission happens on the world connection, not on link-preview GETs; the
+client removes the ticket from browser history after parsing it.
+
+Tailscale Funnel is one public HTTPS/WSS gateway option, not a private tailnet
+route. The player does not need Tailscale. Funnel exposes the selected
+`worldd` service publicly, so all application admission remains in `worldd`
+and `accountd`; the invite link's endpoint is only a locator. Funnel must
+target the loopback `worldd` port, never the `accountd` port. See
+[Tailscale Funnel hosting](tailscale-funnel.md) for setup and alternatives.
 
 ### Invite resolution and connection ports
 
 The `i3-` bearer ticket contains no ZeroTier NodeID or network ID. It may
-include a private IPv4-plus-port locator for a direct attempt. The browser
-verifies the signed provider against the owner pin before disclosing the
-bearer secret. Otherwise the persistent WorldID is looked up through the
-configured HTTPS resolver, which returns current signed provider records.
-The resolver is not in the live content or simulation path.
+include a private IPv4-plus-port locator for a direct attempt. The invite URL
+may also carry a public HTTPS/WSS gateway origin in its `gateway` parameter.
+The browser verifies the signed provider against the WorldID and owner pin
+before disclosing the bearer secret. Otherwise the persistent WorldID is
+looked up through the configured HTTPS resolver, which returns current signed
+provider records. The resolver is not in the live content or simulation path.
 
 ```mermaid
 flowchart LR
     Browser[Friend's browser]
     Pages[GitHub Pages<br/>ElseMesh app files]
     Resolver[HTTPS resolver / directory<br/>lookup and WebRTC signaling]
-    Edge[World HTTPS/WSS gateway<br/>Cloudflare edge or local gateway]
+    Edge[World HTTPS/WSS gateway<br/>Tailscale Funnel, Cloudflare, or owner gateway]
     subgraph Host[World owner's machine]
-        Tunnel[cloudflared or local gateway connector]
+        Tunnel[cloudflared, Tailscale Funnel, or owner gateway connector]
         Worldd[worldd process<br/>world-aware content coordinator<br/>and live state authority]
         Accountd[accountd process<br/>provider verification and account records]
         Tunnel -->|loopback HTTP| Worldd
