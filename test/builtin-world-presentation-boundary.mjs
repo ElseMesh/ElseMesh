@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const app = await readFile( new URL( '../src/App.js', import.meta.url ), 'utf8' );
-const defaultWorld = await readFile( new URL( '../worlds/default.js', import.meta.url ), 'utf8' );
+const defaultWorld = await readFile( new URL( '../worlds/tidewater/default-world-package.js', import.meta.url ), 'utf8' );
 const village = await readFile( new URL( '../worlds/tidewater/Village.js', import.meta.url ), 'utf8' );
 const debrisRenderer = await readFile( new URL( '../src/world/Debris.js', import.meta.url ), 'utf8' );
 const webglFallback = await readFile( new URL( '../src/fallback/WebGLFallback.js', import.meta.url ), 'utf8' );

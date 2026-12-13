@@ -57,7 +57,7 @@ per-world avatar catalogue or world-specific robe/body asset contract yet.
 Future world-specific appearance options must use bounded, versioned data or
 assets rather than arbitrary downloaded behavior. A live game video bridge
 shows the game's own avatar and does not insert remote ElseMesh avatars. See
-the world-specific [bridge design](../worlds/private-world/docs/bridge-design.md).
+the world owner's bridge design documentation.
 
 The normative JSON Schema is [`schemas/world-source.schema.json`](schemas/world-source.schema.json).
 

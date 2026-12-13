@@ -12,12 +12,14 @@ its registered component types; the provider loads only after the manifest
 signature is verified. Owner-signed JavaScript behavior modules run in
 dedicated browser Workers and do not receive renderer objects.
 
-The current content repositories are [Tidewater](../worlds/tidewater/README.md)
-and an optional world bridge repository. The public Tidewater submodule is
-always initialized; the local bridge submodule is available only in authorized
-development checkouts and is not fetched by public builds. World repositories
-store their bridge code and project-specific documentation. Their design pages
-record the content boundary and implementation target.
+World repositories are independent Git repositories checked out beneath the
+local `worlds/` directory. That directory is ignored by the ElseMesh engine
+repository, so world content and private world names do not become engine
+history. Clone each required world repository there. A world owner may select a
+default package at build time with `ELSEMESH_DEFAULT_WORLD_MODULE`, pointing at
+the package module inside one of those directories. The build selection is
+operator configuration; no world name or source path is hardcoded in the
+engine.
 
 ## Shared package layout
 
@@ -74,16 +76,14 @@ to be migrated into ElseMesh's paired backend adapters. The built-in path
 currently calls package presentation factories, which is also migration debt.
 The engine's generic debris renderer receives world-owned geometry factories.
 `lod-source/` contains low-detail village and boat GLBs. See the
-[Tidewater README](../worlds/tidewater/README.md) and its [asset index](../worlds/tidewater/ASSET-INDEX.md).
+[Tidewater repository](https://github.com/ElseMesh/tidewater) for a concrete
+world-owned authoring example.
 
-### Optional world repository
+### World-owned code and documentation
 
-`worlds/private-world` is an optional local-only submodule. Its remote is
-configured outside the public superproject. It is an
-engineering workspace for an in-memory, region-streaming bridge to a locally
-installed game. Its own README and bridge-design document describe the
-implementation and content boundary. Game-specific design and status stay in
-the world submodule; see its bridge design in that repository.
+Each world repository owns its own bridge, provider, authored content, and
+project-specific documentation. Keep world-specific names and implementation
+details in that repository.
 
 ## Regenerating and reviewing a package
 
@@ -103,7 +103,7 @@ index is current without rewriting it:
 node tools/world-asset-index.mjs --check worlds/tidewater
 ```
 
-Commit package and source changes to the world repository, then update the
-Tidewater submodule pointer in ElseMesh when its content commit changes. The
-signed runtime manifest is separate: the owning ThruHold creates and signs it
-locally. Never commit a world owner's private signing key.
+Commit package and source changes to the owning world repository. There is no
+world submodule pointer to update in ElseMesh. The signed runtime manifest is
+separate: the owning ThruHold creates and signs it locally. Never commit a
+world owner's private signing key.

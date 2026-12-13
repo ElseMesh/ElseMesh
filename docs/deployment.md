@@ -14,10 +14,13 @@ redirects do not guarantee redirects for old project URLs; use the current
 ElseMesh address.
 
 The client entry point consumes a virtual `defaultWorldPackage` binding so the
-engine entry does not import a particular world's source. Builds bind that
-contract to `worlds/default.js` by default; set `ELSEMESH_DEFAULT_WORLD_MODULE`
-to another module path (relative to the build root or absolute) to ship a
-different built-in world package.
+engine entry does not import a particular world's source. By default no local
+world package is selected. Configure the build outside the ElseMesh source
+repository with `ELSEMESH_DEFAULT_WORLD_MODULE=worlds/<world-directory>/<module>.js`
+to select a package from the local `worlds/` directory. For example, an
+operator may choose a repository that provides `default-world-package.js`.
+The world choice is deployment configuration; the engine does not name or
+import a particular world in its source.
 
 ## Selected ThruHolds
 

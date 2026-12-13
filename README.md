@@ -16,7 +16,10 @@ Hosting, selected-world URLs and the `elsemesh.org` DNS setup are documented in 
 
 ## Requirements
 
-Check out the content repositories before building: `git submodule update --init --recursive`. Tidewater is a data-only world package mounted under `worlds/`; the engine builds and serves it.
+Check out the required independent repositories under the ignored `worlds/`
+directory before building. The configured build may select a default package
+with `ELSEMESH_DEFAULT_WORLD_MODULE=worlds/<directory>/<module>.js`; set this in
+your local build environment, not in the ElseMesh source repository.
 
 - For the primary renderer, a browser with WebGPU, such as a recent Chrome, Edge or Safari. A WebGL
   fallback is available, though it does not yet support every world feature.

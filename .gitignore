@@ -3,6 +3,7 @@ dist
 .elsemesh-source-root
 server/bin/
 /WorldBridge.build/
+worlds/
 main-merge-check/
 fish-stand-check/
 .DS_Store

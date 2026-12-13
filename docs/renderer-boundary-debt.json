@@ -7,7 +7,7 @@
     }
   ],
   "files": [
-    "worlds/default.js",
+    "src/world/DefaultWorldPackage.js",
     "worlds/tidewater/DebrisPlacement.js",
     "worlds/tidewater/Pier.js",
     "worlds/tidewater/Props.js",

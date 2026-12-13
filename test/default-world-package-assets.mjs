@@ -4,13 +4,15 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
 
+process.env.ELSEMESH_DEFAULT_WORLD_MODULE ||= 'worlds/tidewater/default-world-package.js';
+
 const server = await createServer( {
 	configFile: resolve( 'vite.config.js' ),
 	server: { middlewareMode: true, host: '127.0.0.1', port: 0 },
 } );
 
 try {
-	const { defaultWorldPackage } = await server.ssrLoadModule( '/worlds/default.js' );
+	const { defaultWorldPackage } = await server.ssrLoadModule( '/src/world/DefaultWorldPackage.js' );
 	const { source, assets, presentation } = defaultWorldPackage;
 	assert.equal( typeof presentation.createVegetation, 'function', 'the default world supplies its vegetation renderer through the package presentation interface' );
 	for ( const factory of [ 'createVillage', 'createRocks', 'createReef', 'createBoatModel', 'createWhale' ] ) {

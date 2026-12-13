@@ -104,7 +104,9 @@ function movementSupportKernelAssets() {
 }
 
 const connectionLogPath = resolve( 'logs/browser-connections.jsonl' );
-const defaultWorldModule = resolve( process.env.ELSEMESH_DEFAULT_WORLD_MODULE || 'worlds/default.js' );
+const defaultWorldModule = process.env.ELSEMESH_DEFAULT_WORLD_MODULE
+	? resolve( process.env.ELSEMESH_DEFAULT_WORLD_MODULE )
+	: null;
 const worldsPath = resolve( 'worlds' );
 const configuredWorldProviderModules = process.env.ELSEMESH_WORLD_PROVIDER_MODULES;
 const worldProviderModulePaths = configuredWorldProviderModules === undefined
@@ -156,7 +158,9 @@ function defaultWorldBinding() {
 		resolveId( source ) { return source === 'virtual:elsemesh-default-world' ? id : null; },
 		load( source ) {
 			if ( source !== id ) return null;
-			return `export { defaultWorldPackage } from ${ JSON.stringify( defaultWorldModule ) };`;
+			return defaultWorldModule
+				? `export { defaultWorldPackage } from ${ JSON.stringify( defaultWorldModule ) };`
+				: 'export const defaultWorldPackage = null;';
 		},
 	};
 }

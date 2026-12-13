@@ -17,13 +17,29 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ELSEMESH_DEFAULT_WORLD_MODULE: ${{ vars.ELSEMESH_DEFAULT_WORLD_MODULE }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
           submodules: false
-      - name: Initialize public Pages submodules
-        run: git submodule update --init --recursive --depth=1 -- third_party/basis_universal worlds/tidewater worlds/ai-portals
+      - name: Check out Tidewater world package
+        uses: actions/checkout@v4
+        with:
+          repository: ElseMesh/tidewater
+          ref: main
+          path: worlds/tidewater
+          persist-credentials: false
+      - name: Check out AI Portals compatibility package
+        uses: actions/checkout@v4
+        with:
+          repository: rebroad/ai-portals
+          ref: main
+          path: worlds/ai-portals
+          persist-credentials: false
+      - name: Initialize engine submodules
+        run: git submodule update --init --recursive --depth=1 -- third_party/basis_universal
       - id: main-revision
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4

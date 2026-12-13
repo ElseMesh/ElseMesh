@@ -8,13 +8,11 @@ import { renderWorldAssetIndex } from '../tools/world-asset-index.mjs';
 
 const root = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
 const modules = await readFile( path.join( root, '.gitmodules' ), 'utf8' );
-assert.match( modules, /path = worlds\/tidewater\n\s*url = https:\/\/github\.com\/ElseMesh\/tidewater\.git/ );
-assert.match( modules, /path = worlds\/private-world(?:\n|$)/, 'the optional local world repository has a neutral path and no published remote URL' );
-assert.doesNotMatch( modules, /path = worlds\/private-world\n\s+url\s*=/, 'the local-only world repository URL is not published' );
-
-const superproject = execFileSync( 'git', [ '-C', path.join( root, 'worlds/tidewater' ), 'rev-parse', '--show-superproject-working-tree' ], { encoding: 'utf8' } ).trim();
-const status = execFileSync( 'git', [ '-C', superproject || root, 'submodule', 'status', '--', 'worlds/tidewater', 'third_party/basis_universal' ], { encoding: 'utf8' } );
-assert.doesNotMatch( status, /^[-+U]/m, 'content submodules must be checked out at their pinned revisions' );
+assert.doesNotMatch( modules, /path = worlds\//, 'world repositories are not ElseMesh submodules' );
+assert.equal( execFileSync( 'git', [ '-C', root, 'check-ignore', '-q', 'worlds/' ], { encoding: 'utf8' } ), '', 'world checkouts are ignored by the engine repository' );
+assert.equal( execFileSync( 'git', [ '-C', root, 'ls-files', '--', 'worlds' ], { encoding: 'utf8' } ).trim(), '', 'world repository contents are not tracked by the engine repository' );
+const status = execFileSync( 'git', [ '-C', root, 'submodule', 'status', '--', 'third_party/basis_universal' ], { encoding: 'utf8' } );
+assert.doesNotMatch( status, /^[-+U]/m, 'the engine dependency submodule is checked out at its pinned revision' );
 
 async function verifyWorld( directory, expectedWorldId ) {
 	const worldRoot = path.join( root, directory );

@@ -5,14 +5,15 @@ This document tracks the agreed ElseMesh direction against the current code. It 
 ## World bridge repositories
 
 World bridge requirements, design, and implementation status are maintained in
-the optional [world subrepository](../worlds/private-world/README.md),
+the optional world owner's repository documentation,
 not in this general ElseMesh status ledger.
 
 ## Bridge-driven world selection and entry metadata
 
-The provider evolution is additive: Tidewater remains the default static
-package world, and a future explicit launch/profile override selects a bridge
-provider without a special-case branch. Entry prompts, choice labels,
+The provider evolution is additive: a deployment may configure a default
+static package from its local `worlds/` directory, and an explicit
+launch/profile override selects a bridge provider without a world-specific
+branch in the engine. Entry prompts, choice labels,
 stable IDs, spawn poses, and optional avatar palettes are world-authored data
 interpreted by a generic ElseMesh chooser. See
 [world and network design](world-network-design.md#world-selection-and-world-authored-entry-choices)
@@ -134,8 +135,9 @@ matched-view acceptance against the built-in world; the LOD shader has bundled
 successfully but has not yet been compiled in a live browser or visually
 reviewed.
 
-Repository ownership as of 2026-10-22: Tidewater is imported as the sole world
-content submodule.
+Repository ownership as of 2026-12-13: world repositories are independent
+checkouts beneath the ignored `worlds/` directory and are not submodules of the
+ElseMesh engine repository.
 Older dated rows below record the earlier bundled-cave state as historical
 verification evidence.
 

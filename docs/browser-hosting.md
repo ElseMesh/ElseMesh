@@ -70,9 +70,8 @@ world format or require a ZeroTier client.
 
 This provider currently serves predeclared assets only. It cannot discover or
 decode game-backed regions on demand. A game-backed world needs a separate
-dynamic region-provider contract; see the private
-[world bridge design](../worlds/private-world/docs/bridge-design.md) for its
-current implementation target.
+dynamic region-provider contract; see that world owner's bridge documentation
+for its implementation target.
 
 1. Prepare the world as a standalone profile with `world.json`, `node.key`,
    and its `assets/` directory. For default profiles this is under
