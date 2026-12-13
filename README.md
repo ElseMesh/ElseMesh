@@ -18,8 +18,9 @@ Hosting, selected-world URLs and the `elsemesh.org` DNS setup are documented in 
 
 Check out the required independent repositories under the ignored `worlds/`
 directory before building. The configured build may select a default package
-with `ELSEMESH_DEFAULT_WORLD_MODULE=worlds/<directory>/<module>.js`; set this in
-your local build environment, not in the ElseMesh source repository.
+with `ELSEMESH_DEFAULT_WORLD_DIR=worlds/<directory>`; set this in your local
+build environment, not in the ElseMesh source repository. ElseMesh loads the
+repository's conventional `default-world-package.js` entry.
 
 - For the primary renderer, a browser with WebGPU, such as a recent Chrome, Edge or Safari. A WebGL
   fallback is available, though it does not yet support every world feature.

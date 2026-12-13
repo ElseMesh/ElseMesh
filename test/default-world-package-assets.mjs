@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
 
-process.env.ELSEMESH_DEFAULT_WORLD_MODULE ||= 'worlds/tidewater/default-world-package.js';
+process.env.ELSEMESH_DEFAULT_WORLD_DIR ||= 'worlds/tidewater';
 
 const server = await createServer( {
 	configFile: resolve( 'vite.config.js' ),

@@ -15,12 +15,12 @@ ElseMesh address.
 
 The client entry point consumes a virtual `defaultWorldPackage` binding so the
 engine entry does not import a particular world's source. By default no local
-world package is selected. Configure the build outside the ElseMesh source
-repository with `ELSEMESH_DEFAULT_WORLD_MODULE=worlds/<world-directory>/<module>.js`
-to select a package from the local `worlds/` directory. For example, an
-operator may choose a repository that provides `default-world-package.js`.
-The world choice is deployment configuration; the engine does not name or
-import a particular world in its source.
+world package is selected. To select one, set
+`ELSEMESH_DEFAULT_WORLD_DIR=worlds/<world-directory>` in the build environment.
+ElseMesh loads that repository's conventional `default-world-package.js` entry;
+configuration names only the world repository directory. The world choice is
+deployment configuration, and the engine does not name a particular world in
+its source.
 
 ## Selected ThruHolds
 

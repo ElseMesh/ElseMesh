@@ -104,9 +104,15 @@ function movementSupportKernelAssets() {
 }
 
 const connectionLogPath = resolve( 'logs/browser-connections.jsonl' );
-const defaultWorldModule = process.env.ELSEMESH_DEFAULT_WORLD_MODULE
-	? resolve( process.env.ELSEMESH_DEFAULT_WORLD_MODULE )
+const defaultWorldDirectory = process.env.ELSEMESH_DEFAULT_WORLD_DIR
+	? resolve( process.env.ELSEMESH_DEFAULT_WORLD_DIR )
 	: null;
+const defaultWorldModule = defaultWorldDirectory
+	? resolve( defaultWorldDirectory, 'default-world-package.js' )
+	: null;
+if ( defaultWorldModule && ! existsSync( defaultWorldModule ) ) {
+	throw new Error( `The configured default world directory must contain default-world-package.js: ${defaultWorldDirectory}` );
+}
 const worldsPath = resolve( 'worlds' );
 const configuredWorldProviderModules = process.env.ELSEMESH_WORLD_PROVIDER_MODULES;
 const worldProviderModulePaths = configuredWorldProviderModules === undefined

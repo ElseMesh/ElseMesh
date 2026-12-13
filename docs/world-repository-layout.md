@@ -16,8 +16,10 @@ World repositories are independent Git repositories checked out beneath the
 local `worlds/` directory. That directory is ignored by the ElseMesh engine
 repository, so world content and private world names do not become engine
 history. Clone each required world repository there. A world owner may select a
-default package at build time with `ELSEMESH_DEFAULT_WORLD_MODULE`, pointing at
-the package module inside one of those directories. The build selection is
+default package at build time with `ELSEMESH_DEFAULT_WORLD_DIR`, pointing at
+one of those directories. ElseMesh loads the conventional
+`default-world-package.js` entry within the selected repository, so the
+configuration contains only the repository directory. The build selection is
 operator configuration; no world name or source path is hardcoded in the
 engine.
 
