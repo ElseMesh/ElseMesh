@@ -964,9 +964,10 @@ export class WorldConnector {
 				type: 'region.get', regionMethod: method, regionPath: url.pathname,
 				regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
 			}, { signal, directOnly: true } );
-			invariant( reply.type === 'region.response' && reply.worldId === this.worldId && Number.isInteger( reply.regionStatus ) && reply.regionStatus >= 200 && reply.regionStatus <= 599 && reply.regionHeaders && typeof reply.regionHeaders === 'object' && typeof reply.regionBody === 'string', 'Worldd returned an invalid dynamic region response' );
+			const responseHeaders = reply.regionHeaders === undefined ? {} : reply.regionHeaders;
+			invariant( reply.type === 'region.response' && reply.worldId === this.worldId && Number.isInteger( reply.regionStatus ) && reply.regionStatus >= 200 && reply.regionStatus <= 599 && responseHeaders && typeof responseHeaders === 'object' && ! Array.isArray( responseHeaders ) && typeof reply.regionBody === 'string', 'Worldd returned an invalid dynamic region response' );
 			const body = decodeBase64( reply.regionBody );
-			return new Response( [ 204, 304 ].includes( reply.regionStatus ) ? null : body, { status: reply.regionStatus, headers: reply.regionHeaders } );
+			return new Response( [ 204, 304 ].includes( reply.regionStatus ) ? null : body, { status: reply.regionStatus, headers: responseHeaders } );
 		};
 		const rangeValue = regionHeaders.Range;
 		if ( method !== 'GET' || rangeValue && ! /^bytes=\d+-\d+$/.test( rangeValue ) ) return send();

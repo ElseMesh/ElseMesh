@@ -68,6 +68,7 @@ let rejectPublicGateway = false;
 let rejectAllConnections = false;
 let gatheringStaysOpenAfterPublicCandidate = false;
 let emitLateCandidate = false;
+let omitRegionHeaders = false;
 const largeRegionBytes = Uint8Array.from( { length: 278_063 }, ( _, index ) => index % 251 );
 const largeRegionBody = Buffer.from( largeRegionBytes ).toString( 'base64' );
 
@@ -117,6 +118,12 @@ class FakeChannel extends EventTarget {
 			return;
 		}
 		assert.equal( request.type, 'region.get' );
+		if ( omitRegionHeaders ) {
+			queueMicrotask( () => emit( this, 'message', JSON.stringify( {
+				type: 'region.response', worldId, requestId: request.requestId, regionStatus: 304, regionBody: '',
+			} ) ) );
+			return;
+		}
 		const chunkSize = 32 << 10;
 		const chunkCount = Math.ceil( largeRegionBody.length / chunkSize );
 		queueMicrotask( () => {
@@ -172,6 +179,11 @@ try {
 	const regionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' );
 	assert.equal( regionResponse.status, 200 );
 	assert.deepEqual( new Uint8Array( await regionResponse.arrayBuffer() ), largeRegionBytes, 'large region responses are reassembled from ordered WebRTC chunks' );
+	omitRegionHeaders = true;
+	const notModifiedRegionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells', { headers: { 'If-None-Match': '"cached-region"' } } );
+	assert.equal( notModifiedRegionResponse.status, 304, 'valid cache revalidation may omit empty region headers on the wire' );
+	assert.equal( notModifiedRegionResponse.headers.get( 'ETag' ), null );
+	omitRegionHeaders = false;
 	connector.close();
 	gatheringStaysOpenAfterPublicCandidate = true;
 	socketFrames.length = 0;
