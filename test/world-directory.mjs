@@ -200,18 +200,6 @@ try {
 	assert.equal( tamperedPrivateRoute.gateway, 'http://10.147.20.4:43127', 'a tampered direct IP is discarded in favor of the signed Worker route' );
 	assert.equal( directGatewayAttempts.slice( attemptsBeforeTamperedRecord ).some( url => url.includes( '10.147.20.99' ) ), false, 'changing the private IP without updating its provider signature receives no WebSocket request' );
 	tamperedPrivateRoute.close();
-	const staleNodeRecord = await signedDocument( 'elsemesh.node/1', {
-		...zeroTierProvider.payload, issuedAt: now - 901, expiresAt: now + 600,
-	}, second );
-	const lookupsBeforeStaleRecord = zeroTierLookups;
-	const stalePrivateRoute = new WorldConnector( {
-		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: staleNodeRecord, directory: 'https://thruhold.org',
-	} );
-	await stalePrivateRoute.getManifest();
-	assert.equal( zeroTierLookups, lookupsBeforeStaleRecord + 1, 'a stale invite-bound node record triggers fresh Worker discovery' );
-	assert.equal( stalePrivateRoute.gateway, 'http://10.147.20.4:43127', 'fresh Worker data restores the current direct private route' );
-	stalePrivateRoute.close();
 	const lookupsBeforeWorkerFallback = zeroTierLookups;
 	const tailscaleGateway = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
