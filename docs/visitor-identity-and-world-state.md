@@ -184,8 +184,9 @@ cannot enforce the same authorization.
 Visitors must be able to authenticate an ElseMesh account by signing in with
 Facebook, Google, or Telegram. The external provider verifies control of its
 account. ElseMesh maps the provider's issuer-scoped stable subject to the
-user-held ElseMesh account key. Email addresses are contact attributes, never
-account identifiers. The browser proves possession of that key and receives a
+user-held ElseMesh account key. Email is not a durable account identifier, but
+a verified email claim may match an exact world-admin registration. The
+browser proves possession of that key and receives a
 short-lived account session from `accountd`. For invite admission, the browser
 sends that session token to `worldd`, which asks `accountd` over loopback for a
 world-scoped visitor identity. The current invite flow does not use a signed
@@ -387,9 +388,10 @@ and key continuity only.
 
 **Implementation gap:** the current broker verifies Google, Facebook, and
 Telegram sign-in and maps each provider identity to a browser-held account
-key. It does not yet issue account assertions for world entry or stable
-world-local visitor identifiers. Cross-provider account linking and its
-recovery behavior still need end-to-end verification.
+key. Invite admission uses a short-lived account session through `worldd` and
+`accountd`, not a signed provider assertion. Persistent world-local saved
+state beyond invite/player association is still separate work. Cross-provider
+account linking and its recovery behavior still need end-to-end verification.
 
 ## Invite provider choices and public identity
 
