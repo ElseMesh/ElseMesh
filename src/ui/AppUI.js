@@ -144,15 +144,19 @@ export class AppUI {
 
 			const connector = app.worldConnector;
 			const hostedDocument = browserHostState.status.startsWith( 'Hosting ' ) ? browserHostState.document : null;
-			if ( ! connector?.manifest && ! hostedDocument ) {
+			if ( hostedDocument ) {
+				ui.toast( 'Browser-hosted worlds cannot admit invitees yet. Their share link would not grant access.', 4200 );
+				return;
+			}
+			if ( ! connector?.manifest ) {
 				ui.toast( 'Enter a linked world to create an invite', 3200 );
 				return;
 			}
-			let zeroTierNodeId = connector?.zeroTierNodeId || '';
-			let inviteNodeId = hostedDocument?.signer || connector?.nodeId || '';
-			let inviteGateway = hostedDocument ? browserHostState.gateway : connector?.gateway || '';
-			let inviteProviders = hostedDocument ? [] : connector?.providers || [];
-			if ( ! hostedDocument && connector?.nodeId && connector?.gateway ) {
+			let zeroTierNodeId = connector.zeroTierNodeId || '';
+			let inviteNodeId = connector.nodeId || '';
+			let inviteGateway = connector.gateway || '';
+			let inviteProviders = connector.providers || [];
+			if ( connector.nodeId && connector.gateway ) {
 				try {
 					const nodeBase = new URL( connector.gateway );
 					if ( nodeBase.protocol === 'wss:' ) nodeBase.protocol = 'https:';
@@ -173,17 +177,17 @@ export class AppUI {
 			}
 			const url = createWorldInviteURL( {
 				pageURL: location.href,
-				worldId: hostedDocument?.payload.worldId || connector.worldId,
-				zeroTierNodeId: hostedDocument ? '' : zeroTierNodeId,
+				worldId: connector.worldId,
+				zeroTierNodeId,
 				nodeId: inviteGateway ? inviteNodeId : '',
 				gateway: inviteGateway,
 				providers: inviteGateway ? inviteProviders : [],
-				directory: hostedDocument ? '' : connector.directory,
+				directory: connector.directory,
 				identityRequired: true,
-				ownerNodeId: hostedDocument?.signer || inviteNodeId || connector.nodeId,
+				ownerNodeId: inviteNodeId || connector.nodeId,
 			} );
 			try {
-				const title = hostedDocument?.payload.title || connector.manifest.title;
+				const title = connector.manifest.title;
 				if ( navigator.share ) await navigator.share( { title, text: `Visit ${title} in ElseMesh`, url } );
 				else {
 					if ( ! navigator.clipboard?.writeText ) throw new Error( 'This browser does not allow sharing or copying links' );
