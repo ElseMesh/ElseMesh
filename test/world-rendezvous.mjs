@@ -100,7 +100,8 @@ globalThis.WebSocket = class extends EventTarget {
 		socketFrames.push( request.type );
 		if ( request.type === 'connect' ) emit( this, 'message', JSON.stringify( { type: 'connected', worldId, nodeId: owner.peerId, targetPeerId: owner.peerId, manifestProtocol: 'elsemesh.world/1', signalSessionId: 'a'.repeat( 32 ), iceServers: [ { urls: [ 'stun:stun.example:3478' ] } ] } ) );
 		else if ( request.type === 'webrtc.offer' ) {
-			assert.equal( request.signalSessionId, 'a'.repeat( 32 ) );
+			if ( this.url.includes( '/v1/signal/' ) ) assert.equal( request.signalSessionId, 'a'.repeat( 32 ) );
+			else assert.equal( request.signalSessionId, undefined, 'public gateway WebRTC setup does not carry a rendezvous session ID' );
 			offerSDPs.push( request.sdp );
 			emit( this, 'message', JSON.stringify( { type: 'webrtc.answer', worldId, requestId: request.requestId, sdp: 'answer' } ) );
 		} else if ( request.type === 'webrtc.candidate' ) candidateFrames.push( request.candidate );
@@ -225,7 +226,7 @@ try {
 	rejectAllConnections = false;
 	globalThis.crypto.subtle.importKey = async () => { throw new DOMException( 'Ed25519 is not available', 'NotSupportedError' ); };
 	const unsupportedSigning = new WorldConnector( { zeroTierNodeId: '0123456789', zeroTierNetworkId: 'e3918db4832a3056', directory: 'https://resolver.example' } );
-	await assert.rejects( unsupportedSigning.getManifest(), error => error.code === 'ELSEMESH_ED25519_UNSUPPORTED' && /Update to a current browser/.test( error.message ) );
+	assert.equal( ( await unsupportedSigning.getManifest() ).worldId, worldId, 'the bundled Ed25519 fallback verifies providers when native WebCrypto Ed25519 is unavailable' );
 	unsupportedSigning.close();
 	globalThis.crypto.subtle.importKey = OldSubtleImportKey;
 	globalThis.RTCPeerConnection = undefined;
