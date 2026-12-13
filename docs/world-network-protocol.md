@@ -345,17 +345,12 @@ the ZeroTier OS route, and `worldd` must allow the ElseMesh page origin for its
 WebSocket gateway. Other browsers or denied permissions fall through to the
 HTTPS/WSS provider gateway. See [Chrome Local Network Access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access).
 
-A Tailscale MagicDNS `*.ts.net` gateway can use the secure direct-gateway slot
-when the visitor's device has been connected to or shared into the relevant
-tailnet. This uses the host OS Tailscale route, not a browser Tailscale
-implementation. Tailscale Funnel is a separate public-exposure mode: it can
-make a `.ts.net` endpoint reachable to ordinary Internet visitors, but then
-ElseMesh must enforce access itself and cannot treat Tailscale identity
-headers as proof of the visitor's identity. Funnel is a TCP proxy through
-Tailscale relay servers, not a direct route to `worldd`, and it has
-non-configurable bandwidth limits. It could provide public HTTPS/WSS ingress,
-but world traffic would traverse that relay; do not treat it as the direct
-world-data path. See [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel).
+An operator may provide an HTTPS/WSS gateway through a separately configured
+overlay or outbound tunnel. The visitor must have a network route to a private
+gateway; a public gateway must enforce admission at `worldd`. ElseMesh does
+not include or manage a third-party overlay client. A gateway used only for
+signaling does not become the world-data path: after negotiation, browser and
+`worldd` exchange world traffic directly when the selected transport permits.
 
 ElseMesh already has an optional signed provider locator: `worldd` can publish
 its current gateway advertisement, and the client can look it up by world ID
@@ -451,11 +446,8 @@ limits](https://emscripten.org/docs/porting/networking.html) and the open
 [libzt WebAssembly investigation](https://github.com/zerotier/libzt/issues/173).
 Its optional, non-blocking status is tracked in
 [project direction](../PROJECT-DIRECTION.md#product-requirements). Ordinary
-visitors use the signed public HTTPS/WSS gateway. An already-connected device
-may use its native ZeroTier route; Tailscale Serve can provide a private
-HTTPS/WSS gateway under a tailnet's `*.ts.net` name, which still requires
-device-level Tailscale connectivity and acceptance of the shared host where
-applicable.
+visitors use the signed public HTTPS/WSS gateway. A device already connected
+to the shared ZeroTier network may use its native ZeroTier route.
 
 Invitation codes and launch grants are capabilities, not account role grants.
 They must not contain private keys or reusable account session tokens. Enforce

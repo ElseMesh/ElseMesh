@@ -189,7 +189,7 @@ const pairedLink = worldLinkFromLocation( { search: `?worldId=elsemesh:coast&nod
 assert.deepEqual( pairedLink.providers, [ { nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://desktop.example' }, { nodeId: backupPeerId, gateway: 'wss://flip.example' } ], 'browser links preserve each peer identity with its own secure gateway' );
 assert.equal( pairedLink.zeroTierNodeId, '', 'browser invite routes do not carry a ZeroTier NodeID' );
 assert.equal( pairedLink.zeroTierNetworkId, 'e3918db4832a3056', 'the app obtains its shared network ID from configuration, not the invite' );
-assert.throws( () => worldLinkFromLocation( { search: `?worldId=elsemesh:coast&ztNodeId=3af4fd5d50&nodeId=12D3KooWAbcdefghijk1234567890123456&gateway=https%3A%2F%2Fcoast.tailnet-example.ts.net`, origin: 'https://app.example' } ), /must not contain ZeroTier IDs or private node records/, 'browser invite routes reject a ZeroTier NodeID even when a secure provider route is present' );
+assert.throws( () => worldLinkFromLocation( { search: `?worldId=elsemesh:coast&ztNodeId=3af4fd5d50&nodeId=12D3KooWAbcdefghijk1234567890123456&gateway=https%3A%2F%2Fcoast-gateway.example`, origin: 'https://app.example' } ), /must not contain ZeroTier IDs or private node records/, 'browser invite routes reject a ZeroTier NodeID even when a secure provider route is present' );
 assert.throws( () => worldLinkFromLocation( { search: `?worldId=elsemesh:coast&ztNodeId=3af4fd5d50&ztNetworkId=e3918db4832a3056`, origin: 'https://app.example' } ), /must not contain ZeroTier IDs or private node records/ );
 assert.throws( () => new WorldConnector( { worldId: 'elsemesh:coast', directory: 'http://thruhold.org' } ), 'directory endpoints must use HTTPS' );
 const invite = createWorldInviteURL( {
@@ -214,12 +214,12 @@ assert.equal( openedInvite.gateway, 'https://coast.example' );
 assert.equal( inviteURL.searchParams.get( 'noVeg' ), '1', 'world invitations preserve unrelated client options' );
 const overlayInviteURL = new URL( createWorldInviteURL( {
 	pageURL: 'https://app.example/', worldId: 'elsemesh:coast', zeroTierNodeId: '3af4fd5d50',
-	nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://coast.tailnet-example.ts.net', directory: 'https://thruhold.org',
+	nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://coast-gateway.example', directory: 'https://thruhold.org',
 } ) );
 const overlayRoute = decodeWorldInviteRoute( overlayInviteURL.searchParams.get( 'invite' ) );
 assert.equal( overlayRoute.has( 'ztNodeId' ), false, 'shared invites never carry a ZeroTier NodeID' );
 assert.equal( overlayRoute.has( 'ztNetworkId' ), false, 'shared invites never serialize the ZeroTier network ID' );
-assert.equal( overlayRoute.has( 'gateway' ), false, 'HostID invites resolve current gateway data through the Worker' );
+assert.equal( overlayRoute.get( 'gateway' ), 'https://coast-gateway.example', 'an invite route can use a stable HTTPS gateway when one is supplied' );
 assert.equal( overlayRoute.has( 'ztGateway' ), false, 'private gateway details are resolved after invite parsing' );
 assert.equal( overlayRoute.has( 'ztNodeRecord' ), false, 'invites do not embed signed node records or their network ID' );
 assert.equal( overlayInviteURL.href.includes( 'e3918db4832a3056' ), false, 'serialized invite URL contains no ZeroTier network ID' );

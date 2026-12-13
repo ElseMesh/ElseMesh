@@ -201,14 +201,14 @@ try {
 	assert.equal( directGatewayAttempts.slice( attemptsBeforeTamperedRecord ).some( url => url.includes( '10.147.20.99' ) ), false, 'changing the private IP without updating its provider signature receives no WebSocket request' );
 	tamperedPrivateRoute.close();
 	const lookupsBeforeWorkerFallback = zeroTierLookups;
-	const tailscaleGateway = new WorldConnector( {
+	const httpsGatewayFallback = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		nodeId: second.peerId, gateway: 'https://world-host.tailnet-example.ts.net', directory: 'https://thruhold.org',
+		nodeId: second.peerId, gateway: 'https://world-host.example', directory: 'https://thruhold.org',
 	} );
-	await tailscaleGateway.getManifest();
-	assert.equal( tailscaleGateway.gateway, 'http://10.147.20.4:43127', 'the Worker HostID lookup and its signed private gateway take priority over a static invite gateway when the invite has no private gateway' );
+	await httpsGatewayFallback.getManifest();
+	assert.equal( httpsGatewayFallback.gateway, 'http://10.147.20.4:43127', 'the Worker HostID lookup and its signed private gateway take priority over a static invite gateway when the invite has no private gateway' );
 	assert.equal( zeroTierLookups, lookupsBeforeWorkerFallback + 1, 'the resolver is queried before trying a static invite gateway when the private route was not included in the invite' );
-	tailscaleGateway.close();
+	httpsGatewayFallback.close();
 	const directThenResolver = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 		nodeId: first.peerId, gateway: 'https://offline.example', directory: 'https://thruhold.org',

@@ -25,13 +25,10 @@ optional shortcut; it must fail over promptly when that route is unavailable.
 
 A gateway does not have to be public. For a browser whose host OS is already
 connected to an overlay, an HTTPS/WSS origin routed over that overlay can be
-tried directly. A Tailscale MagicDNS name ending in `.ts.net` is one option:
-`tailscale serve` terminates browser-trusted TLS for tailnet-only access, so
-the visitor needs Tailscale access to the world server. `tailscale funnel`
-instead exposes the service to anyone on the public Internet; visitors do not
-need Tailscale, and ElseMesh must enforce its own admission and authorization
-because Funnel does not provide tailnet identity headers. Either option avoids
-putting Tailscale networking code in the browser. A ZeroTier-managed HTTP/
+tried directly. This requires the visitor's device and the world host to have
+an independently configured network route; ElseMesh does not provide that
+overlay client. For ordinary Internet visitors, use a public HTTPS/WSS gateway
+or outbound tunnel and enforce ElseMesh admission at `worldd`. A ZeroTier-managed HTTP/
 WebSocket endpoint can be attempted by Chrome 142+ from the hosted HTTPS page
 when the browser's device has a ZeroTier route and the visitor grants Local
 Network Access. The direct endpoint must pass ElseMesh's signed node and world
