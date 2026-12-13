@@ -114,10 +114,31 @@ admission before returning a manifest, asset, or gameplay response. A Funnel
 URL alone never makes a world public.
 
 For resolver fallback, also configure `worldd` with
-`--public-gateway 'https://<machine>.<tailnet>.ts.net'` and its normal
-`--directory-url`. The explicit gateway in a compact invite works without a
-resolver; the resolver remains useful if the endpoint changes or a route does
-not carry it.
+`--public-gateway '<alternate HTTPS origin>'` and its normal
+`--directory-url`. `worldd` publishes that origin in its signed provider
+record. The invite's `gateway` parameter is tried first; if it is unreachable,
+the browser looks up the signed provider record by WorldID and can try the
+advertised alternate. This lets a world owner use Funnel as the preferred
+route and a separately supervised Cloudflare Quick Tunnel as a best-effort
+fallback to the same `worldd` listener. The resolver is only used after the
+explicit route fails or when no route is in the invite. It does not carry
+session or asset traffic.
+
+This is one preferred route plus one resolver-advertised route, not a general
+multi-gateway pool. The browser verifies the same WorldID and owner pin before
+disclosing the invite secret to either endpoint. A broken WebSocket can be
+reconnected through the alternate endpoint, but an active session does not
+move seamlessly between tunnels. The invite ticket itself remains unchanged.
+
+Cloudflare Quick Tunnels are for testing and development. They have no uptime
+guarantee, their hostname changes when recreated, and each supports at most
+200 in-flight requests. Cloudflare also states that public hostname routes on
+Free, Pro, and Business plans must use a designated paid service for video
+and other large files. Do not rely on a Quick Tunnel as a production route for
+large world assets without checking the applicable Cloudflare terms and
+service; a copyright-sensitive world being invite-only does not change those
+terms. See [Cloudflare Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+and the [Cloudflare Tunnel FAQ](https://developers.cloudflare.com/cloudflare-one/faq/cloudflare-tunnels-faq/).
 
 ## Public access and security
 
