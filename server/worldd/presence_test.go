@@ -63,6 +63,22 @@ func presenceTestPose() *playerPose {
 func presenceTestSpawnCandidates() [][]float64 {
 	return [][]float64{{0, 1.38, 8}, {0.6, 1.38, 8}, {-0.6, 1.38, 8}, {0, 1.38, 8.6}}
 }
+
+func TestPrivateWorldDeniesContentBeforeInviteAdmission(t *testing.T) {
+	d := &daemon{world: worldManifest{WorldID: "elsemesh:private-content-test"}}
+	for _, requestType := range []string{"manifest.get", "asset.get", "role-revocations.get", "region.get"} {
+		t.Run(requestType, func(t *testing.T) {
+			response, err := d.localRequest(gatewayMessage{Type: requestType, WorldID: d.world.WorldID})
+			if err == nil || err.Error() != "invite_auth_required" {
+				t.Fatalf("unauthenticated %s returned response %+v and error %v; want invite_auth_required", requestType, response, err)
+			}
+			if response.Type != "" || response.Document != nil || response.AssetID != "" || response.Chunk != "" || response.RegionBody != "" {
+				t.Fatalf("unauthenticated %s returned content: %+v", requestType, response)
+			}
+		})
+	}
+}
+
 func presenceForPlayer(players []playerPresence, id string) playerPresence {
 	for _, player := range players {
 		if player.ID == id {
