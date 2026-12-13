@@ -49,7 +49,7 @@ func makeRegionIDs(count int) []string {
 
 func movementAuthorityFixture(t *testing.T, ready *atomic.Bool) (*httptest.Server, *regionProviderGateway, *atomic.Int32, *atomic.Uint64) {
 	t.Helper()
-	const worldID = "elsemesh:region-provider-test"
+	const worldID = "elsemesh:0123456789abcdef"
 	const sourceRevision = "installed-source:bridge-revision"
 	const cacheRevision = sourceRevision + ":cache"
 	var internalRequests atomic.Int32
@@ -124,7 +124,7 @@ func TestRegionProviderMovementAuthorityIsInternalAndRevisionPinned(t *testing.T
 }
 
 func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing.T) {
-	const worldID = "elsemesh:region-provider-test"
+	const worldID = "elsemesh:0123456789abcdef"
 	const sourceRevision = "installed-source:bridge-revision"
 	const cacheRevision = sourceRevision + ":cache"
 	var upstreamRequests atomic.Int32
@@ -283,7 +283,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 }
 
 func TestOwnerMovementRetriesOnceAfterColdIndexTimeout(t *testing.T) {
-	const worldID = "elsemesh:region-provider-test"
+	const worldID = "elsemesh:0123456789abcdef"
 	const sourceRevision = "installed-source:bridge-revision"
 	const cacheRevision = sourceRevision + ":cache"
 	var requests atomic.Int32
@@ -328,7 +328,7 @@ func TestPresenceRejectsBlockedOwnerSweepWithoutPublishingPose(t *testing.T) {
 	ready.Store(true)
 	_, gateway, _, _ := movementAuthorityFixture(t, &ready)
 	d := presenceTestDaemon(t)
-	d.world.WorldID = "elsemesh:region-provider-test"
+	d.world.WorldID = "elsemesh:0123456789abcdef"
 	d.world.Rules.PlayerCapsule = &playerCapsule{RadiusMeters: 0.42, HeightMeters: 1.76}
 	d.regionProvider = gateway
 
@@ -410,7 +410,7 @@ func TestRegionProviderUsesLoopbackP2PAddresses(t *testing.T) {
 }
 
 func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
-	const worldID = "elsemesh:region-provider-test"
+	const worldID = "elsemesh:0123456789abcdef"
 	const sourceRevision = "container-fingerprint:installed-content"
 	const cacheRevision = sourceRevision + ":converter-1"
 	descriptorRegionIDs := []string{"region-beta"}
@@ -646,9 +646,9 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 }
 
 func TestReadRegionProviderDescriptorBoundsResponse(t *testing.T) {
-	payload := `{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:region-provider-test","sourceRevision":"source-1","cacheRevision":"source-1:converter-1","readOnly":true,"mapGraphTrace":"` + strings.Repeat("x", 128<<10) + `"}`
+	payload := `{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:0123456789abcdef","sourceRevision":"source-1","cacheRevision":"source-1:converter-1","readOnly":true,"mapGraphTrace":"` + strings.Repeat("x", 128<<10) + `"}`
 	worldID, err := readRegionProviderDescriptor(strings.NewReader(payload))
-	if err != nil || worldID != "elsemesh:region-provider-test" {
+	if err != nil || worldID != "elsemesh:0123456789abcdef" {
 		t.Fatalf("bounded descriptor with graph metadata = %q, %v", worldID, err)
 	}
 
@@ -657,8 +657,8 @@ func TestReadRegionProviderDescriptorBoundsResponse(t *testing.T) {
 		t.Fatal("oversized provider descriptor was accepted")
 	}
 	for _, payload := range []string{
-		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:region-provider-test","readOnly":true}`,
-		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:region-provider-test","sourceRevision":"source-1","cacheRevision":"","readOnly":true}`,
+		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:0123456789abcdef","readOnly":true}`,
+		`{"schema":"elsemesh.dynamic-region-provider/1","worldId":"elsemesh:0123456789abcdef","sourceRevision":"source-1","cacheRevision":"","readOnly":true}`,
 	} {
 		if _, err := readRegionProviderDescriptor(strings.NewReader(payload)); err == nil {
 			t.Fatalf("descriptor without valid source/cache revision was accepted: %s", payload)
@@ -682,7 +682,7 @@ func TestLoadWorldManifestUsesRegionProviderWorldID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const worldID = "elsemesh:region-provider-test"
+	const worldID = "elsemesh:0123456789abcdef"
 	document, err := loadWorldManifest("", t.TempDir(), "Region provider test", "owner", key, worldID, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -705,7 +705,7 @@ func TestLoadWorldManifestUsesRegionProviderWorldContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const worldID = "elsemesh:region-provider-test"
+	const worldID = "elsemesh:0123456789abcdef"
 	yaw, pitch := 3.141592653589793, -0.1
 	step := 0.6
 	slope := 34.0

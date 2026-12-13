@@ -94,7 +94,7 @@ func canReadWorldRoleRevocations(manifest worldManifest, requesterPeerID string,
 			continue
 		}
 		for _, scope := range grant.Scopes {
-			if scope == "failover-authority" {
+			if scope == "content-cache" || scope == "failover-authority" {
 				return true
 			}
 		}
