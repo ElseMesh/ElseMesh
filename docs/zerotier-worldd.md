@@ -144,14 +144,23 @@ Embedded libzt uses runtime-selected UDP sockets for its encrypted outer
 transport. Systems with packet filtering should track the active sockets
 dynamically; a fixed physical UDP port is not part of the worldd contract.
 Do not expose worldd's inner TCP or HTTP listener on the public interface for
-libzt. The HTTP gateway shares the libzt TCP peer listener: HTTP methods are
-forwarded to worldd's loopback HTTP server, while libp2p traffic continues to
-the peer listener. This keeps overlay gateway traffic on the configured
-`--p2p-port` and its corresponding ZeroTier Central flow rule even when the
-loopback HTTP port is ephemeral. See ZeroTier's
+libzt. The HTTP gateway shares the libzt TCP peer listener: detected HTTP
+connections are handed directly to the existing in-process HTTP server through
+a `net.Listener`, preserving connection-scoped authenticated peer metadata;
+libp2p traffic continues through the loopback TCP forwarder. This keeps overlay
+gateway traffic on the configured `--p2p-port` and its corresponding ZeroTier
+Central flow rule even when the loopback HTTP port is ephemeral. See ZeroTier's
 [corporate firewall guidance](https://docs.zerotier.com/corporate-firewalls/)
 and [root server whitelist](https://docs.zerotier.com/whitelist/) for the
 outer-path requirements.
+
+For accepted overlay TCP sockets, the libzt fork's `zts_getpeerinfo()` returns
+the authenticated origin NodeID and observed hop count. `worldd` uses only the
+authenticated NodeID, hashes it together with the WorldID, and links it to the
+player during invite admission. Public TCP/HTTPS connections have no such
+identity. The hop count is mutable route metadata and is never admission proof.
+The browser cannot provide either value. This does not associate an inner UDP
+packet or a physical UDP endpoint with a NodeID.
 
 The ElseMesh ZeroTier network is public membership. It encrypts and
 authenticates overlay traffic, but membership alone is not player authorization.
