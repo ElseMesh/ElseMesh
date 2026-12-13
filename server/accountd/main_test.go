@@ -115,6 +115,24 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	if err != nil || len(firstIdentity.Identifiers) != 2 || firstIdentity.Identifiers[0] == "" || firstIdentity.Identifiers[1] == "" || firstIdentity.Identifiers[0] != wantEmailHash && firstIdentity.Identifiers[1] != wantEmailHash {
 		t.Fatalf("verified email was not returned as a world-scoped hash: %+v err=%v", firstIdentity, err)
 	}
+	claims.Claims["email_verified"] = false
+	unverifiedChallenge := getChallenge(t, server.URL, "https://game.example")
+	claims.Claims["nonce"] = unverifiedChallenge.Nonce
+	unverifiedMessage := []byte(proofDomain + unverifiedChallenge.ChallengeID + "\n" + unverifiedChallenge.Nonce + "\nhttps://game.example")
+	unverifiedBody := sessionRequest{Credential: "valid-test-token", ChallengeID: unverifiedChallenge.ChallengeID, PublicKey: base64.RawURLEncoding.EncodeToString(publicKey), Proof: base64.RawURLEncoding.EncodeToString(ed25519.Sign(privateKey, unverifiedMessage))}
+	unverifiedResponse := postJSON(t, server.URL+"/api/session", "https://game.example", "", unverifiedBody)
+	if unverifiedResponse.Code != http.StatusOK {
+		t.Fatalf("unverified-email provider login status %d: %s", unverifiedResponse.Code, unverifiedResponse.Body.String())
+	}
+	var unverifiedSession sessionResponse
+	if err := json.Unmarshal(unverifiedResponse.Body.Bytes(), &unverifiedSession); err != nil {
+		t.Fatal(err)
+	}
+	unverifiedIdentityResponse := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Aprivate-world", http.MethodGet, "", "Bearer "+unverifiedSession.SessionToken, nil)
+	var unverifiedIdentity worldIdentityResponse
+	if unverifiedIdentityResponse.Code != http.StatusOK || json.Unmarshal(unverifiedIdentityResponse.Body.Bytes(), &unverifiedIdentity) != nil || len(unverifiedIdentity.Identifiers) != 1 {
+		t.Fatalf("unverified Google email was exposed as a provider match: status=%d identity=%+v", unverifiedIdentityResponse.Code, unverifiedIdentity)
+	}
 	otherWorld := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Atidewater", http.MethodGet, "", "Bearer "+sessionResult.SessionToken, nil)
 	var secondIdentity worldIdentityResponse
 	if otherWorld.Code != http.StatusOK || json.Unmarshal(otherWorld.Body.Bytes(), &secondIdentity) != nil || secondIdentity.Subject == firstIdentity.Subject {

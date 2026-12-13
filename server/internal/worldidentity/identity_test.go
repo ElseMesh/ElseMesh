@@ -33,7 +33,9 @@ func TestNormalizeProviderSpecificIdentifiers(t *testing.T) {
 	}{
 		{"facebook", "url", "https://www.facebook.com/Alice/", "https://facebook.com/alice", false},
 		{"facebook", "url", "https://facebook.com/profile.php?utm_source=x&id=123", "https://facebook.com/profile.php?id=123", false},
+		{"facebook", "url", "https://evil.facebook.com/alice", "", true},
 		{"facebook", "url", "https://facebook.com.evil.example/alice", "", true},
+		{"google", "email", "person@@example.com", "", true},
 		{"telegram", "username", "@Alice_123", "alice_123", false},
 		{"telegram", "phone", "+351 (912) 345-678", "+351912345678", false},
 		{"telegram", "phone", "912345678", "", true},

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"
@@ -51,7 +52,8 @@ func Normalize(provider, kind, value string) (string, error) {
 	switch provider + "/" + kind {
 	case "google/email":
 		value = strings.ToLower(value)
-		if !strings.Contains(value, "@") || strings.ContainsAny(value, " \t") {
+		address, err := mail.ParseAddress(value)
+		if err != nil || address.Address != value || strings.Count(value, "@") != 1 || strings.ContainsAny(value, " \t") {
 			return "", errors.New("invalid Google email address")
 		}
 	case "google/sub", "facebook/id", "telegram/sub":
