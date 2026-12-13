@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elsemesh/elsemesh/server/internal/worldidentity"
 	"google.golang.org/api/idtoken"
 )
 
@@ -41,7 +42,7 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims := &idtoken.Payload{Issuer: "https://accounts.google.com", Subject: "stable-google-sub", IssuedAt: now.Unix(), Expires: now.Add(time.Hour).Unix(), Claims: map[string]interface{}{}}
+	claims := &idtoken.Payload{Issuer: "https://accounts.google.com", Subject: "stable-google-sub", IssuedAt: now.Unix(), Expires: now.Add(time.Hour).Unix(), Claims: map[string]interface{}{"email": "Friend@Example.com", "email_verified": true}}
 	b := newBroker("test-client-id", map[string]bool{"https://game.example": true}, fakeVerifier{claims}, store)
 	b.now = func() time.Time { return now }
 	handler := b.cors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +110,10 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	var firstIdentity worldIdentityResponse
 	if err := json.Unmarshal(identity.Body.Bytes(), &firstIdentity); err != nil || firstIdentity.WorldID != "elsemesh:private-world" || !strings.HasPrefix(firstIdentity.Subject, "sha256:") {
 		t.Fatalf("invalid scoped world identity %+v: %v", firstIdentity, err)
+	}
+	wantEmailHash, err := worldidentity.Hash(firstIdentity.WorldID, worldidentity.Identifier{Provider: "google", Kind: "email", Value: "friend@example.com"})
+	if err != nil || len(firstIdentity.Identifiers) != 2 || firstIdentity.Identifiers[0] == "" || firstIdentity.Identifiers[1] == "" || firstIdentity.Identifiers[0] != wantEmailHash && firstIdentity.Identifiers[1] != wantEmailHash {
+		t.Fatalf("verified email was not returned as a world-scoped hash: %+v err=%v", firstIdentity, err)
 	}
 	otherWorld := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Atidewater", http.MethodGet, "", "Bearer "+sessionResult.SessionToken, nil)
 	var secondIdentity worldIdentityResponse
@@ -390,7 +395,7 @@ func TestTelegramRejectsInvalidStateClaimsAndSignature(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer provider.Close()
-	validClaims := map[string]any{"iss": "https://oauth.telegram.org", "aud": "telegram-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "expected"}
+	validClaims := map[string]any{"iss": "https://oauth.telegram.org", "aud": "telegram-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "expected", "preferred_username": "Alice_123", "phone_number": "+351912345678", "phone_number_verified": true}
 	validToken := signJWT(t, key, "tg-key", validClaims)
 	for name, token := range map[string]string{
 		"wrong issuer":           signJWT(t, key, "tg-key", map[string]any{"iss": "https://attacker.example", "aud": "telegram-client", "sub": "subject", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": "expected"}),
@@ -400,14 +405,18 @@ func TestTelegramRejectsInvalidStateClaimsAndSignature(t *testing.T) {
 		"invalid signature":      signJWT(t, otherKey, "tg-key", validClaims),
 	} {
 		t.Run(name, func(t *testing.T) {
-			subject, err := verifyTelegramIDToken(context.Background(), provider.Client(), provider.URL+"/jwks", token, "telegram-client", "expected", now)
-			if err == nil || subject != "" {
-				t.Fatalf("invalid token accepted: subject=%q err=%v", subject, err)
+			identity, err := verifyTelegramIDToken(context.Background(), provider.Client(), provider.URL+"/jwks", token, "telegram-client", "expected", now)
+			if err == nil || identity.Subject != "" {
+				t.Fatalf("invalid token accepted: identity=%+v err=%v", identity, err)
 			}
 		})
 	}
-	if _, err := verifyTelegramIDToken(context.Background(), provider.Client(), provider.URL+"/jwks", validToken, "telegram-client", "expected", now); err != nil {
+	verified, err := verifyTelegramIDToken(context.Background(), provider.Client(), provider.URL+"/jwks", validToken, "telegram-client", "expected", now)
+	if err != nil {
 		t.Fatalf("valid token rejected: %v", err)
+	}
+	if verified.Subject != "subject" || verified.Username != "alice_123" || verified.PhoneNumber != "+351912345678" || !verified.PhoneVerified {
+		t.Fatalf("verified Telegram claims were not preserved: %+v", verified)
 	}
 	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))
 	if err != nil {

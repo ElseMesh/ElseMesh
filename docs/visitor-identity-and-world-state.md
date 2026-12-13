@@ -486,12 +486,31 @@ links must be shown as unavailable rather than invented. See the [Google People 
 [Meta profile-link permission notes](https://developers.facebook.com/docs/facebook-login/changelog/),
 and [Telegram login widget fields](https://core.telegram.org/widgets/login/).
 
-**Implementation gap — 15% done:** `worldd` can store one verified
-world-scoped account subject per visitor identity, but the owner workflow to pre-register Google,
-Facebook, Telegram or visitor ZeroTier identifiers is missing. Invite-level
-provider allowlists, matching multiple registered identifiers to one player,
-the post-authentication identity prompt, validated provider profile links and
-visibility consent are also not implemented.
+**Implementation — 65% done:** `accountd` returns the stable world-scoped
+account subject plus hashes of verified provider claims; raw provider values
+are not sent to or persisted by `worldd`. `worldd` can pre-register an exact
+provider identifier, match one or more verified claim hashes to one player,
+reject expired or ambiguous registrations, and persist the account subject
+and linked browser key after a successful match. The existing
+authentication-required route carries no bearer secret or player number.
+Operators can register or revoke identifiers without placing their values in
+arguments or logs, for example:
+
+```sh
+read -r -s -p 'Provider identifier: ' provider_id
+printf '\n'
+printf '%s\n' "$provider_id" | worldd --register-provider-identifier google/email --visitor-player-number 17 /path/to/world-repository
+unset provider_id
+```
+
+The registration defaults to a 24-hour initial claim window. Supported types
+are `google/email`, `google/sub`, `facebook/id`, `facebook/url`,
+`telegram/sub`, `telegram/username`, and `telegram/phone`; only claims actually
+returned and verified by the selected provider can match. Replace `--register`
+with `--revoke-provider-identifier` to revoke an entry. Remaining work includes
+provider-specific end-to-end verification, Meta's permission/app review for
+profile URLs, a world-owner UI for managing registrations, clearer recovery
+UX, and validated public-profile selection and visibility consent.
 
 ## Reusing authentication through a trusted neighboring world
 

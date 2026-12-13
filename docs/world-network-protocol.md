@@ -148,14 +148,18 @@ browser invite over this route remains unverified.
 Do not infer identity from an arbitrary IP address or public Internet
 connection.
 
-**Roadmap — 0% done — compact, identity-bound invites:** the normal owner
+**Roadmap — 65% done — compact, identity-bound invites:** `worldd` can
+pre-register exact provider identifier hashes for a world-local player and
+match verified WorldID-scoped provider claim hashes without exposing raw
+identifiers. The normal owner
 workflow is to pre-register one or more verified authentication methods on a
 world-local player. The friend receives an authentication-required route link;
 `worldd` selects the player only when a validated provider identity matches
 that record. The link needs neither a player number nor a bearer secret. The
 server-side player record carries the 24-hour initial claim deadline; after a
 successful claim, the account association permits later visits. Reject
-unknown or ambiguous identities with a recovery explanation. A separate,
+unknown or ambiguous identities with a recovery explanation. Provider
+end-to-end verification, a registration UI, and recovery UX remain. A separate,
 less common “anyone with this link” invite carries the 16-bit player number
 and at least 128 random secret bits; `worldd` validates both against its
 server-side invite record. The player number is not authority by itself.
@@ -505,13 +509,16 @@ must never be used to merge accounts. Use destination-specific account subjects
 so a world can recognize a returning visitor without exposing a globally
 correlatable identifier to every other world.
 
-The planned auth-bound invitation flow (**25% done**) offers supported
-Facebook, Google, and Telegram sign-in. Owners pre-register the identifiers
-they know for one world-local player; after login, the validated provider
-claims must match one of those registrations to select the player. `worldd`
-can bind a verified account subject to a bearer invite claim and link a browser
-key only alongside that verified identity; pre-registration and multi-provider
-matching are still missing. When
+The planned auth-bound invitation flow (**65% done**) offers supported
+Facebook, Google, and Telegram sign-in. `accountd` returns WorldID-scoped
+hashes of verified provider claims, and `worldd` can pre-register an exact
+provider identifier, match one or more claims to one world-local player, and
+reject expired or ambiguous matches. The owner CLI reads raw identifiers from
+stdin and stores only their digests. The existing authentication-required
+route contains no player number or bearer secret. Provider end-to-end testing,
+registration UI, and recovery UX remain. `worldd` can also bind a verified
+account subject to a bearer invite claim and link a browser key only alongside
+that verified identity. When
 `worldd` is configured for ZeroTier, an authenticated visitor NodeID can also
 be a registered identity, but the ZeroTier address is only a route. The
 owner need not know the visitor's NodeID if the visitor can use another

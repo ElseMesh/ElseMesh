@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/elsemesh/elsemesh/server/internal/worldidentity"
 	"google.golang.org/api/idtoken"
 )
 
@@ -69,7 +70,12 @@ func (v googleTokenVerifier) Validate(ctx context.Context, token, audience strin
 }
 
 type facebookTokenVerifier interface {
-	Verify(context.Context, string) (string, error)
+	Verify(context.Context, string) (verifiedFacebookIdentity, error)
+}
+
+type verifiedFacebookIdentity struct {
+	Subject    string
+	ProfileURL string
 }
 
 type telegramEndpoints struct {
@@ -89,24 +95,26 @@ type telegramFlow struct {
 }
 
 type graphFacebookTokenVerifier struct {
-	appID     string
-	appSecret string
-	client    *http.Client
-	endpoint  string
+	appID           string
+	appSecret       string
+	client          *http.Client
+	endpoint        string
+	profileEndpoint string
 }
 
 type facebookDebugResponse struct {
 	Data struct {
-		AppID     string `json:"app_id"`
-		UserID    string `json:"user_id"`
-		IsValid   bool   `json:"is_valid"`
-		ExpiresAt int64  `json:"expires_at"`
+		AppID     string   `json:"app_id"`
+		UserID    string   `json:"user_id"`
+		IsValid   bool     `json:"is_valid"`
+		ExpiresAt int64    `json:"expires_at"`
+		Scopes    []string `json:"scopes"`
 	} `json:"data"`
 }
 
-func (v graphFacebookTokenVerifier) Verify(ctx context.Context, token string) (string, error) {
+func (v graphFacebookTokenVerifier) Verify(ctx context.Context, token string) (verifiedFacebookIdentity, error) {
 	if v.appID == "" || v.appSecret == "" || token == "" || len(token) > 16<<10 {
-		return "", errors.New("Facebook token verification is not configured")
+		return verifiedFacebookIdentity{}, errors.New("Facebook token verification is not configured")
 	}
 	endpoint := v.endpoint
 	if endpoint == "" {
@@ -114,7 +122,7 @@ func (v graphFacebookTokenVerifier) Verify(ctx context.Context, token string) (s
 	}
 	requestURL, err := url.Parse(endpoint)
 	if err != nil {
-		return "", err
+		return verifiedFacebookIdentity{}, err
 	}
 	query := requestURL.Query()
 	query.Set("input_token", token)
@@ -122,28 +130,71 @@ func (v graphFacebookTokenVerifier) Verify(ctx context.Context, token string) (s
 	requestURL.RawQuery = query.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)
 	if err != nil {
-		return "", err
+		return verifiedFacebookIdentity{}, err
 	}
 	client := v.client
 	if client == nil {
 		client = &http.Client{Timeout: 4 * time.Second}
 	}
+	clientCopy := *client
+	clientCopy.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	client = &clientCopy
 	response, err := client.Do(request)
 	if err != nil {
-		return "", err
+		return verifiedFacebookIdentity{}, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Meta token inspection returned HTTP %d", response.StatusCode)
+		return verifiedFacebookIdentity{}, fmt.Errorf("Meta token inspection returned HTTP %d", response.StatusCode)
 	}
 	var result facebookDebugResponse
 	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&result); err != nil {
-		return "", err
+		return verifiedFacebookIdentity{}, err
 	}
 	if !result.Data.IsValid || result.Data.AppID != v.appID || result.Data.UserID == "" || result.Data.ExpiresAt <= time.Now().Unix() {
-		return "", errors.New("Facebook access token is invalid, expired, or for another app")
+		return verifiedFacebookIdentity{}, errors.New("Facebook access token is invalid, expired, or for another app")
 	}
-	return result.Data.UserID, nil
+	identity := verifiedFacebookIdentity{Subject: result.Data.UserID}
+	if containsString(result.Data.Scopes, "user_link") {
+		profileURL := v.profileEndpoint
+		if profileURL == "" {
+			profileURL = "https://graph.facebook.com/v27.0/me"
+		}
+		profileRequestURL, parseErr := url.Parse(profileURL)
+		if parseErr == nil && profileRequestURL.Scheme == "https" && strings.EqualFold(profileRequestURL.Hostname(), "graph.facebook.com") {
+			query := profileRequestURL.Query()
+			query.Set("fields", "id,link")
+			profileRequestURL.RawQuery = query.Encode()
+			profileRequest, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, profileRequestURL.String(), nil)
+			if requestErr == nil {
+				profileRequest.Header.Set("Authorization", "Bearer "+token)
+				profileResponse, profileErr := client.Do(profileRequest)
+				if profileErr == nil {
+					var profile struct {
+						ID   string `json:"id"`
+						Link string `json:"link"`
+					}
+					decodeErr := json.NewDecoder(io.LimitReader(profileResponse.Body, 32<<10)).Decode(&profile)
+					profileResponse.Body.Close()
+					if profileResponse.StatusCode == http.StatusOK && decodeErr == nil && profile.ID == result.Data.UserID {
+						if normalized, normalizeErr := worldidentity.Normalize("facebook", "url", profile.Link); normalizeErr == nil {
+							identity.ProfileURL = normalized
+						}
+					}
+				}
+			}
+		}
+	}
+	return identity, nil
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 type challenge struct {
@@ -182,6 +233,7 @@ type broker struct {
 type session struct {
 	accountID   string
 	fingerprint string
+	identifiers []worldidentity.Identifier
 	expiresAt   time.Time
 }
 
@@ -243,8 +295,9 @@ type sessionResponse struct {
 }
 
 type worldIdentityResponse struct {
-	WorldID string `json:"worldId"`
-	Subject string `json:"subject"`
+	WorldID     string   `json:"worldId"`
+	Subject     string   `json:"subject"`
+	Identifiers []string `json:"identifiers,omitempty"`
 }
 
 func main() {
@@ -748,7 +801,13 @@ func (b *broker) handleSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Google sign-in nonce did not match", http.StatusUnauthorized)
 		return
 	}
-	b.issueProviderSession(w, "google", claims.Subject, publicKey, now)
+	identifiers := []worldidentity.Identifier{}
+	if email, ok := claims.Claims["email"].(string); ok {
+		if emailVerified, ok := claims.Claims["email_verified"].(bool); ok && emailVerified {
+			identifiers = append(identifiers, worldidentity.Identifier{Provider: "google", Kind: "email", Value: email})
+		}
+	}
+	b.issueProviderSession(w, "google", claims.Subject, identifiers, publicKey, now)
 }
 
 func (b *broker) handleFacebookSession(w http.ResponseWriter, r *http.Request) {
@@ -770,12 +829,16 @@ func (b *broker) handleFacebookSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Facebook sign-in is not configured", http.StatusServiceUnavailable)
 		return
 	}
-	subject, err := b.facebookVerifier.Verify(r.Context(), request.AccessToken)
-	if err != nil || subject == "" {
+	verified, err := b.facebookVerifier.Verify(r.Context(), request.AccessToken)
+	if err != nil || verified.Subject == "" {
 		http.Error(w, "Facebook sign-in could not be verified", http.StatusUnauthorized)
 		return
 	}
-	b.issueProviderSession(w, "facebook", subject, publicKey, now)
+	identifiers := []worldidentity.Identifier{}
+	if verified.ProfileURL != "" {
+		identifiers = append(identifiers, worldidentity.Identifier{Provider: "facebook", Kind: "url", Value: verified.ProfileURL})
+	}
+	b.issueProviderSession(w, "facebook", verified.Subject, identifiers, publicKey, now)
 }
 
 func (b *broker) handleTelegramStart(w http.ResponseWriter, r *http.Request) {
@@ -817,7 +880,7 @@ func (b *broker) handleTelegramStart(w http.ResponseWriter, r *http.Request) {
 		"client_id":             {b.telegramClientID},
 		"redirect_uri":          {b.telegram.redirectURI},
 		"response_type":         {"code"},
-		"scope":                 {"openid profile"},
+		"scope":                 {"openid profile phone"},
 		"state":                 {state},
 		"nonce":                 {nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challengeDigest[:])},
@@ -890,12 +953,19 @@ func (b *broker) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Telegram sign-in could not be verified", http.StatusUnauthorized)
 		return
 	}
-	subject, err := verifyTelegramIDToken(r.Context(), b.telegram.client, b.telegram.jwksURL, tokens.IDToken, b.telegramClientID, flow.nonce, now)
+	verified, err := verifyTelegramIDToken(r.Context(), b.telegram.client, b.telegram.jwksURL, tokens.IDToken, b.telegramClientID, flow.nonce, now)
 	if err != nil {
 		http.Error(w, "Telegram sign-in could not be verified", http.StatusUnauthorized)
 		return
 	}
-	b.issueProviderSession(w, "telegram", subject, flow.publicKey, now)
+	identifiers := []worldidentity.Identifier{}
+	if verified.Username != "" {
+		identifiers = append(identifiers, worldidentity.Identifier{Provider: "telegram", Kind: "username", Value: verified.Username})
+	}
+	if verified.PhoneVerified && verified.PhoneNumber != "" {
+		identifiers = append(identifiers, worldidentity.Identifier{Provider: "telegram", Kind: "phone", Value: verified.PhoneNumber})
+	}
+	b.issueProviderSession(w, "telegram", verified.Subject, identifiers, flow.publicKey, now)
 }
 
 type telegramJWKSet struct {
@@ -909,47 +979,57 @@ type telegramJWKSet struct {
 	} `json:"keys"`
 }
 
-func verifyTelegramIDToken(ctx context.Context, client *http.Client, jwksURL, rawToken, audience, nonce string, now time.Time) (string, error) {
+type verifiedTelegramIdentity struct {
+	Subject             string
+	Username            string
+	PhoneNumber         string
+	PhoneNumberVerified bool
+}
+
+func verifyTelegramIDToken(ctx context.Context, client *http.Client, jwksURL, rawToken, audience, nonce string, now time.Time) (verifiedTelegramIdentity, error) {
 	parts := strings.Split(rawToken, ".")
 	if len(parts) != 3 || len(rawToken) > 32<<10 {
-		return "", errors.New("malformed Telegram ID token")
+		return verifiedTelegramIdentity{}, errors.New("malformed Telegram ID token")
 	}
 	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return "", err
+		return verifiedTelegramIdentity{}, err
 	}
 	var header struct {
 		Alg string `json:"alg"`
 		KID string `json:"kid"`
 	}
 	if json.Unmarshal(headerBytes, &header) != nil || header.Alg != "RS256" || header.KID == "" {
-		return "", errors.New("unsupported Telegram ID token signature")
+		return verifiedTelegramIdentity{}, errors.New("unsupported Telegram ID token signature")
 	}
 	claimsBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return "", err
+		return verifiedTelegramIdentity{}, err
 	}
 	var claims struct {
-		Issuer   string          `json:"iss"`
-		Audience json.RawMessage `json:"aud"`
-		Subject  string          `json:"sub"`
-		Expires  int64           `json:"exp"`
-		IssuedAt int64           `json:"iat"`
-		Nonce    string          `json:"nonce"`
-		Azp      string          `json:"azp"`
+		Issuer        string          `json:"iss"`
+		Audience      json.RawMessage `json:"aud"`
+		Subject       string          `json:"sub"`
+		Expires       int64           `json:"exp"`
+		IssuedAt      int64           `json:"iat"`
+		Nonce         string          `json:"nonce"`
+		Azp           string          `json:"azp"`
+		Username      string          `json:"preferred_username"`
+		Phone         string          `json:"phone_number"`
+		PhoneVerified bool            `json:"phone_number_verified"`
 	}
 	if json.Unmarshal(claimsBytes, &claims) != nil || claims.Issuer != "https://oauth.telegram.org" || claims.Subject == "" || len(claims.Subject) > 256 || claims.Expires <= now.Unix() || claims.IssuedAt <= 0 || claims.IssuedAt > now.Add(clockSkew).Unix() || claims.Expires <= claims.IssuedAt || claims.Nonce != nonce {
-		return "", errors.New("Telegram ID token claims are invalid")
+		return verifiedTelegramIdentity{}, errors.New("Telegram ID token claims are invalid")
 	}
 	var tokenAudience string
 	if json.Unmarshal(claims.Audience, &tokenAudience) == nil {
 		if tokenAudience != audience {
-			return "", errors.New("Telegram ID token audience mismatch")
+			return verifiedTelegramIdentity{}, errors.New("Telegram ID token audience mismatch")
 		}
 	} else {
 		var audiences []string
 		if json.Unmarshal(claims.Audience, &audiences) != nil {
-			return "", errors.New("invalid Telegram token audience")
+			return verifiedTelegramIdentity{}, errors.New("invalid Telegram token audience")
 		}
 		found := false
 		for _, item := range audiences {
@@ -958,24 +1038,24 @@ func verifyTelegramIDToken(ctx context.Context, client *http.Client, jwksURL, ra
 			}
 		}
 		if !found || len(audiences) > 1 && claims.Azp != audience {
-			return "", errors.New("Telegram ID token audience mismatch")
+			return verifiedTelegramIdentity{}, errors.New("Telegram ID token audience mismatch")
 		}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURL, nil)
 	if err != nil {
-		return "", err
+		return verifiedTelegramIdentity{}, err
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return "", err
+		return verifiedTelegramIdentity{}, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Telegram JWKS returned HTTP %d", response.StatusCode)
+		return verifiedTelegramIdentity{}, fmt.Errorf("Telegram JWKS returned HTTP %d", response.StatusCode)
 	}
 	var set telegramJWKSet
 	if err := json.NewDecoder(io.LimitReader(response.Body, 256<<10)).Decode(&set); err != nil {
-		return "", err
+		return verifiedTelegramIdentity{}, err
 	}
 	var publicKey *rsa.PublicKey
 	for _, key := range set.Keys {
@@ -1002,17 +1082,27 @@ func verifyTelegramIDToken(ctx context.Context, client *http.Client, jwksURL, ra
 		break
 	}
 	if publicKey == nil {
-		return "", errors.New("Telegram signing key not found")
+		return verifiedTelegramIdentity{}, errors.New("Telegram signing key not found")
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return "", err
+		return verifiedTelegramIdentity{}, err
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if err := rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, digest[:], signature); err != nil {
-		return "", errors.New("Telegram ID token signature is invalid")
+		return verifiedTelegramIdentity{}, errors.New("Telegram ID token signature is invalid")
 	}
-	return claims.Subject, nil
+	identity := verifiedTelegramIdentity{Subject: claims.Subject}
+	if normalized, normalizeErr := worldidentity.Normalize("telegram", "username", claims.Username); normalizeErr == nil {
+		identity.Username = normalized
+	}
+	if claims.PhoneVerified {
+		if normalized, normalizeErr := worldidentity.Normalize("telegram", "phone", claims.Phone); normalizeErr == nil {
+			identity.PhoneNumber = normalized
+			identity.PhoneNumberVerified = true
+		}
+	}
+	return identity, nil
 }
 
 func (b *broker) consumeProof(r *http.Request, challengeID, publicKeyText, proofText string) (challenge, []byte, time.Time, bool) {
@@ -1037,8 +1127,27 @@ func (b *broker) consumeProof(r *http.Request, challengeID, publicKeyText, proof
 	return issued, publicKey, now, true
 }
 
-func (b *broker) issueProviderSession(w http.ResponseWriter, provider, subject string, publicKey []byte, now time.Time) {
+func (b *broker) issueProviderSession(w http.ResponseWriter, provider, subject string, identifiers []worldidentity.Identifier, publicKey []byte, now time.Time) {
 	providerID := accountIDForProviderSubject(provider, subject)
+	subjectKind := "sub"
+	if provider == "facebook" {
+		subjectKind = "id"
+	}
+	identifiers = append(identifiers, worldidentity.Identifier{Provider: provider, Kind: subjectKind, Value: subject})
+	verifiedIdentifiers := make([]worldidentity.Identifier, 0, len(identifiers))
+	seenIdentifiers := make(map[string]bool, len(identifiers))
+	for _, identifier := range identifiers {
+		normalized, normalizeErr := worldidentity.Normalize(identifier.Provider, identifier.Kind, identifier.Value)
+		if normalizeErr != nil {
+			continue
+		}
+		key := strings.ToLower(identifier.Provider) + "/" + strings.ToLower(identifier.Kind) + "/" + normalized
+		if seenIdentifiers[key] {
+			continue
+		}
+		seenIdentifiers[key] = true
+		verifiedIdentifiers = append(verifiedIdentifiers, worldidentity.Identifier{Provider: strings.ToLower(identifier.Provider), Kind: strings.ToLower(identifier.Kind), Value: normalized})
+	}
 	keyDigest := sha256.Sum256(publicKey)
 	fingerprint := "sha256:" + hex.EncodeToString(keyDigest[:])
 	accountID, err := b.store.bindProviderKey(providerID, providerID, fingerprint)
@@ -1060,7 +1169,7 @@ func (b *broker) issueProviderSession(w http.ResponseWriter, provider, subject s
 		http.Error(w, "too many active account sessions", http.StatusServiceUnavailable)
 		return
 	}
-	b.sessions[hex.EncodeToString(sessionHash[:])] = session{accountID: accountID, fingerprint: fingerprint, expiresAt: expires}
+	b.sessions[hex.EncodeToString(sessionHash[:])] = session{accountID: accountID, fingerprint: fingerprint, identifiers: verifiedIdentifiers, expiresAt: expires}
 	b.mu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, sessionResponse{SessionToken: sessionToken, ExpiresAt: expires.Unix(), AccountKeyFingerprint: fingerprint})
@@ -1084,8 +1193,19 @@ func (b *broker) handleWorldIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	subjectDigest := sha256.Sum256([]byte(worldVisitorDomain + worldID + "\n" + active.accountID))
+	identifiers := make([]string, 0, len(active.identifiers))
+	seen := make(map[string]bool, len(active.identifiers))
+	for _, identifier := range active.identifiers {
+		hash, err := worldidentity.Hash(worldID, identifier)
+		if err != nil || seen[hash] {
+			continue
+		}
+		seen[hash] = true
+		identifiers = append(identifiers, hash)
+	}
+	sort.Strings(identifiers)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, worldIdentityResponse{WorldID: worldID, Subject: "sha256:" + hex.EncodeToString(subjectDigest[:])})
+	writeJSON(w, http.StatusOK, worldIdentityResponse{WorldID: worldID, Subject: "sha256:" + hex.EncodeToString(subjectDigest[:]), Identifiers: identifiers})
 }
 
 func (b *broker) handleLogout(w http.ResponseWriter, r *http.Request) {

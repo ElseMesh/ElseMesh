@@ -211,15 +211,18 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 		return peerResponse{}, errors.New("invite_invalid")
 	}
 	providerSubject := ""
+	providerIdentifiers := []string(nil)
 	var err error
 	if request.AccountSessionToken != "" {
-		providerSubject, err = d.resolveWorldVisitorSubject(d.world.WorldID, request.AccountSessionToken)
+		identity, identityErr := d.resolveWorldVisitorIdentity(d.world.WorldID, request.AccountSessionToken)
+		err = identityErr
 		if err != nil {
 			if errors.Is(err, errAccountServiceUnavailable) {
 				return peerResponse{}, errAccountServiceUnavailable
 			}
 			return peerResponse{}, errAccountSessionInvalid
 		}
+		providerSubject, providerIdentifiers = identity.Subject, identity.Identifiers
 	}
 	zeroTierSubject := zeroTierWorldVisitorSubject(d.world.WorldID, request.authenticatedZeroTierNodeID)
 	visitorSubject, additionalSubject := providerSubject, ""
@@ -245,7 +248,7 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 			}
 			visitorKeyFingerprint = visitorKey
 		}
-		playerNumber, err = bindWorldVisitorIdentityWithAdditional(d.inviteDataDir, visitorSubject, additionalSubject, visitorKey, now)
+		playerNumber, err = bindWorldVisitorIdentityCandidates(d.inviteDataDir, visitorSubject, providerIdentifiers, additionalSubject, visitorKey, now)
 		identityAuthenticated = err == nil
 	} else if request.VisitorChallengeID != "" {
 		visitorKey, proofErr := d.consumeVisitorProof(request, now)
@@ -253,9 +256,9 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 			return peerResponse{}, proofErr
 		}
 		visitorKeyFingerprint = visitorKey
-		playerNumber, identityAuthenticated, err = bindWorldInviteCredentialWithAdditional(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, visitorKey, now)
+		playerNumber, identityAuthenticated, err = bindWorldInviteCredentialWithIdentities(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, providerIdentifiers, additionalSubject, visitorKey, now)
 	} else if visitorSubject != "" {
-		playerNumber, err = bindWorldInviteVisitorWithAdditional(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, now)
+		playerNumber, err = bindWorldInviteVisitorWithIdentities(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, providerIdentifiers, additionalSubject, now)
 		identityAuthenticated = err == nil
 	} else {
 		playerNumber, contentExpiresAt, err = validateWorldInviteContent(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, "", now)

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/elsemesh/elsemesh/server/internal/worldidentity"
 )
 
 const (
@@ -110,6 +112,19 @@ func revokeWorldVisitorIdentity(dataDir, subject string, now time.Time) error {
 	})
 }
 
+func checkVisitorIdentityPlayer(store *worldInviteStore, identities []string, playerNumber uint16, now time.Time) error {
+	for _, identity := range identities {
+		record, exists := store.VisitorIdentities[identity]
+		if !exists || record.Revoked || record.ClaimedAt == 0 && record.ExpiresAt <= now.Unix() {
+			continue
+		}
+		if record.PlayerNumber != playerNumber {
+			return errors.New("verified identity belongs to another world player")
+		}
+	}
+	return nil
+}
+
 func bindWorldVisitorIdentityRecord(store *worldInviteStore, subject string, playerNumber uint16, visitorKey string, now time.Time) error {
 	if subject == "" {
 		return nil
@@ -155,34 +170,77 @@ func bindWorldVisitorIdentity(dataDir, subject, visitorKey string, now time.Time
 }
 
 func bindWorldVisitorIdentityWithAdditional(dataDir, subject, additionalSubject, visitorKey string, now time.Time) (uint16, error) {
-	if subject != "" && !validWorldVisitorSubject(subject) || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) || visitorKey != "" && !validVisitorFingerprint(visitorKey) || subject == "" && additionalSubject == "" && visitorKey == "" {
+	return bindWorldVisitorIdentityCandidates(dataDir, subject, nil, additionalSubject, visitorKey, now)
+}
+
+func bindWorldVisitorIdentityCandidates(dataDir, subject string, identifiers []string, additionalSubject, visitorKey string, now time.Time) (uint16, error) {
+	if subject != "" && !validWorldVisitorSubject(subject) || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) || visitorKey != "" && !validVisitorFingerprint(visitorKey) || subject == "" && len(identifiers) == 0 && additionalSubject == "" && visitorKey == "" {
 		return 0, errors.New("visitor_identity_invalid")
+	}
+	candidates := append([]string(nil), identifiers...)
+	if subject != "" {
+		candidates = append(candidates, subject)
+	}
+	if additionalSubject != "" {
+		candidates = append(candidates, additionalSubject)
+	}
+	seenCandidates := make(map[string]bool, len(candidates))
+	for _, candidate := range candidates {
+		if !validWorldVisitorSubject(candidate) || seenCandidates[candidate] {
+			if !validWorldVisitorSubject(candidate) {
+				return 0, errors.New("visitor_identity_invalid")
+			}
+			continue
+		}
+		seenCandidates[candidate] = true
 	}
 	var playerNumber uint16
 	valid := false
 	err := updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
-		if subject != "" {
-			if record, exists := store.VisitorIdentities[subject]; exists && !record.Revoked && (record.ClaimedAt > 0 || record.ExpiresAt > now.Unix()) {
+		for _, candidate := range candidates {
+			if record, exists := store.VisitorIdentities[candidate]; exists && !record.Revoked && (record.ClaimedAt > 0 || record.ExpiresAt > now.Unix()) {
+				if valid && playerNumber != record.PlayerNumber {
+					return errors.New("visitor identities resolve to different players")
+				}
+				playerNumber, valid = record.PlayerNumber, true
+			}
+		}
+		if visitorKey != "" {
+			for _, record := range store.VisitorIdentities {
+				if !record.Revoked && record.ClaimedAt > 0 && record.BoundKey == visitorKey {
+					if valid && playerNumber != record.PlayerNumber {
+						return errors.New("browser key and provider identity resolve to different players")
+					}
+					playerNumber, valid = record.PlayerNumber, true
+				}
+			}
+		}
+		if !valid {
+			return nil
+		}
+		for _, candidate := range candidates {
+			if record, exists := store.VisitorIdentities[candidate]; exists && !record.Revoked && (record.ClaimedAt > 0 || record.ExpiresAt > now.Unix()) {
+				if record.PlayerNumber != playerNumber {
+					return errors.New("visitor identity is already registered to another player")
+				}
 				if record.ClaimedAt == 0 {
 					record.ClaimedAt = now.Unix()
 				}
 				if visitorKey != "" {
 					record.BoundKey = visitorKey
 				}
-				store.VisitorIdentities[subject] = record
-				playerNumber, valid = record.PlayerNumber, true
+				store.VisitorIdentities[candidate] = record
 			}
 		}
-		if !valid && visitorKey != "" {
-			for _, record := range store.VisitorIdentities {
-				if !record.Revoked && record.ClaimedAt > 0 && record.BoundKey == visitorKey {
-					playerNumber, valid = record.PlayerNumber, true
-					break
-				}
+		if subject != "" {
+			if err := bindWorldVisitorIdentityRecord(store, subject, playerNumber, visitorKey, now); err != nil {
+				return err
 			}
 		}
-		if valid && additionalSubject != "" && additionalSubject != subject {
-			return bindWorldVisitorIdentityRecord(store, additionalSubject, playerNumber, "", now)
+		if additionalSubject != "" && additionalSubject != subject {
+			if err := bindWorldVisitorIdentityRecord(store, additionalSubject, playerNumber, "", now); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -190,6 +248,39 @@ func bindWorldVisitorIdentityWithAdditional(dataDir, subject, additionalSubject,
 		return 0, errors.New("invite_invalid")
 	}
 	return playerNumber, nil
+}
+
+func registerWorldProviderIdentifier(dataDir, worldID string, identifier worldidentity.Identifier, playerNumber uint16, expiresAt, now time.Time) error {
+	hash, err := worldidentity.Hash(worldID, identifier)
+	if err != nil {
+		return err
+	}
+	return registerWorldVisitorIdentity(dataDir, hash, playerNumber, expiresAt, now)
+}
+
+func revokeWorldProviderIdentifier(dataDir, worldID string, identifier worldidentity.Identifier, now time.Time) error {
+	hash, err := worldidentity.Hash(worldID, identifier)
+	if err != nil {
+		return err
+	}
+	return revokeWorldVisitorIdentity(dataDir, hash, now)
+}
+
+func providerIdentifierHash(worldID, providerKind, value string) (string, error) {
+	parts := strings.Split(providerKind, "/")
+	if len(parts) != 2 || !validProviderIdentifierType(providerKind) {
+		return "", errors.New("provider identifier type must be provider/kind")
+	}
+	return worldidentity.Hash(worldID, worldidentity.Identifier{Provider: parts[0], Kind: parts[1], Value: value})
+}
+
+func validProviderIdentifierType(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "google/email", "google/sub", "facebook/id", "facebook/url", "telegram/sub", "telegram/username", "telegram/phone":
+		return true
+	default:
+		return false
+	}
 }
 
 func worldInviteOwnerFingerprint(peerID string) (string, error) {
@@ -397,8 +488,22 @@ func bindWorldInviteVisitor(dataDir, worldID, ownerPeerID, code, visitorSubject 
 }
 
 func bindWorldInviteVisitorWithAdditional(dataDir, worldID, ownerPeerID, code, visitorSubject, additionalSubject string, now time.Time) (uint16, error) {
+	return bindWorldInviteVisitorWithIdentities(dataDir, worldID, ownerPeerID, code, visitorSubject, nil, additionalSubject, now)
+}
+
+func bindWorldInviteVisitorWithIdentities(dataDir, worldID, ownerPeerID, code, visitorSubject string, identifiers []string, additionalSubject string, now time.Time) (uint16, error) {
 	if visitorSubject == "" || len(visitorSubject) > 160 || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) {
 		return 0, errors.New("invite_identity_invalid")
+	}
+	candidateIDs := append([]string(nil), identifiers...)
+	candidateIDs = append(candidateIDs, visitorSubject)
+	if additionalSubject != "" {
+		candidateIDs = append(candidateIDs, additionalSubject)
+	}
+	for _, identity := range candidateIDs {
+		if !validWorldVisitorSubject(identity) {
+			return 0, errors.New("invite_identity_invalid")
+		}
 	}
 	ticket, err := decodeWorldInviteTicket(code)
 	if err != nil || !inviteTicketMatchesWorld(ticket, worldID, ownerPeerID) {
@@ -410,6 +515,9 @@ func bindWorldInviteVisitorWithAdditional(dataDir, worldID, ownerPeerID, code, v
 	var playerNumber uint16
 	valid := false
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		if err := checkVisitorIdentityPlayer(store, candidateIDs, ticket.PlayerNumber, now); err != nil {
+			return err
+		}
 		if record, exists := store.Claims[key]; exists {
 			if !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && record.BoundVisitor == visitorSubject {
 				if validWorldVisitorSubject(visitorSubject) {
@@ -459,8 +567,24 @@ func bindWorldInviteCredential(dataDir, worldID, ownerPeerID, code, visitorSubje
 }
 
 func bindWorldInviteCredentialWithAdditional(dataDir, worldID, ownerPeerID, code, visitorSubject, additionalSubject, visitorKey string, now time.Time) (uint16, bool, error) {
+	return bindWorldInviteCredentialWithIdentities(dataDir, worldID, ownerPeerID, code, visitorSubject, nil, additionalSubject, visitorKey, now)
+}
+
+func bindWorldInviteCredentialWithIdentities(dataDir, worldID, ownerPeerID, code, visitorSubject string, identifiers []string, additionalSubject, visitorKey string, now time.Time) (uint16, bool, error) {
 	if !validVisitorFingerprint(visitorKey) || visitorSubject != "" && len(visitorSubject) > 160 || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) {
 		return 0, false, errors.New("invite_identity_invalid")
+	}
+	candidateIDs := append([]string(nil), identifiers...)
+	if visitorSubject != "" {
+		candidateIDs = append(candidateIDs, visitorSubject)
+	}
+	if additionalSubject != "" {
+		candidateIDs = append(candidateIDs, additionalSubject)
+	}
+	for _, identity := range candidateIDs {
+		if !validWorldVisitorSubject(identity) {
+			return 0, false, errors.New("invite_identity_invalid")
+		}
 	}
 	ticket, err := decodeWorldInviteTicket(code)
 	if err != nil || !inviteTicketMatchesWorld(ticket, worldID, ownerPeerID) {
@@ -472,6 +596,9 @@ func bindWorldInviteCredentialWithAdditional(dataDir, worldID, ownerPeerID, code
 	var playerNumber uint16
 	valid, identityAuthenticated := false, false
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		if err := checkVisitorIdentityPlayer(store, candidateIDs, ticket.PlayerNumber, now); err != nil {
+			return err
+		}
 		if record, claimed := store.Claims[key]; claimed {
 			if record.Revoked || record.PlayerNumber != ticket.PlayerNumber {
 				return nil

@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/elsemesh/elsemesh/server/internal/worldidentity"
 	"github.com/gorilla/websocket"
 	libp2p "github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p-kad-dht"
@@ -45,6 +46,51 @@ const worldDHTProtocolPrefix = "/elsemesh/kad/1.0.0"
 const directoryRecordRefreshInterval = 29 * 24 * time.Hour
 
 var buildRevision = "development"
+
+func readProviderIdentifierInput(input io.Reader) (string, error) {
+	raw, err := io.ReadAll(io.LimitReader(input, 513))
+	if err != nil {
+		return "", fmt.Errorf("read provider identifier from stdin: %w", err)
+	}
+	if len(raw) > 512 {
+		return "", errors.New("provider identifier from stdin is too long")
+	}
+	value := strings.TrimSpace(string(raw))
+	if value == "" {
+		return "", errors.New("provider identifier from stdin is empty")
+	}
+	return value, nil
+}
+
+func worldIdentityOperationWorldID(worldDirectory, manifestPath, dataDir, owner string, key crypto.PrivKey) (string, error) {
+	if worldDirectory != "" {
+		worldID, err := readWorldSourceID(filepath.Join(worldDirectory, "world-source.json"))
+		if err != nil {
+			return "", fmt.Errorf("read provider identity world: %w", err)
+		}
+		if !isCompactWorldID(worldID) {
+			return "", errors.New("provider identity registration requires an 8-byte persistent WorldID in world-source.json")
+		}
+		return worldID, nil
+	}
+	path := manifestPath
+	if path == "" {
+		path = filepath.Join(dataDir, "world.json")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read provider identity world manifest: %w", err)
+	}
+	var document signedDocument
+	if err := json.Unmarshal(raw, &document); err != nil || verifyDocument(document, manifestProtocol) != nil {
+		return "", errors.New("provider identity world manifest is invalid")
+	}
+	var manifest worldManifest
+	if err := json.Unmarshal(document.Payload, &manifest); err != nil || manifest.OwnerPeerID != owner || !isCompactWorldID(manifest.WorldID) {
+		return "", errors.New("provider identity world manifest has an invalid owner or WorldID")
+	}
+	return manifest.WorldID, nil
+}
 
 type stringFlags []string
 
@@ -156,9 +202,11 @@ func run() error {
 	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "optional 172.22.0.0/16 gateway address encoded in a new invite")
 	invitePrivatePort := flag.Uint("invite-private-port", 0, "optional worldd TCP port paired with --invite-private-ipv4")
 	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
+	registerProviderIdentifier := flag.String("register-provider-identifier", "", "pre-register a verified provider identifier type such as google/email for --visitor-player-number; read its value from stdin")
 	visitorPlayerNumber := flag.Int("visitor-player-number", -1, "world-local player number used with --register-visitor-subject")
 	visitorExpiresIn := flag.Duration("visitor-expires-in", 24*time.Hour, "initial claim window for --register-visitor-subject")
 	revokeVisitorSubject := flag.String("revoke-visitor-subject", "", "revoke a previously registered world-scoped account identity")
+	revokeProviderIdentifier := flag.String("revoke-provider-identifier", "", "revoke a pre-registered provider identifier type; read its value from stdin")
 	accountdOrigin := flag.String("accountd-url", "", "optional HTTPS accountd origin for binding invite access to a signed-in provider account")
 	exportNodeKey := flag.String("export-node-key", "", "write this data directory's private identity key to a new 0600 file, then exit")
 	importNodeKey := flag.String("import-node-key", "", "install a 0600 private identity key if node.key does not exist, then exit")
@@ -242,7 +290,7 @@ func run() error {
 		worldDirectory = positional[0]
 	}
 	operationCount := 0
-	for _, requested := range []bool{*newWorldID, *printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *revokeVisitorSubject != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
+	for _, requested := range []bool{*newWorldID, *printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *registerProviderIdentifier != "", *revokeVisitorSubject != "", *revokeProviderIdentifier != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
 		if requested {
 			operationCount++
 		}
@@ -254,7 +302,8 @@ func run() error {
 	if operationCount > 1 || (*publishManifestPath != "" && !publishOperation) || ((*baseSourcePath != "" || *candidateSourcePath != "") && *publishManifestPath == "") || (*inspectManifest && *manifestPath == "") || (*manifestOut != "" && *signManifestPath == "") || (*roleDocumentOut != "" && *signRoleGrantPath == "" && *signRoleRevocationsPath == "") || ((*signRoleGrantPath != "" || *signRoleRevocationsPath != "") && *roleDocumentOut == "") || (*signRoleGrantPath != "" && *signRoleRevocationsPath != "") || (*proposalOut != "" && *exportProposalID == "") || (*exportProposalID != "" && (*proposalOut == "" || *manifestPath == "")) || ((*listProposals || *removeProposalID != "") && *manifestPath == "") {
 		return errors.New("choose one one-shot operation; publish, signing, and proposal export flags require their matching inputs")
 	}
-	if worldDirectory != "" && (operationCount > 0 && *createInviteNumber < 0 || *worldProfile != "" || *manifestPath != "") {
+	providerIdentityOperation := *registerProviderIdentifier != "" || *revokeProviderIdentifier != ""
+	if worldDirectory != "" && (operationCount > 0 && *createInviteNumber < 0 && !providerIdentityOperation || *worldProfile != "" || *manifestPath != "") {
 		return errors.New("a world directory cannot be combined with one-shot operations, --world-profile, or --manifest")
 	}
 	if *newWorldID {
@@ -295,11 +344,21 @@ func run() error {
 	if *registerVisitorSubject != "" && (!validWorldVisitorSubject(*registerVisitorSubject) || *visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0) {
 		return errors.New("--register-visitor-subject requires a world-scoped sha256 identity, --visitor-player-number from 0 to 65535, and a positive --visitor-expires-in duration")
 	}
+	if *registerProviderIdentifier != "" && (*visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0 || !validProviderIdentifierType(*registerProviderIdentifier)) {
+		return errors.New("--register-provider-identifier requires a provider/kind, --visitor-player-number from 0 to 65535, and a positive --visitor-expires-in duration")
+	}
 	if *revokeVisitorSubject != "" && !validWorldVisitorSubject(*revokeVisitorSubject) {
 		return errors.New("--revoke-visitor-subject requires a world-scoped sha256 identity")
 	}
-	if (*registerVisitorSubject == "") != (*visitorPlayerNumber < 0) || *visitorExpiresIn != 24*time.Hour && *registerVisitorSubject == "" {
-		return errors.New("--visitor-player-number and --visitor-expires-in require --register-visitor-subject")
+	if *revokeProviderIdentifier != "" && !validProviderIdentifierType(*revokeProviderIdentifier) {
+		return errors.New("--revoke-provider-identifier requires a provider/kind")
+	}
+	if (*registerVisitorSubject != "" && *registerProviderIdentifier != "") || (*revokeVisitorSubject != "" && *revokeProviderIdentifier != "") {
+		return errors.New("choose one visitor identity registration or revocation method")
+	}
+	registeringIdentity := *registerVisitorSubject != "" || *registerProviderIdentifier != ""
+	if (*visitorPlayerNumber >= 0) != registeringIdentity || *visitorExpiresIn != 24*time.Hour && !registeringIdentity {
+		return errors.New("--visitor-player-number and --visitor-expires-in require an identity registration")
 	}
 	if *regionProviderURL != "" && (worldDirectory != "" || *worldProfile == "" || !isLoopbackListenAddress(*httpAddress) || *zeroTierPathDiagnostics || *serveRelay || len(bootstrap) > 0 || len(relays) > 0 || len(cacheFrom) > 0 || len(roleStateFrom) > 0 || len(announceAddresses) > 0 || *webTransportAddress != "") {
 		return errors.New("--region-provider requires a named world profile and loopback HTTP; dynamic content is sent over authenticated WebRTC, not a public provider endpoint")
@@ -477,11 +536,46 @@ func run() error {
 		fmt.Println("registered visitor identity")
 		return nil
 	}
+	if *registerProviderIdentifier != "" {
+		value, inputErr := readProviderIdentifierInput(os.Stdin)
+		if inputErr != nil {
+			return inputErr
+		}
+		worldID, idErr := worldIdentityOperationWorldID(worldDirectory, *manifestPath, *dataDir, localID.String(), key)
+		if idErr != nil {
+			return idErr
+		}
+		parts := strings.Split(*registerProviderIdentifier, "/")
+		identifier := worldidentity.Identifier{Provider: parts[0], Kind: parts[1], Value: value}
+		now := time.Now()
+		if err := registerWorldProviderIdentifier(*dataDir, worldID, identifier, uint16(*visitorPlayerNumber), now.Add(*visitorExpiresIn), now); err != nil {
+			return err
+		}
+		fmt.Println("registered provider identity")
+		return nil
+	}
 	if *revokeVisitorSubject != "" {
 		if err := revokeWorldVisitorIdentity(*dataDir, *revokeVisitorSubject, time.Now()); err != nil {
 			return err
 		}
 		fmt.Println("revoked visitor identity")
+		return nil
+	}
+	if *revokeProviderIdentifier != "" {
+		value, inputErr := readProviderIdentifierInput(os.Stdin)
+		if inputErr != nil {
+			return inputErr
+		}
+		worldID, idErr := worldIdentityOperationWorldID(worldDirectory, *manifestPath, *dataDir, localID.String(), key)
+		if idErr != nil {
+			return idErr
+		}
+		parts := strings.Split(*revokeProviderIdentifier, "/")
+		identifier := worldidentity.Identifier{Provider: parts[0], Kind: parts[1], Value: value}
+		if err := revokeWorldProviderIdentifier(*dataDir, worldID, identifier, time.Now()); err != nil {
+			return err
+		}
+		fmt.Println("revoked provider identity")
 		return nil
 	}
 	if *printNodeID {

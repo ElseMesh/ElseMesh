@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/elsemesh/elsemesh/server/internal/worldidentity"
 )
 
 const testInviteOwnerPeerID = "12D3KooWtestpeeridentifier123456789012345"
@@ -349,6 +351,84 @@ func TestInviteClaimLinksAdditionalAuthenticatedIdentityAtomically(t *testing.T)
 	}
 	if _, _, err := validateWorldInviteContent(conflictDir, testInviteWorldID, testInviteOwnerPeerID, conflictCode, "", now.Add(2*time.Second)); err != nil {
 		t.Fatalf("failed identity association consumed the bearer invite: %v", err)
+	}
+}
+
+func TestPreRegisteredProviderIdentifierAdmitsAndPersistsAccountIdentity(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	dataDir := t.TempDir()
+	identifier := worldidentity.Identifier{Provider: "google", Kind: "email", Value: " Friend@Example.com "}
+	identifierHash, err := worldidentity.Hash(testInviteWorldID, identifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registerWorldProviderIdentifier(dataDir, testInviteWorldID, identifier, 17, now.Add(24*time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	accountSubject := "sha256:" + strings.Repeat("a", 64)
+	visitorKey := "sha256:" + strings.Repeat("b", 64)
+	player, err := bindWorldVisitorIdentityCandidates(dataDir, accountSubject, []string{identifierHash}, "", visitorKey, now.Add(time.Second))
+	if err != nil || player != 17 {
+		t.Fatalf("pre-registered provider identity was not admitted: player=%d err=%v", player, err)
+	}
+	if player, err := bindWorldVisitorIdentity(dataDir, accountSubject, "", now.Add(25*time.Hour)); err != nil || player != 17 {
+		t.Fatalf("stable account subject did not persist after initial registration expiry: player=%d err=%v", player, err)
+	}
+}
+
+func TestProviderIdentityMatchingRejectsExpiredAndAmbiguousAliases(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	identifierA := worldidentity.Identifier{Provider: "google", Kind: "email", Value: "a@example.com"}
+	identifierB := worldidentity.Identifier{Provider: "google", Kind: "email", Value: "b@example.com"}
+	hashA, err := worldidentity.Hash(testInviteWorldID, identifierA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashB, err := worldidentity.Hash(testInviteWorldID, identifierB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountSubject := "sha256:" + strings.Repeat("c", 64)
+	expiredDir := t.TempDir()
+	if err := registerWorldProviderIdentifier(expiredDir, testInviteWorldID, identifierA, 17, now.Add(time.Second), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bindWorldVisitorIdentityCandidates(expiredDir, accountSubject, []string{hashA}, "", "", now.Add(2*time.Second)); err == nil {
+		t.Fatal("expired unclaimed provider registration admitted a visitor")
+	}
+
+	ambiguousDir := t.TempDir()
+	if err := registerWorldProviderIdentifier(ambiguousDir, testInviteWorldID, identifierA, 17, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerWorldProviderIdentifier(ambiguousDir, testInviteWorldID, identifierB, 18, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bindWorldVisitorIdentityCandidates(ambiguousDir, accountSubject, []string{hashA, hashB}, "", "", now.Add(time.Second)); err == nil {
+		t.Fatal("provider identifiers registered to different players were accepted")
+	}
+}
+
+func TestBearerInviteCannotBindProviderIdentityRegisteredToAnotherPlayer(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	dataDir := t.TempDir()
+	identifier := worldidentity.Identifier{Provider: "google", Kind: "email", Value: "owner@example.com"}
+	identifierHash, err := worldidentity.Hash(testInviteWorldID, identifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registerWorldProviderIdentifier(dataDir, testInviteWorldID, identifier, 18, now.Add(24*time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	code, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 17, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bindWorldInviteVisitorWithIdentities(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "sha256:"+strings.Repeat("d", 64), []string{identifierHash}, "", now.Add(time.Second)); err == nil {
+		t.Fatal("bearer invite bound a provider identity registered to another player")
+	}
+	if _, _, err := validateWorldInviteContent(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(2*time.Second)); err != nil {
+		t.Fatalf("identity conflict consumed the bearer ticket: %v", err)
 	}
 }
 
