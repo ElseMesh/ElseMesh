@@ -402,20 +402,25 @@ Still open:
   expiry, and the resolver route is published only after the first invite. Local `directoryd`
   and the Worker can resolve an invite-only route by its known WorldID without
   returning a manifest or asset; private worlds are omitted from ZeroTier
-  NodeID lookup results. Remaining: run a new explicit-gateway ticket through
-  the deployed browser bundle and `worldd`, and complete bearer redemption
-  from independent public-only and shared-ZeroTier browsers. The normal
+  NodeID lookup results. The selected live profile has a legacy WorldID that
+  does not satisfy the required 8-byte format, so `worldd` correctly refused
+  to mint a ticket. Assign and persist a canonical WorldID in the world-owned
+  source, rebuild its signed manifest, then run an explicit-gateway ticket
+  through the deployed browser bundle and complete bearer redemption from
+  independent public-only and shared-ZeroTier browsers. The normal
   **Share world invite** route remains a separate identity-required link for a
   pre-registered provider identity.
-- **70% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific
+- **75% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific
   invite gateway links, signed owner verification before bearer disclosure,
-  and security/limitation guidance are implemented or documented. A live
-  Funnel reached the running `worldd` from an off-tailnet client: health
-  returned 200, manifest/account/asset requests returned 401, and the browser
-  WebSocket upgrade returned 101. The public DNS answer worked when queried
-  directly, while that client's configured resolver did not yet resolve the
-  name. Remaining: verify normal DNS resolution and redeem a fresh invite from
-  an independent standard browser without a Tailscale client.
+  and security/limitation guidance are implemented or documented. Release
+  `3add3ae5` is deployed behind Funnel, which forwards only to the loopback
+  `worldd` listener. From `pi3`, which has no Tailscale client, the public
+  health endpoint returned 200, unauthenticated account and manifest requests
+  returned 401, ordinary DNS resolution succeeded, and the browser WebSocket
+  upgrade returned 101. A fresh invite could not yet be issued because the
+  live profile's legacy WorldID is not in the required 8-byte format. After
+  assigning that persistent ID, redeem an invite from an independent standard
+  browser without a Tailscale client.
 - **0% done — Optional ElseMesh relay gateway:** document the architecture for
   a stable HTTPS/WSS ingress that forwards to `worldd` over an authenticated
   outbound connection, while leaving admission and content authority with
