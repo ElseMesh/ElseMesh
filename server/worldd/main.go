@@ -1484,7 +1484,10 @@ func (d *daemon) publishDirectory() {
 	var retryAt time.Time
 	var nextRefresh time.Time
 	for d.ctx.Err() == nil {
-		if !d.canAnnounceWorld(time.Now()) {
+		// Resolver route publication is authorized by invite-created state and
+		// current content authority. Public DHT discovery remains separately
+		// gated by canAnnounceWorld and manifest.discoverable.
+		if !d.canServeWorldDiscovery(time.Now()) {
 			log.Printf("directory publishing stopped: node is no longer authorized to announce %s", d.world.WorldID)
 			return
 		}

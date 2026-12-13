@@ -205,6 +205,7 @@ func TestDirectoryRejectsUntrustedWorldClaims(t *testing.T) {
 	privateManifest := testSignedDocument(t, manifestProtocol, manifestPayload, owner)
 	nodeRecord = testSignedDocument(t, nodeProtocol, map[string]any{
 		"protocol": nodeProtocol, "nodeId": ownerID, "gateway": "https://node.example", "worldIds": []string{"elsemesh:private"},
+		"zeroTierNodeId": "3af4fd5d50", "zeroTierNetworkId": "e3918db4832a3056",
 		"issuedAt": now.Unix(), "expiresAt": now.Add(time.Hour).Unix(),
 	}, owner)
 	if _, _, err := validateAnnouncement(announcement{Node: nodeRecord, Manifest: privateManifest}, now); err != nil {
@@ -224,6 +225,11 @@ func TestDirectoryRejectsUntrustedWorldClaims(t *testing.T) {
 	store.handleWorld(lookup, httptest.NewRequest(http.MethodGet, "/v1/worlds/elsemesh:private", nil))
 	if lookup.Code != http.StatusOK || strings.Contains(lookup.Body.String(), `"manifest"`) || !strings.Contains(lookup.Body.String(), `"providers"`) {
 		t.Fatalf("private route lookup returned unexpected response: %d %s", lookup.Code, lookup.Body.String())
+	}
+	zeroTierLookup := httptest.NewRecorder()
+	store.handleZeroTier(zeroTierLookup, httptest.NewRequest(http.MethodGet, "/v1/zerotier/e3918db4832a3056/3af4fd5d50", nil))
+	if zeroTierLookup.Code != http.StatusOK || strings.Contains(zeroTierLookup.Body.String(), "elsemesh:private") || strings.Contains(zeroTierLookup.Body.String(), ownerID) {
+		t.Fatalf("ZeroTier address lookup listed the invite-only world: %d %s", zeroTierLookup.Code, zeroTierLookup.Body.String())
 	}
 }
 

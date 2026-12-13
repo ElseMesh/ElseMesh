@@ -152,15 +152,18 @@ less common “anyone with this link” invite carries the 16-bit player number
 and at least 128 random secret bits; `worldd` validates both against its
 server-side invite record. The player number is not authority by itself.
 
-The compact-ticket redesign is **40% done**: `worldd --new-world-id` creates
+The compact-ticket redesign is **60% done**: `worldd --new-world-id` creates
 the chosen fixed-width ID, and `i3-` bearer tickets now encode that ID, the
 optional private locator, player number, owner pin, and bearer secret. Browser
 parsing tries the private route first and retains WorldID resolver fallback.
 The local `directoryd` now accepts route records for private worlds and returns
 only signed provider records from WorldID lookup. A world registers this route
 only after its first invite has been created; the registration persists after
-the bearer ticket expires. The production Worker
-behavior and a live end-to-end invite still need verification. The fixed
+the bearer ticket expires. The Cloudflare Worker now accepts non-discoverable
+world announcements for exact WorldID lookups while omitting them from the
+broader ZeroTier NodeID lookup. Unit coverage exists for the Worker and the
+`worldd` publisher, but deployment and a live end-to-end invite still need
+verification. The fixed
 WorldID is 8 random bytes, rendered as
 `elsemesh:` plus 16 lowercase hex digits. The 47-byte bearer payload has a
 one-byte mode, 8-byte WorldID, 4-byte optional private locator, 2-byte player

@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -970,6 +972,72 @@ func TestFailoverProviderWaitsForOwnerWindowBeforeDiscovery(t *testing.T) {
 	case <-maintained:
 	case <-time.After(time.Second):
 		t.Fatal("failover authority maintainer did not stop after cancellation")
+	}
+}
+
+func TestInviteOnlyWorldPublishesResolverRouteWithoutPublicDiscovery(t *testing.T) {
+	d := presenceTestDaemon(t)
+	d.world.Discoverable = false
+	manifestDocument, err := signDocument(manifestProtocol, d.world, d.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.manifest = manifestDocument
+	d.inviteDataDir = t.TempDir()
+	announced := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/announce" {
+			http.Error(w, "unexpected route", http.StatusNotFound)
+			return
+		}
+		var announcement map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&announcement); err != nil {
+			http.Error(w, "invalid announcement", http.StatusBadRequest)
+			return
+		}
+		var document signedDocument
+		if err := json.Unmarshal(announcement["manifest"], &document); err != nil {
+			http.Error(w, "missing manifest", http.StatusBadRequest)
+			return
+		}
+		var payload worldManifest
+		if err := json.Unmarshal(document.Payload, &payload); err != nil || payload.Discoverable {
+			http.Error(w, "private-world manifest was changed", http.StatusBadRequest)
+			return
+		}
+		select {
+		case announced <- struct{}{}:
+		default:
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+	d.directoryURL = server.URL
+	d.publicGateway = "https://owner.example"
+	ctx, cancel := context.WithCancel(context.Background())
+	d.ctx = ctx
+	defer cancel()
+	now := time.Now()
+	if _, err := createWorldInvite(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), 1, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	publisherDone := make(chan struct{})
+	go func() {
+		d.publishDirectory()
+		close(publisherDone)
+	}()
+	select {
+	case <-publisherDone:
+		t.Fatal("private-world resolver publisher stopped before sending its route")
+	case <-announced:
+	case <-time.After(5 * time.Second):
+		t.Fatal("private-world resolver publisher did not register its route")
+	}
+	cancel()
+	select {
+	case <-publisherDone:
+	case <-time.After(time.Second):
+		t.Fatal("private-world resolver publisher did not stop after cancellation")
 	}
 }
 

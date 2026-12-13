@@ -508,7 +508,8 @@ func (d *directory) handleZeroTier(w http.ResponseWriter, r *http.Request) {
 	providers := make([]provider, 0)
 	for _, entry := range d.entries {
 		var node nodePayload
-		if entry.ExpiresAt > now.Unix() && json.Unmarshal(entry.Node.Payload, &node) == nil && node.ZeroTierNodeID == parts[1] && node.ZeroTierNetworkID == parts[0] {
+		var manifest manifestPayload
+		if entry.ExpiresAt > now.Unix() && json.Unmarshal(entry.Node.Payload, &node) == nil && json.Unmarshal(entry.Manifest.Payload, &manifest) == nil && manifest.Discoverable && node.ZeroTierNodeID == parts[1] && node.ZeroTierNetworkID == parts[0] {
 			providers = append(providers, entry)
 		}
 	}
