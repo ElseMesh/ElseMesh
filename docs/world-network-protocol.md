@@ -155,11 +155,11 @@ The compact-ticket redesign is **0% done**. It must support direct ZeroTier
 access plus public resolver fallback without putting either the ZeroTier
 network ID or ZeroTier NodeID in the invite. Encode the two-byte host portion
 of `172.22.0.0/16` and two-byte `worldd` TCP port as the optional four-byte
-private locator. Use the world's persistent WorldID for resolver lookup; do
-not substitute the ZeroTier NodeID for the WorldID. The current WorldID is a
-variable-length human-readable string, so it cannot be serialized as the
-proposed five-byte field; define the permanent fixed-width WorldID format
-before implementing that encoding. The subnet prefix and shared network ID
+private locator. Use the world's persistent 8-byte WorldID for resolver
+lookup; do not substitute the ZeroTier NodeID for the WorldID. The current
+WorldID is a variable-length human-readable string, so define the permanent
+fixed-width WorldID format before implementing that encoding. The subnet
+prefix and shared network ID
 come from ElseMesh configuration. A version/mode header
 distinguishes ticket types. “Anyone with this link” tickets retain their
 24-hour bearer secret; identity-required tickets omit that secret and player

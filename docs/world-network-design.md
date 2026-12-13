@@ -737,28 +737,25 @@ private locator lets a browser whose device is already on the shared network
 try `worldd` directly before making a resolver request.
 
 The same invite must continue to work for a browser outside ZeroTier. For that
-fallback, the ticket needs the world's five-byte ZeroTier HostID, which is the
-resolver's current node lookup key. It is not a five-byte `worldId`: actual
-world IDs are manifest identifiers, and the signed provider record and world
-manifest establish which world the host serves. Keep the stable HostID even
-when embedding the short-lived managed IPv4 locator, because managed IPs can
-change or be reassigned. The client tries the encoded private address first
-only when its connection succeeds and the peer/world identity is verified;
-otherwise it resolves the HostID and uses the signed provider record. Do not
-send a bearer ticket to an unverified endpoint. A valid shared-network route
-should avoid the resolver entirely; a public-only route uses it as fallback.
-The resolver remains outside the world-data path.
+fallback, the ticket carries the world's persistent 8-byte WorldID, which the
+resolver maps to current provider records. It must not carry a ZeroTier
+HostID/NodeID or network ID. The private IPv4 locator may change or be
+reassigned, so it is only a direct-connection hint; the client verifies the
+signed provider and world identity before sending the bearer ticket. If the
+direct route fails, it resolves the WorldID and uses the signed provider
+record. A valid shared-network route should avoid the resolver; a public-only
+route uses it as fallback. The resolver remains outside the world-data path.
 
 Use a versioned binary ticket with canonical base64url text and fixed-width
 fields. With a one-byte version/mode header, a public 24-hour bearer invite
-that supports both routes needs 28 bytes: 5 for HostID, 4 for the private
+that supports both routes needs 31 bytes: 8 for WorldID, 4 for the private
 IPv4 suffix and port, 2 for the player number, 16 for the random secret, and 1
-for the header. That encodes to 38 base64url characters before the fixed
+for the header. That encodes to 42 base64url characters before the fixed
 `?invite=` URL prefix. `worldd` checks the player number against the
 server-side invite record after validating the secret; the number is not
-authority by itself. A pre-bound identity invite can use the same 5-byte
-HostID, optional 4-byte direct locator, and 1-byte header, with no player
-number or bearer secret: 10 bytes (14 base64url characters) when both routes
+authority by itself. A pre-bound identity invite can use the same 8-byte
+WorldID, optional 4-byte direct locator, and 1-byte header, with no player
+number or bearer secret: 13 bytes (18 base64url characters) when both routes
 are included. The header distinguishes an authentication-required invite from
 a bearer invite; the world-side player record determines which registered
 identities can claim it. Keep
