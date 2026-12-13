@@ -165,20 +165,20 @@ packet or a physical UDP endpoint with a NodeID.
 The ElseMesh ZeroTier network is public membership. It encrypts and
 authenticates overlay traffic, but membership alone is not player authorization.
 Each hosted world must use its own persistent embedded ZeroTier identity, so
-the world's `worldd` HostID is its current invite resolver key, not the
-world's permanent identity. Do not share one `--zerotier-data` directory
-between worldd instances. A versioned `i2-` invite currently contains the
-10-hex HostID, owner PeerID hash, and a 128-bit random secret; it never
-contains the ZeroTier network ID or an embedded signed node record. Replacing
-the HostID with the persistent WorldID and adding an optional four-byte
-private IPv4-plus-port locator remain roadmap work. The configured HTTPS
-resolver returns current signed provider records and carries no world data.
+the world's `worldd` HostID is its current overlay identity, not the world's
+permanent identity. Do not share one `--zerotier-data` directory between
+worldd instances. A versioned `i3-` invite contains the persistent 8-byte
+WorldID, owner PeerID hash, 128-bit random secret, player number, and optional
+four-byte private IPv4-plus-port locator; it never contains the ZeroTier
+NodeID or network ID. The configured HTTPS resolver returns current signed
+provider records by WorldID and carries no world data.
 `worldd` stores a SHA-256 verifier, player number, expiry,
 revocation state, and optional world-scoped account identity. The default
 ticket expiry is 24 hours. Create one from the destination world's persistent
 data directory with `worldd --create-invite PLAYER_NUMBER`; it prints the
-`https://elsemesh.org/?invite=` URL. The daemon must have joined ZeroTier once
-so its stable HostID is available for current ticket creation.
+`https://elsemesh.org/?invite=` URL. A private locator can be included with
+`--invite-private-ipv4` and `--invite-private-port`; otherwise the client uses
+the WorldID resolver route.
 
 Google account binding requires `--accountd-url` on `worldd` and accountd
 configuration in the browser app. `accountd` remains a separate process and is

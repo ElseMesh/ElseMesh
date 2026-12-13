@@ -42,7 +42,7 @@ import (
 
 const worldProtocol protocol.ID = "/elsemesh/world/1.0.0"
 const worldDHTProtocolPrefix = "/elsemesh/kad/1.0.0"
-const directoryRecordRefreshInterval = 30 * 24 * time.Hour
+const directoryRecordRefreshInterval = 29 * 24 * time.Hour
 
 var buildRevision = "development"
 
@@ -152,6 +152,8 @@ func run() error {
 	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
 	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "bearer lifetime for --create-invite (maximum 24 hours)")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
+	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "optional 172.22.0.0/16 gateway address encoded in a new invite")
+	invitePrivatePort := flag.Uint("invite-private-port", 0, "optional worldd TCP port paired with --invite-private-ipv4")
 	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
 	visitorPlayerNumber := flag.Int("visitor-player-number", -1, "world-local player number used with --register-visitor-subject")
 	visitorExpiresIn := flag.Duration("visitor-expires-in", 24*time.Hour, "initial claim window for --register-visitor-subject")
@@ -170,7 +172,7 @@ func run() error {
 	webTransportCert := flag.String("webtransport-tls-cert", "", "TLS certificate for the optional WebTransport listener")
 	webTransportKey := flag.String("webtransport-tls-key", "", "TLS private key for the optional WebTransport listener")
 	publicGateway := flag.String("public-gateway", "", "public HTTPS/WSS gateway origin included in signed node records")
-	directoryURL := flag.String("directory-url", "", "optional HTTPS ElseMesh directory service URL for publishing this discoverable node")
+	directoryURL := flag.String("directory-url", "", "optional HTTPS resolver URL; publishes this private world's route after its first invite is created")
 	rendezvous := flag.Bool("rendezvous", false, "connect to the directory's signaling-only WebRTC rendezvous (requires embedded ZeroTier and --directory-url)")
 	var allowedBrowserOriginsFlags stringFlags
 	var webrtcSTUNServers stringFlags
@@ -263,13 +265,25 @@ func run() error {
 		return nil
 	}
 	if *createInviteNumber >= 0 {
-		if *createInviteNumber > 0xffff || *inviteExpiresIn <= 0 || *inviteExpiresIn > worldInviteMaxLifetime {
-			return errors.New("--create-invite requires a player number from 0 to 65535 and --invite-expires-in from 1 second to 24 hours")
+		if *createInviteNumber == 0 || *createInviteNumber > 0xffff || *inviteExpiresIn <= 0 || *inviteExpiresIn > worldInviteMaxLifetime {
+			return errors.New("--create-invite requires a player number from 1 to 65535 and --invite-expires-in from 1 second to 24 hours")
+		}
+		if (*invitePrivateIPv4 == "") != (*invitePrivatePort == 0) || *invitePrivatePort > 0xffff {
+			return errors.New("--invite-private-ipv4 and --invite-private-port must be provided together")
+		}
+		if *invitePrivateIPv4 != "" {
+			address := net.ParseIP(*invitePrivateIPv4).To4()
+			if address == nil || address[0] != 172 || address[1] != 22 || address[2] == 0 && address[3] == 0 || address[2] == 255 && address[3] == 255 {
+				return errors.New("--invite-private-ipv4 must be a usable address in 172.22.0.0/16")
+			}
 		}
 		base, parseErr := url.Parse(*inviteBaseURL)
 		if parseErr != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.Path != "" && base.Path != "/" {
 			return errors.New("--invite-base-url must be a root HTTPS URL without credentials, path, query, or fragment")
 		}
+	}
+	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *invitePrivatePort != 0) {
+		return errors.New("--invite-private-ipv4 and --invite-private-port require --create-invite")
 	}
 	if *registerVisitorSubject != "" && (!validWorldVisitorSubject(*registerVisitorSubject) || *visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0) {
 		return errors.New("--register-visitor-subject requires a world-scoped sha256 identity, --visitor-player-number from 0 to 65535, and a positive --visitor-expires-in duration")
@@ -419,12 +433,19 @@ func run() error {
 		return err
 	}
 	if *createInviteNumber >= 0 {
-		zeroTierNodeID, readErr := readZeroTierNodeID(*zeroTierDataDir)
-		if readErr != nil {
-			return readErr
+		document, loadErr := loadWorldManifest(*manifestPath, *dataDir, *worldName, localID.String(), key, "", nil)
+		if loadErr != nil {
+			return fmt.Errorf("load invite world manifest: %w", loadErr)
 		}
 		now := time.Now()
-		code, inviteErr := createWorldInvite(*dataDir, zeroTierNodeID, localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now)
+		world, decodeErr := decodeManifest(document, localID.String(), now)
+		if decodeErr != nil {
+			return fmt.Errorf("invite world manifest: %w", decodeErr)
+		}
+		if !isCompactWorldID(world.WorldID) {
+			return errors.New("invite world manifest must use an 8-byte persistent WorldID; assign one in world-source.json and rebuild the manifest")
+		}
+		code, inviteErr := createWorldInviteWithRoute(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*invitePrivatePort), localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now)
 		if inviteErr != nil {
 			return inviteErr
 		}
@@ -1183,11 +1204,11 @@ func applyRegionProviderSelection(manifest *worldManifest, descriptor *dynamicRe
 }
 
 func newStarterManifest(title, owner string) worldManifest {
-	var random [8]byte
-	if _, err := rand.Read(random[:]); err != nil {
+	worldID, err := newCompactWorldID(rand.Reader)
+	if err != nil {
 		panic(err)
 	}
-	return worldManifest{Protocol: manifestProtocol, WorldID: fmt.Sprintf("elsemesh:%x", random[:]), OwnerPeerID: owner, AuthorityPeerID: owner, AuthorityEpoch: 1, Version: 1, Title: title,
+	return worldManifest{Protocol: manifestProtocol, WorldID: worldID, OwnerPeerID: owner, AuthorityPeerID: owner, AuthorityEpoch: 1, Version: 1, Title: title,
 		Rules: worldRules{Gravity: 1, MaxVisitors: 128, SpawnRadius: 8, AvatarComplexity: 20000, PhysicsProfile: "elsemesh-default", Movement: &movementRules{WalkSpeed: 3, SprintSpeed: 6.2, JumpSpeed: 4.6}}, Assets: []assetRef{}, Objects: []worldObject{}, Portals: []portal{}, UpdatedAt: time.Now().Unix()}
 }
 
@@ -1331,14 +1352,42 @@ func (d *daemon) maintainFailoverAuthority() {
 }
 
 func (d *daemon) waitForWorldAnnouncement() bool {
+	return d.waitForWorldReadiness(true)
+}
+
+func (d *daemon) waitForDirectoryPublication() bool {
+	return d.waitForWorldReadiness(false)
+}
+
+func (d *daemon) waitForInviteResolverRegistration() bool {
+	for d.ctx.Err() == nil {
+		registeredAt, err := worldInviteResolverRegistrationTime(d.inviteDataDir)
+		if err == nil && !registeredAt.IsZero() {
+			return true
+		}
+		if err != nil {
+			log.Printf("waiting to register with resolver: could not read invite state: %v", err)
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-d.ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+	}
+	return false
+}
+
+func (d *daemon) waitForWorldReadiness(requireDiscoverable bool) bool {
 	for d.ctx.Err() == nil {
 		now := time.Now()
-		if d.canAnnounceWorld(now) {
+		if d.canServeWorldDiscovery(now) && (!requireDiscoverable || d.world.Discoverable) {
 			return true
 		}
 		delay := failoverCheckDelay(d.world, d.host.ID().String(), nil, now)
 		if delay <= 0 {
-			if !d.world.Discoverable || !d.canServeAssets(now) || d.hasCompleteAssets() {
+			if requireDiscoverable && !d.world.Discoverable || !d.canServeAssets(now) || d.hasCompleteAssets() {
 				return false
 			}
 			delay = 5 * time.Second
@@ -1426,11 +1475,7 @@ func privateZeroTierAddress(address net.IP) bool {
 }
 
 func (d *daemon) publishDirectory() {
-	if !d.world.Discoverable {
-		log.Printf("directory publishing skipped: world %s is not marked discoverable", d.world.WorldID)
-		return
-	}
-	if !d.waitForWorldAnnouncement() {
+	if !d.waitForInviteResolverRegistration() || !d.waitForDirectoryPublication() {
 		return
 	}
 	client := &http.Client{Timeout: 15 * time.Second}

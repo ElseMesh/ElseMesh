@@ -187,7 +187,7 @@ func (d *daemon) inviteAdmissionClaimKey(token, presenceKey string, now time.Tim
 }
 
 func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerResponse, error) {
-	if d.inviteDataDir == "" || d.zeroTierNodeID == "" || request.presenceKey == "" {
+	if d.inviteDataDir == "" || request.presenceKey == "" {
 		return peerResponse{}, errors.New("invite_invalid")
 	}
 	providerSubject := ""
@@ -233,12 +233,12 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 			return peerResponse{}, proofErr
 		}
 		visitorKeyFingerprint = visitorKey
-		playerNumber, identityAuthenticated, err = bindWorldInviteCredentialWithAdditional(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, visitorKey, now)
+		playerNumber, identityAuthenticated, err = bindWorldInviteCredentialWithAdditional(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, visitorKey, now)
 	} else if visitorSubject != "" {
-		playerNumber, err = bindWorldInviteVisitorWithAdditional(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, now)
+		playerNumber, err = bindWorldInviteVisitorWithAdditional(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, additionalSubject, now)
 		identityAuthenticated = err == nil
 	} else {
-		playerNumber, contentExpiresAt, err = validateWorldInviteContent(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), request.InviteTicket, "", now)
+		playerNumber, contentExpiresAt, err = validateWorldInviteContent(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, "", now)
 	}
 	if err != nil {
 		return peerResponse{}, errors.New("invite_invalid")

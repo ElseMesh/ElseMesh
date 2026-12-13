@@ -27,15 +27,16 @@ different built-in world package.
 The route format and lookup path are in the
 [invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
 For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` creates a
-versioned `i2-` ticket and prints a `https://elsemesh.org/?invite=...` URL.
-The default lifetime is 24 hours; the current ticket contains the stable
-ZeroTier HostID, an owner PeerID hash, and a random 128-bit secret, while `worldd` stores its SHA-256 verifier,
-player number, expiry, revocation state, and optional bound account identity.
-The resolver looks up the HostID and returns current signed provider records;
-it does not redeem tickets or carry world data. The ticket never contains the
-ZeroTier network ID or an embedded signed node record. Replacing the HostID
-with the persistent WorldID and adding an optional four-byte private locator
-remain roadmap work.
+versioned `i3-` ticket and prints a `https://elsemesh.org/?invite=...` URL.
+The default lifetime is 24 hours. Its 47-byte payload contains an 8-byte
+persistent WorldID, optional 4-byte private IPv4-plus-port locator, 16-bit
+player number, 16-byte owner PeerID fingerprint, and 16-byte random secret,
+plus a one-byte mode header. It contains neither a ZeroTier NodeID nor network
+ID. The browser verifies the owner-signed provider record before sending the
+secret. `worldd` stores only its SHA-256 verifier, player number, expiry,
+revocation state, and optional bound account identity. The resolver looks up
+the persistent WorldID and returns current signed provider records; it does
+not redeem tickets or carry world data.
 
 Provider account binding requires the host to enable `accountd` and `worldd` to
 point to its loopback listener. The client can use the connected world's
@@ -110,14 +111,15 @@ invite's 24-hour lifetime. The example
 starts `cloudflared` first, passes its generated HTTPS origin to `worldd`, and
 stops/restarts both together if either exits. A restart can produce a different
 hostname; `worldd` then republishes its signed provider record under the same
-HostID, so the invite's directory lookup can find the current gateway. Links
+WorldID, so the invite's directory lookup can find the current gateway. Links
 that already resolved the previous hostname may need to retry discovery. This
 supervision does not provide an uptime guarantee: Quick Tunnels are temporary
 testing endpoints, and Cloudflare documents that they have no uptime
 guarantee. On 2026-12-06, the service-managed tunnel's current hostname and
-resolver record returned HTTP 200 from `pi3`; a request to the superseded
-hostname returned error 1033. This verifies fresh HostID lookup across
-networks, not 24-hour availability or the WebRTC data path. Do not rely on a
+provider record returned HTTP 200 from `pi3`; a request to the superseded
+hostname returned error 1033. That was a reachability check of the then-current
+HostID-indexed resolver path, not 24-hour availability or the WebRTC data path.
+The current invite ticket uses WorldID lookup. Do not rely on a
 Quick Tunnel as the sole route for an invite until independent visitors can
 reach it reliably throughout the invite window. Use a stable named tunnel for
 deployments that need a fixed hostname. Keep the resolver and gateway service
@@ -138,8 +140,15 @@ closed. See the [wire contract](world-network-protocol.md#invitation-admission-a
 and [trusted-neighbor identity introduction](world-network-protocol.md#trusted-neighbor-identity-introduction).
 
 GitHub Pages serves the app files; it does not resolve a changing world
-address. The configured HTTPS resolver looks up the ticket's stable HostID and
-returns current signed provider records. For ordinary browser visitors, use a
+address. The configured HTTPS resolver looks up the ticket's stable WorldID
+and returns current signed provider records only. Private worlds may publish
+these route records for invite resolution even when public discovery is off,
+but only after the first invite is created. `worldd` persists that registration
+state and refreshes the route before its 30-day resolver expiry. A running
+daemon publishes within about one second of invite creation; an offline daemon
+publishes when it next starts. The lookup does not return the manifest, and `worldd` still gates all
+world content on admission. Production Worker support for these private route
+records remains to be verified. For ordinary browser visitors, use a
 stable HTTPS/WSS tunnel hostname to carry signaling to the owner-side gateway;
 the tunnel client connects outward, so the owner need not open an incoming
 router port. After signaling, WebRTC carries world data directly to `worldd`

@@ -220,7 +220,7 @@ const overlayInviteURL = new URL( createWorldInviteURL( {
 	nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://coast.tailnet-example.ts.net', directory: 'https://thruhold.org',
 } ) );
 const overlayRoute = decodeWorldInviteRoute( overlayInviteURL.searchParams.get( 'invite' ) );
-assert.equal( overlayRoute.get( 'ztNodeId' ), '3af4fd5d50', 'shared invites retain the ZeroTier HostID for Worker fallback' );
+assert.equal( overlayRoute.has( 'ztNodeId' ), false, 'shared invites never carry a ZeroTier NodeID' );
 assert.equal( overlayRoute.has( 'ztNetworkId' ), false, 'shared invites never serialize the ZeroTier network ID' );
 assert.equal( overlayRoute.has( 'gateway' ), false, 'HostID invites resolve current gateway data through the Worker' );
 assert.equal( overlayRoute.has( 'ztGateway' ), false, 'private gateway details are resolved after invite parsing' );
@@ -230,7 +230,7 @@ const workerOnlyInviteURL = new URL( createWorldInviteURL( {
 	pageURL: 'https://app.example/', worldId: 'elsemesh:coast', zeroTierNodeId: '3af4fd5d50', directory: 'https://thruhold.org',
 } ) );
 const workerOnlyRoute = decodeWorldInviteRoute( workerOnlyInviteURL.searchParams.get( 'invite' ) );
-assert.equal( workerOnlyRoute.get( 'ztNodeId' ), '3af4fd5d50', 'HostID-only invites remain usable without a private ZeroTier gateway' );
+assert.equal( workerOnlyRoute.has( 'ztNodeId' ), false, 'WorldID-based invites do not carry a ZeroTier NodeID' );
 assert.equal( workerOnlyRoute.has( 'ztNetworkId' ), false, 'HostID-only invites use the configured network for Worker lookup' );
 assert.equal( workerOnlyRoute.get( 'directory' ), 'https://thruhold.org', 'HostID-only invites preserve Worker discovery when no private route is provided' );
 assert.equal( workerOnlyRoute.has( 'ztGateway' ), false, 'a private gateway is optional for ZeroTier discovery' );

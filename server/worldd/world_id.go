@@ -27,5 +27,5 @@ func isCompactWorldID(value string) bool {
 	}
 	encoded := value[len(prefix):]
 	decoded, err := hex.DecodeString(encoded)
-	return err == nil && len(decoded) == compactWorldIDBytes && hex.EncodeToString(decoded) == encoded
+	return err == nil && len(decoded) == compactWorldIDBytes && encoded != "0000000000000000" && hex.EncodeToString(decoded) == encoded
 }

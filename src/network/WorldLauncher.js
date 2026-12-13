@@ -62,10 +62,9 @@ function validGateway( value, page ) {
 	}
 }
 
-function normalizedWorldURL( { pageURL, worldId, zeroTierNodeId = '', nodeId = '', gateway = '', providers = [], directory = '' } ) {
+function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', providers = [], directory = '' } ) {
 	const page = appPageURL( pageURL );
-	if ( ! isWorldID( worldId ) && ! ( ! worldId && /^[0-9a-f]{10}$/i.test( zeroTierNodeId ) ) ) throw new Error( 'Invite does not contain a valid ThruHold ID or ZeroTier node ID' );
-	if ( zeroTierNodeId && ! /^[0-9a-f]{10}$/i.test( zeroTierNodeId ) ) throw new Error( 'Invite contains an invalid ZeroTier node ID' );
+	if ( ! isWorldID( worldId ) ) throw new Error( 'Invite does not contain a valid WorldID' );
 	const candidates = providers.length ? providers : nodeId && gateway ? [ { nodeId, gateway } ] : [];
 	if ( candidates.length > 8 ) throw new Error( 'Invite contains too many gateway candidates' );
 	for ( const candidate of candidates ) {
@@ -78,13 +77,8 @@ function normalizedWorldURL( { pageURL, worldId, zeroTierNodeId = '', nodeId = '
 		const directoryURL = new URL( directory );
 		if ( directoryURL.protocol !== 'https:' || directoryURL.username || directoryURL.password || ! [ '', '/' ].includes( directoryURL.pathname ) || directoryURL.search || directoryURL.hash ) throw new Error( 'Invite contains an invalid directory URL' );
 	}
-	if ( zeroTierNodeId && ! directory && ! candidates.length ) throw new Error( 'A ZeroTier node ID requires an HTTPS world resolver or public provider route' );
-	if ( worldId ) page.searchParams.set( 'worldId', worldId );
-	else page.searchParams.delete( 'worldId' );
-	page.searchParams.delete( 'ztNodeId' );
-	page.searchParams.delete( 'ztGateway' );
-	page.searchParams.delete( 'ztNodeRecord' );
-	if ( zeroTierNodeId ) page.searchParams.set( 'ztNodeId', zeroTierNodeId.toLowerCase() );
+	page.searchParams.set( 'worldId', worldId );
+	for ( const key of [ 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ] ) page.searchParams.delete( key );
 	page.searchParams.delete( 'nodeId' );
 	page.searchParams.delete( 'gateway' );
 	for ( const candidate of candidates ) {
@@ -109,10 +103,7 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 		if ( ! resolver ) throw new Error( 'No ThruHold resolver is configured; paste a full invite URL or configure worldResolver in elsemesh-config.js' );
 		return normalizedWorldURL( { pageURL: page.href, worldId: input, directory: resolver } ).href;
 	}
-	if ( /^[0-9a-f]{10}$/i.test( input ) ) {
-		if ( ! resolver ) throw new Error( 'No ZeroTier resolver is configured; configure worldResolver in elsemesh-config.js first' );
-		return normalizedWorldURL( { pageURL: page.href, zeroTierNodeId: input, directory: resolver } ).href;
-	}
+	if ( /^[0-9a-f]{10}$/i.test( input ) ) throw new Error( 'A ZeroTier NodeID is not a WorldID; use the persistent WorldID from the world owner' );
 	let invite;
 	try {
 		invite = new URL( input, page );
@@ -124,7 +115,7 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 	const inviteCodes = outerParams.getAll( 'invite' );
 	let params = outerParams;
 	if ( inviteCodes.length ) {
-		if ( inviteCodes.length !== 1 || [ ...WORLD_INVITE_ROUTE_KEYS, 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => outerParams.has( key ) ) || outerParams.has( 'localProvider' ) || outerParams.has( 'localMap' ) ) throw new Error( 'Compact invites cannot be combined with separate world or local-provider route parameters' );
+		if ( inviteCodes.length !== 1 || [ ...WORLD_INVITE_ROUTE_KEYS, 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => outerParams.has( key ) ) || outerParams.has( 'localProvider' ) || outerParams.has( 'localMap' ) ) throw new Error( 'Compact invites cannot be combined with separate world or local-provider route parameters' );
 		if ( isWorldInviteTicketCode( inviteCodes[ 0 ] ) ) {
 			decodeWorldInviteTicket( inviteCodes[ 0 ] );
 			if ( ! resolver ) throw new Error( 'Compact invite tickets require the configured HTTPS Worker resolver' );
@@ -137,11 +128,10 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 	const nodeIds = params.getAll( 'nodeId' );
 	const gateways = params.getAll( 'gateway' );
 	if ( nodeIds.length !== gateways.length && ! ( nodeIds.length === 0 && gateways.length === 1 ) ) throw new Error( 'Invite provider IDs and gateways must be paired' );
-	if ( [ 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => params.has( key ) ) ) throw new Error( 'Invite routes must not contain ZeroTier network IDs or private node records' );
+	if ( [ 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => params.has( key ) ) ) throw new Error( 'Invite routes must not contain ZeroTier IDs or private node records' );
 	return normalizedWorldURL( {
 		pageURL: page.href,
 		worldId: params.get( 'worldId' ),
-		zeroTierNodeId: params.get( 'ztNodeId' ) || '',
 		providers: nodeIds.map( ( nodeId, index ) => ( { nodeId, gateway: gateways[ index ] } ) ),
 		gateway: nodeIds.length ? '' : gateways[ 0 ] || '',
 		directory: params.get( 'directory' ) || resolver,

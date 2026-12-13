@@ -109,10 +109,11 @@ subject to destination admission. A portal may admit visitors without codes
 where permitted, but cannot bypass a destination's invitation requirement.
 
 The public entry point is an ElseMesh invitation URL such as
-`https://elsemesh.org/?invite=<ticket>`. The current versioned `i2-` ticket
-contains the owner's 10-hex ZeroTier HostID, a truncated owner PeerID hash,
-and a cryptographically random 128-bit secret. It never contains a ZeroTier
-network ID or an embedded signed node record. `worldd` stores only a SHA-256 verifier with the player number,
+`https://elsemesh.org/?invite=<ticket>`. The current versioned `i3-` ticket
+contains the persistent WorldID, optional private locator, player number,
+truncated owner PeerID hash, and a cryptographically random 128-bit secret.
+It never contains a ZeroTier NodeID, network ID, or embedded signed node
+record. `worldd` stores only a SHA-256 verifier with the player number,
 expiration, revocation state, optional world-scoped provider subject, and the
 fingerprint of a browser key linked to that verified identity. The default
 ticket lifetime is 24 hours; an owner may choose a shorter period but cannot
@@ -151,46 +152,46 @@ less common “anyone with this link” invite carries the 16-bit player number
 and at least 128 random secret bits; `worldd` validates both against its
 server-side invite record. The player number is not authority by itself.
 
-The compact-ticket redesign is **5% done**: `worldd --new-world-id` now
-generates the chosen fixed-width ID, but manifests, resolver lookups, and
-invite tickets do not yet use it. The redesign must support direct ZeroTier
-access plus public resolver fallback without putting either the ZeroTier
-network ID or ZeroTier NodeID in the invite. Encode the two-byte host portion
-of `172.22.0.0/16` and two-byte `worldd` TCP port as the optional four-byte
-private locator. Use the world's persistent 8-byte WorldID for resolver
-lookup; do not substitute the ZeroTier NodeID for the WorldID. The current
-WorldID is a variable-length human-readable string, so define the permanent
-fixed-width WorldID format before implementing that encoding. The subnet
-prefix and shared network ID
-come from ElseMesh configuration. A version/mode header
-distinguishes ticket types. “Anyone with this link” tickets retain their
-24-hour bearer secret; identity-required tickets omit that secret and player
-number and select a player only after verified identity matching. Verify the
-target daemon and signed world identity before sending any bearer secret to an
-encoded private address. Keep provider identifiers, emails, and authentication
-credentials out of the ticket.
+The compact-ticket redesign is **40% done**: `worldd --new-world-id` creates
+the chosen fixed-width ID, and `i3-` bearer tickets now encode that ID, the
+optional private locator, player number, owner pin, and bearer secret. Browser
+parsing tries the private route first and retains WorldID resolver fallback.
+The local `directoryd` now accepts route records for private worlds and returns
+only signed provider records from WorldID lookup. A world registers this route
+only after its first invite has been created; the registration persists after
+the bearer ticket expires. The production Worker
+behavior and a live end-to-end invite still need verification. The fixed
+WorldID is 8 random bytes, rendered as
+`elsemesh:` plus 16 lowercase hex digits. The 47-byte bearer payload has a
+one-byte mode, 8-byte WorldID, 4-byte optional private locator, 2-byte player
+number, 16-byte owner PeerID fingerprint, and 16-byte random secret. It
+encodes to 63 base64url characters plus the `i3-` prefix. The private locator
+stores the two host octets of `172.22.0.0/16` and the `worldd` TCP port. The
+owner pin lets the browser verify the signed target before sending the
+bearer secret. The network ID comes from ElseMesh configuration. Identity-
+required invites remain separate and select a player only after verified
+identity matching. Keep provider identities and credentials out of the
+ticket.
 
-For current `i2-` links, the configured HTTPS resolver uses the HostID in the
-ticket to find current provider routing information; the browser then
-connects to the selected provider. This is a current implementation detail
-that the compact-ticket redesign will replace with WorldID lookup. The
-resolver handles lookup/signaling only, while world data flows directly
-between the browser and `worldd`. The browser verifies the provider record
-and owner-signed manifest before accepting content. Keep provider credentials
-and contact details out of the URL. Admission happens on the world
-connection, not on link-preview GETs; the client removes the ticket from
-browser history after parsing it.
+For `i3-` links, the browser tries the optional private IPv4-plus-port route
+first and verifies the signed node record and owner pin before sending the
+ticket secret. If direct access is unavailable, the configured HTTPS resolver
+looks up providers by the persistent WorldID. The resolver handles
+lookup/signaling only, while world data flows directly between the browser
+and `worldd`. The browser verifies the provider record and owner-signed
+manifest before accepting content. Keep provider credentials and contact
+details out of the URL. Admission happens on the world connection, not on
+link-preview GETs; the client removes the ticket from browser history after
+parsing it.
 
 ### Invite resolution and connection ports
 
-The current `i2-` invite contains no IP address, port, or ZeroTier network ID.
-Its ZeroTier HostID is looked up through the configured HTTPS resolver, which
-returns current signed provider records. The browser verifies a record, uses
-its world and gateway information to select a route, then connects to the
-provider. The resolver is not in the live content or simulation path. The
-compact-ticket redesign above adds a direct private IPv4-plus-port locator
-and uses the persistent WorldID for resolver fallback; it must not encode a
-ZeroTier HostID or network ID in the invite.
+The `i3-` bearer ticket contains no ZeroTier NodeID or network ID. It may
+include a private IPv4-plus-port locator for a direct attempt. The browser
+verifies the signed provider against the owner pin before disclosing the
+bearer secret. Otherwise the persistent WorldID is looked up through the
+configured HTTPS resolver, which returns current signed provider records.
+The resolver is not in the live content or simulation path.
 
 ```mermaid
 flowchart LR
@@ -212,7 +213,8 @@ flowchart LR
     CDN[HTTPS CDN<br/>future, admission-gated]
 
     Browser -->|GET app| Pages
-    Browser -->|GET HostID provider record| Resolver
+    Browser -->|GET private signed route metadata, before ticket disclosure| Worldd
+    Browser -->|GET WorldID provider records / WebRTC signaling| Resolver
     Resolver -->|signed PeerID, gateway and addresses| Browser
     Browser -->|HTTPS/WSS signaling and account API| Edge
     Edge -->|owner's outbound tunnel connection| Tunnel
@@ -280,8 +282,10 @@ ports; use a fixed port if those direct peer addresses must remain stable
 across restarts. The optional WebTransport listener has its own UDP port, and
 WebRTC may use its configured UDP port range. Those are transport endpoints,
 not fields in the invite. Provider records are signed locators with a 30-day
-directory lifetime. `worldd` publishes on startup, when signed provider data
-changes, and every 29 days to keep the entry alive. Changed data includes an
+directory lifetime. After invite-triggered registration, `worldd` publishes on
+startup, when signed provider data changes, and every 29 days to keep the entry
+alive. It does not publish an invite-resolution route before an invite exists.
+Changed data includes an
 advertised address, gateway, or authorization manifest. It does not send
 frequent periodic liveness refreshes. A stable port and gateway hostname avoid
 locator changes; if the public IP changes behind a stable tunnel hostname, the
@@ -385,7 +389,8 @@ it spatial access before the owner admits its presence.
 Direct browser access to a ZeroTier IP requires the browser's device to be a
 member of that ZeroTier network. A regular web page does not join ZeroTier
 merely by receiving an address; it uses the device's existing OS route. The
-current `i2-` invite uses the public provider/rendezvous route. It does not
+current `i3-` invite first attempts its optional private provider route, then
+uses the public provider/rendezvous route. It does not
 show ZeroTier onboarding before attempting that route. The UI offers ZeroTier help when the
 rendezvous answers but direct WebRTC fails, or when the public WebSocket path
 cannot be established after the resolver supplied a signed private ZeroTier
@@ -398,9 +403,10 @@ show this route-specific onboarding.
 Joining the overlay can help only if the visitor can join the same network
 and the invite supplies or can resolve a usable private gateway address on
 the shared ElseMesh network.
-Because the current `i2-` ticket contains a HostID but no address or port,
-resolving a private gateway currently depends on the HTTPS resolver. If that
-resolver is unreachable, ZeroTier onboarding alone cannot recover the missing route. The
+Because the private address and port are optional, resolving a public gateway
+or a missing private route depends on the HTTPS resolver. If that resolver is
+unreachable and no private locator is present, ZeroTier onboarding alone
+cannot recover the missing route. The
 ZeroTier help is presented as a fallback for this world's unreachable public
 path only when a private route is actually available or the rendezvous data
 path failed. The network ID must not appear anywhere in an invite, including

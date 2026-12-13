@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 )
 
 const testInviteOwnerPeerID = "12D3KooWtestpeeridentifier123456789012345"
+const testInviteWorldID = "elsemesh:0123456789abcdef"
 
 func TestWorldInviteTicketWireFormat(t *testing.T) {
 	secret := base64.RawURLEncoding.EncodeToString(make([]byte, worldInviteSecretBytes))
@@ -21,13 +23,13 @@ func TestWorldInviteTicketWireFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket := worldInviteTicket{ZeroTierNodeID: "8e23729743", OwnerPeerIDHash: ownerHash, Secret: secret}
+	ticket := worldInviteTicket{WorldID: testInviteWorldID, PlayerNumber: 42, OwnerPeerIDHash: ownerHash, Secret: secret}
 	code, err := encodeWorldInviteTicket(ticket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(code) != worldInviteCodeChars || code != worldInviteCodePrefix+ticket.ZeroTierNodeID+"-"+ownerHash+"-"+secret {
-		t.Fatalf("ticket code = %q (%d chars), want canonical v2 ticket", code, len(code))
+	if len(code) != worldInviteCodeChars || !strings.HasPrefix(code, worldInviteCodePrefix) {
+		t.Fatalf("ticket code = %q (%d chars), want canonical i3 ticket", code, len(code))
 	}
 	decoded, err := decodeWorldInviteTicket(code)
 	if err != nil || decoded != ticket {
@@ -46,7 +48,7 @@ func TestWorldInviteTicketAllowsBase64URLHyphensInsideFields(t *testing.T) {
 	if !strings.Contains(field, "-") {
 		t.Fatalf("test field %q does not contain a URL-safe hyphen", field)
 	}
-	ticket := worldInviteTicket{ZeroTierNodeID: "8e23729743", OwnerPeerIDHash: field, Secret: field}
+	ticket := worldInviteTicket{WorldID: testInviteWorldID, PlayerNumber: 42, OwnerPeerIDHash: field, Secret: field}
 	code, err := encodeWorldInviteTicket(ticket)
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +56,35 @@ func TestWorldInviteTicketAllowsBase64URLHyphensInsideFields(t *testing.T) {
 	decoded, err := decodeWorldInviteTicket(code)
 	if err != nil || decoded != ticket {
 		t.Fatalf("round-trip ticket %+v, %v; want %+v", decoded, err, ticket)
+	}
+}
+
+func TestWorldInviteTicketPrivateLocatorRoundTrips(t *testing.T) {
+	ownerHash, err := worldInviteOwnerFingerprint(testInviteOwnerPeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket := worldInviteTicket{
+		WorldID: testInviteWorldID, PrivateIPv4: "172.22.18.42", Port: 43127,
+		PlayerNumber: 42, OwnerPeerIDHash: ownerHash,
+		Secret: base64.RawURLEncoding.EncodeToString(make([]byte, worldInviteSecretBytes)),
+	}
+	code, err := encodeWorldInviteTicket(ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeWorldInviteTicket(code)
+	if err != nil || decoded != ticket {
+		t.Fatalf("private locator round-trip = %+v, %v; want %+v", decoded, err, ticket)
+	}
+	for _, invalid := range []worldInviteTicket{
+		{WorldID: testInviteWorldID, PrivateIPv4: "172.22.0.0", Port: 43127, PlayerNumber: 42, OwnerPeerIDHash: ownerHash, Secret: ticket.Secret},
+		{WorldID: testInviteWorldID, PrivateIPv4: "172.22.255.255", Port: 43127, PlayerNumber: 42, OwnerPeerIDHash: ownerHash, Secret: ticket.Secret},
+		{WorldID: testInviteWorldID, PrivateIPv4: "172.22.18.42", PlayerNumber: 42, OwnerPeerIDHash: ownerHash, Secret: ticket.Secret},
+	} {
+		if _, err := encodeWorldInviteTicket(invalid); err == nil {
+			t.Errorf("invalid ticket locator %+v was accepted", invalid)
+		}
 	}
 }
 
@@ -74,53 +105,95 @@ func TestInviteAdmittedResponseIncludesFalseIdentityAuthentication(t *testing.T)
 
 func TestWorldInviteBearerLifetimeCannotExceed24Hours(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	if _, err := createWorldInvite(filepath.Join(t.TempDir(), "world"), "8e23729743", testInviteOwnerPeerID, 1, now.Add(24*time.Hour+time.Second), now); err == nil {
+	dataDir := filepath.Join(t.TempDir(), "world")
+	if registeredAt, err := worldInviteResolverRegistrationTime(dataDir); err != nil || !registeredAt.IsZero() {
+		t.Fatalf("uninvited world resolver registration = %v, %v; want no registration", registeredAt, err)
+	}
+	if _, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 1, now.Add(24*time.Hour+time.Second), now); err == nil {
 		t.Fatal("world invite accepted a bearer lifetime longer than 24 hours")
 	}
-	if _, err := createWorldInvite(filepath.Join(t.TempDir(), "world"), "8e23729743", testInviteOwnerPeerID, 1, now.Add(24*time.Hour), now); err != nil {
+	if registeredAt, err := worldInviteResolverRegistrationTime(dataDir); err != nil || !registeredAt.IsZero() {
+		t.Fatalf("rejected invite enabled resolver registration = %v, %v; want no registration", registeredAt, err)
+	}
+	if _, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 1, now.Add(24*time.Hour), now); err != nil {
 		t.Fatalf("world invite rejected the maximum 24-hour bearer lifetime: %v", err)
+	}
+	if registeredAt, err := worldInviteResolverRegistrationTime(dataDir); err != nil || !registeredAt.Equal(now) {
+		t.Fatalf("created invite resolver registration = %v, %v; want %v", registeredAt, err, now)
+	}
+	if err := pruneExpiredWorldInvites(dataDir, now.Add(25*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if registeredAt, err := worldInviteResolverRegistrationTime(dataDir); err != nil || !registeredAt.Equal(now) {
+		t.Fatalf("expired invite cleared permanent resolver registration = %v, %v; want %v", registeredAt, err, now)
+	}
+}
+
+func TestWaitForInviteResolverRegistration(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dataDir := filepath.Join(t.TempDir(), "world")
+	d := &daemon{ctx: ctx, inviteDataDir: dataDir}
+	ready := make(chan bool, 1)
+	go func() { ready <- d.waitForInviteResolverRegistration() }()
+	select {
+	case <-ready:
+		t.Fatal("resolver registration became ready before the first invite")
+	case <-time.After(50 * time.Millisecond):
+	}
+	now := time.Now()
+	if _, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 1, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case registered := <-ready:
+		if !registered {
+			t.Fatal("resolver registration did not activate after invite creation")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("resolver registration did not observe the created invite")
 	}
 }
 
 func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "world")
 	now := time.Unix(1_800_000_000, 0)
-	code, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 42, now.Add(24*time.Hour), now)
+	code, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 42, now.Add(24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	number, err := validateWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", now.Add(time.Second))
+	number, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(time.Second))
 	if err != nil || number != 42 {
 		t.Fatalf("valid invite returned player %d, %v", number, err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729744", testInviteOwnerPeerID, code, "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
-		t.Fatalf("wrong HostID returned %v, want invite_invalid", err)
+	if _, err := validateWorldInvite(dataDir, "elsemesh:0123456789abcdee", testInviteOwnerPeerID, code, "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
+		t.Fatalf("wrong WorldID returned %v, want invite_invalid", err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID+"x", code, "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
+	if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID+"x", code, "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("wrong owner PeerID returned %v, want invite_invalid", err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, "invalid-ticket", "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
+	if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, "invalid-ticket", "", now.Add(2*time.Second)); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("malformed invite returned %v, want invite_invalid", err)
 	}
-	if _, err := bindWorldInviteVisitor(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:alice", now.Add(time.Second)); err != nil {
+	if _, err := bindWorldInviteVisitor(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "account:world:alice", now.Add(time.Second)); err != nil {
 		t.Fatalf("bind authenticated visitor: %v", err)
 	}
-	if _, err := bindWorldInviteVisitor(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:bob", now.Add(2*time.Second)); err == nil {
+	if _, err := bindWorldInviteVisitor(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "account:world:bob", now.Add(2*time.Second)); err == nil {
 		t.Fatal("invite was rebound to a different authenticated visitor")
 	}
-	if _, _, err := validateWorldInviteContent(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", now.Add(2*time.Second)); err == nil {
+	if _, _, err := validateWorldInviteContent(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(2*time.Second)); err == nil {
 		t.Fatal("bearer content authorization remained valid after identity linkage")
 	}
-	if number, _, err := validateWorldInviteContent(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:alice", now.Add(2*time.Second)); err != nil || number != 42 {
+	if number, _, err := validateWorldInviteContent(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "account:world:alice", now.Add(2*time.Second)); err != nil || number != 42 {
 		t.Fatalf("linked identity could not authorize content before ticket expiry: player=%d err=%v", number, err)
 	}
-	if number, err := validateWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:alice", now.Add(25*time.Hour)); err != nil || number != 42 {
+	if number, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "account:world:alice", now.Add(25*time.Hour)); err != nil || number != 42 {
 		t.Fatalf("bound visitor could not reuse expired invite: player=%d err=%v", number, err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:bob", now.Add(25*time.Hour)); err == nil || err.Error() != "invite_invalid" {
+	if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "account:world:bob", now.Add(25*time.Hour)); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("different visitor reused expired invite: %v", err)
 	}
-	if _, err := validateWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", now.Add(25*time.Hour)); err == nil || err.Error() != "invite_invalid" {
+	if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(25*time.Hour)); err == nil || err.Error() != "invite_invalid" {
 		t.Fatalf("bearer-only visitor reused expired invite: %v", err)
 	}
 	info, err := os.Stat(dataDir)
@@ -156,23 +229,23 @@ func TestWorldInviteCreateValidateExpiryAndIdentityBinding(t *testing.T) {
 func TestBrowserKeyCannotAuthenticateClaimedInvite(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "world")
 	now := time.Unix(1_800_000_000, 0)
-	code, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 9, now.Add(24*time.Hour), now)
+	code, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 9, now.Add(24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	keyA := "sha256:" + strings.Repeat("a", 64)
 	keyB := "sha256:" + strings.Repeat("b", 64)
 
-	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", keyA, now.Add(time.Second)); err != nil || player != 9 || authenticated {
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", keyA, now.Add(time.Second)); err != nil || player != 9 || authenticated {
 		t.Fatalf("valid bearer admission = player %d authenticated %t err %v", player, authenticated, err)
 	}
-	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", keyB, now.Add(2*time.Second)); err != nil || player != 9 || authenticated {
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", keyB, now.Add(2*time.Second)); err != nil || player != 9 || authenticated {
 		t.Fatalf("unexpired bearer admission on another browser = player %d authenticated %t err %v", player, authenticated, err)
 	}
-	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", keyA, now.Add(25*time.Hour)); err == nil {
+	if _, _, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", keyA, now.Add(25*time.Hour)); err == nil {
 		t.Fatal("browser key alone authenticated an expired invite")
 	}
-	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "account:world:alice", keyB, now.Add(25*time.Hour)); err == nil || player != 0 || authenticated {
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "account:world:alice", keyB, now.Add(25*time.Hour)); err == nil || player != 0 || authenticated {
 		t.Fatalf("unbound expired invite accepted a newly supplied account: player %d authenticated %t err %v", player, authenticated, err)
 	}
 }
@@ -180,29 +253,29 @@ func TestBrowserKeyCannotAuthenticateClaimedInvite(t *testing.T) {
 func TestBoundIdentityAllowsBrowserContinuityAndKeyReplacement(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "world")
 	now := time.Unix(1_800_000_000, 0)
-	code, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 10, now.Add(24*time.Hour), now)
+	code, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 10, now.Add(24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	keyA := "sha256:" + strings.Repeat("a", 64)
 	keyB := "sha256:" + strings.Repeat("b", 64)
 	subject := "account:world:alice"
-	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, subject, keyA, now.Add(time.Second)); err != nil || player != 10 || !authenticated {
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, subject, keyA, now.Add(time.Second)); err != nil || player != 10 || !authenticated {
 		t.Fatalf("account-bound admission = player %d authenticated %t err %v", player, authenticated, err)
 	}
-	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", keyA, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", keyA, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
 		t.Fatalf("previously linked browser key could not restore access: player %d authenticated %t err %v", player, authenticated, err)
 	}
-	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", keyB, now.Add(25*time.Hour)); err == nil {
+	if _, _, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", keyB, now.Add(25*time.Hour)); err == nil {
 		t.Fatal("an unlinked browser key authenticated the bound invite")
 	}
-	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, subject, keyB, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, subject, keyB, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
 		t.Fatalf("bound account could not restore access on a new browser: player %d authenticated %t err %v", player, authenticated, err)
 	}
-	if _, _, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", keyA, now.Add(25*time.Hour)); err == nil {
+	if _, _, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", keyA, now.Add(25*time.Hour)); err == nil {
 		t.Fatal("replaced browser key remained authorized")
 	}
-	if player, authenticated, err := bindWorldInviteCredential(dataDir, "8e23729743", testInviteOwnerPeerID, code, "", keyB, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
+	if player, authenticated, err := bindWorldInviteCredential(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", keyB, now.Add(25*time.Hour)); err != nil || player != 10 || !authenticated {
 		t.Fatalf("replacement browser key did not provide account continuity: player %d authenticated %t err %v", player, authenticated, err)
 	}
 }
@@ -251,11 +324,11 @@ func TestInviteClaimLinksAdditionalAuthenticatedIdentityAtomically(t *testing.T)
 	dataDir := t.TempDir()
 	accountSubject := "sha256:" + strings.Repeat("a", 64)
 	zeroTierSubject := "sha256:" + strings.Repeat("b", 64)
-	code, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 17, now.Add(time.Hour), now)
+	code, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 17, now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if player, err := bindWorldInviteVisitorWithAdditional(dataDir, "8e23729743", testInviteOwnerPeerID, code, accountSubject, zeroTierSubject, now.Add(time.Second)); err != nil || player != 17 {
+	if player, err := bindWorldInviteVisitorWithAdditional(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, accountSubject, zeroTierSubject, now.Add(time.Second)); err != nil || player != 17 {
 		t.Fatalf("claim account and ZeroTier identities: player=%d err=%v", player, err)
 	}
 	if player, err := bindWorldVisitorIdentity(dataDir, zeroTierSubject, "", now.Add(25*time.Hour)); err != nil || player != 17 {
@@ -267,14 +340,14 @@ func TestInviteClaimLinksAdditionalAuthenticatedIdentityAtomically(t *testing.T)
 	if err := bindWorldVisitorIdentityToPlayer(conflictDir, conflictingSubject, 99, now); err != nil {
 		t.Fatal(err)
 	}
-	conflictCode, err := createWorldInvite(conflictDir, "8e23729743", testInviteOwnerPeerID, 17, now.Add(time.Hour), now)
+	conflictCode, err := createWorldInvite(conflictDir, testInviteWorldID, testInviteOwnerPeerID, 17, now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bindWorldInviteVisitorWithAdditional(conflictDir, "8e23729743", testInviteOwnerPeerID, conflictCode, accountSubject, conflictingSubject, now.Add(time.Second)); err == nil {
+	if _, err := bindWorldInviteVisitorWithAdditional(conflictDir, testInviteWorldID, testInviteOwnerPeerID, conflictCode, accountSubject, conflictingSubject, now.Add(time.Second)); err == nil {
 		t.Fatal("ZeroTier identity was reassigned from its registered player")
 	}
-	if _, _, err := validateWorldInviteContent(conflictDir, "8e23729743", testInviteOwnerPeerID, conflictCode, "", now.Add(2*time.Second)); err != nil {
+	if _, _, err := validateWorldInviteContent(conflictDir, testInviteWorldID, testInviteOwnerPeerID, conflictCode, "", now.Add(2*time.Second)); err != nil {
 		t.Fatalf("failed identity association consumed the bearer invite: %v", err)
 	}
 }
@@ -309,13 +382,13 @@ func TestWorldInviteInvalidatesPreviousProtocol(t *testing.T) {
 func TestWorldInviteRejectsDuplicateActivePlayerAndRecoversExpired(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
-	if _, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 7, now.Add(time.Hour), now); err != nil {
+	if _, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 7, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 7, now.Add(2*time.Hour), now); err == nil {
+	if _, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 7, now.Add(2*time.Hour), now); err == nil {
 		t.Fatal("second active invite for one player number was accepted")
 	}
-	if _, err := createWorldInvite(dataDir, "8e23729743", testInviteOwnerPeerID, 7, now.Add(3*time.Hour), now.Add(2*time.Hour)); err != nil {
+	if _, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 7, now.Add(3*time.Hour), now.Add(2*time.Hour)); err != nil {
 		t.Fatalf("expired player invite could not be replaced: %v", err)
 	}
 }

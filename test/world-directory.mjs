@@ -172,7 +172,7 @@ try {
 	zeroTierConnector.close();
 	const zeroTierLookupsBeforeInvite = zeroTierLookups;
 	const resolverInviteURL = createWorldInviteURL( {
-		pageURL: 'https://elsemesh.org/', worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50',
+		pageURL: 'https://elsemesh.org/', worldId: 'elsemesh:directory-test',
 		directory: 'https://thruhold.org',
 	} );
 	const resolverInviteText = new URL( resolverInviteURL ).searchParams.get( 'invite' );
@@ -181,10 +181,10 @@ try {
 	assert.equal( resolverInvite.zeroTierGateway, '', 'the invite carries no private gateway URL or signed node record' );
 	const resolverInviteConnector = new WorldConnector( resolverInvite );
 	await resolverInviteConnector.getManifest();
-	assert.equal( resolverInviteConnector.nodeId, second.peerId, 'resolver discovery finds the signed provider for the invited ZeroTier HostID' );
-	assert.equal( resolverInviteConnector.gateway, 'http://10.147.20.4:43127' );
-	assert.equal( zeroTierLookups, zeroTierLookupsBeforeInvite + 1, 'resolver lookup supplies the current private route for an invite' );
-	assert.equal( directNodeRecordRequests, 0, 'the client uses the signed provider returned by the resolver without an embedded record' );
+	assert.equal( resolverInviteConnector.nodeId, second.peerId, 'WorldID resolver discovery finds the signed provider for the invite' );
+	assert.equal( resolverInviteConnector.gateway, 'https://online.example' );
+	assert.equal( zeroTierLookups, zeroTierLookupsBeforeInvite, 'WorldID invite resolution does not require the ZeroTier HostID endpoint' );
+	assert.equal( directNodeRecordRequests, 0, 'the invite carries no embedded signed node record' );
 	resolverInviteConnector.close();
 	assert.throws( () => new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',

@@ -148,7 +148,7 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	dataDir := t.TempDir()
 	d.inviteDataDir = dataDir
 	d.zeroTierNodeID = "8e23729743"
-	code, err := createWorldInvite(dataDir, d.zeroTierNodeID, d.host.ID().String(), 321, now.Add(time.Hour), now)
+	code, err := createWorldInvite(dataDir, d.world.WorldID, d.host.ID().String(), 321, now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestZeroTierAuthenticatedNodeAutomaticallyLinksInviteIdentity(t *testing.T)
 	d.zeroTierNodeID = "8e23729743"
 	now := time.Now()
 	const remoteNodeID = uint64(0x123456789a)
-	code, err := createWorldInvite(d.inviteDataDir, d.zeroTierNodeID, d.host.ID().String(), 27, now.Add(time.Hour), now)
+	code, err := createWorldInvite(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), 27, now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestPresenceBindsInviteToAuthenticatedWorldAccountAndAllowsExpiredReuse(t *
 	owner.accountdURL = accountd.URL
 	owner.zeroTierNodeID = "8e23729743"
 	now := time.Now()
-	code, err := createWorldInvite(owner.inviteDataDir, owner.zeroTierNodeID, owner.host.ID().String(), 321, now.Add(time.Hour), now)
+	code, err := createWorldInvite(owner.inviteDataDir, owner.world.WorldID, owner.host.ID().String(), 321, now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}

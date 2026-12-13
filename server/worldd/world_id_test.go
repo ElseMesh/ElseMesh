@@ -13,7 +13,7 @@ func TestNewCompactWorldID(t *testing.T) {
 	if value != "elsemesh:0123456789abcdef" || !isCompactWorldID(value) {
 		t.Fatalf("generated WorldID = %q; want canonical 8-byte WorldID", value)
 	}
-	for _, invalid := range []string{"elsemesh:0123456789abcde", "elsemesh:0123456789abcdef0", "elsemesh:0123456789abcdeF", "elsemesh:example-world"} {
+	for _, invalid := range []string{"elsemesh:0123456789abcde", "elsemesh:0123456789abcdef0", "elsemesh:0123456789abcdeF", "elsemesh:0000000000000000", "elsemesh:example-world"} {
 		if isCompactWorldID(invalid) {
 			t.Errorf("non-canonical WorldID %q was accepted", invalid)
 		}

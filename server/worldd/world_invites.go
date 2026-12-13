@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,20 +20,25 @@ import (
 )
 
 const (
-	worldInviteProtocol       = "elsemesh.world-invites/5"
+	worldInviteProtocol       = "elsemesh.world-invites/6"
+	previousWorldInviteV5     = "elsemesh.world-invites/5"
 	previousWorldInviteV4     = "elsemesh.world-invites/4"
 	previousWorldInviteV3     = "elsemesh.world-invites/3"
 	previousWorldInviteV2     = "elsemesh.world-invites/2"
 	worldInviteSecretBytes    = 16
 	worldInviteOwnerHashBytes = 16
-	worldInviteCodePrefix     = "i2-"
-	worldInviteCodeChars      = 59
+	worldInviteCodePrefix     = "i3-"
+	worldInviteTicketBytes    = 47
+	worldInviteCodeChars      = 66
 	worldInviteMaxBytes       = 4 << 20
 	worldInviteMaxLifetime    = 24 * time.Hour
 )
 
 type worldInviteTicket struct {
-	ZeroTierNodeID  string `json:"zeroTierNodeId"`
+	WorldID         string `json:"worldId"`
+	PrivateIPv4     string `json:"privateIPv4,omitempty"`
+	Port            uint16 `json:"port,omitempty"`
+	PlayerNumber    uint16 `json:"playerNumber"`
 	OwnerPeerIDHash string `json:"ownerPeerIdHash"`
 	Secret          string `json:"secret"`
 }
@@ -56,6 +63,7 @@ type worldVisitorIdentityRecord struct {
 
 type worldInviteStore struct {
 	Protocol          string                                `json:"protocol"`
+	ResolverCreatedAt int64                                 `json:"resolverCreatedAt,omitempty"`
 	Invites           map[string]worldInviteRecord          `json:"invites"`
 	Claims            map[string]worldInviteRecord          `json:"claims,omitempty"`
 	VisitorIdentities map[string]worldVisitorIdentityRecord `json:"visitorIdentities,omitempty"`
@@ -197,17 +205,17 @@ func worldInviteOwnerFingerprint(peerID string) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(digest[:worldInviteOwnerHashBytes]), nil
 }
 
-func inviteTicketMatchesHost(ticket worldInviteTicket, zeroTierNodeID, peerID string) bool {
+func inviteTicketMatchesWorld(ticket worldInviteTicket, worldID, peerID string) bool {
 	ownerHash, err := worldInviteOwnerFingerprint(peerID)
-	return err == nil && validZeroTierNodeID(zeroTierNodeID) &&
-		subtle.ConstantTimeCompare([]byte(ticket.ZeroTierNodeID), []byte(strings.ToLower(zeroTierNodeID))) == 1 &&
+	return err == nil && isCompactWorldID(worldID) && ticket.WorldID == worldID &&
 		subtle.ConstantTimeCompare([]byte(ticket.OwnerPeerIDHash), []byte(ownerHash)) == 1
 }
 
 func encodeWorldInviteTicket(ticket worldInviteTicket) (string, error) {
-	if !validZeroTierNodeID(ticket.ZeroTierNodeID) {
+	if !isCompactWorldID(ticket.WorldID) || ticket.PlayerNumber == 0 {
 		return "", errors.New("invalid world invite ticket fields")
 	}
+	worldID, _ := hex.DecodeString(strings.TrimPrefix(ticket.WorldID, "elsemesh:"))
 	ownerHash, err := base64.RawURLEncoding.Strict().DecodeString(ticket.OwnerPeerIDHash)
 	if err != nil || len(ownerHash) != worldInviteOwnerHashBytes || base64.RawURLEncoding.EncodeToString(ownerHash) != ticket.OwnerPeerIDHash {
 		return "", errors.New("invalid world invite owner fingerprint")
@@ -216,31 +224,69 @@ func encodeWorldInviteTicket(ticket worldInviteTicket) (string, error) {
 	if err != nil || len(secret) != worldInviteSecretBytes || base64.RawURLEncoding.EncodeToString(secret) != ticket.Secret {
 		return "", errors.New("invalid world invite secret")
 	}
-	return worldInviteCodePrefix + strings.ToLower(ticket.ZeroTierNodeID) + "-" + ticket.OwnerPeerIDHash + "-" + ticket.Secret, nil
+	var address net.IP
+	if ticket.PrivateIPv4 != "" {
+		address = net.ParseIP(ticket.PrivateIPv4).To4()
+		if address == nil || address[0] != 172 || address[1] != 22 || address[2] == 0 && address[3] == 0 || address[2] == 255 && address[3] == 255 || ticket.Port == 0 {
+			return "", errors.New("invalid private world invite locator")
+		}
+	} else if ticket.Port != 0 {
+		return "", errors.New("invalid private world invite locator")
+	}
+	payload := make([]byte, worldInviteTicketBytes)
+	payload[0] = 1 // bearer ticket mode
+	copy(payload[1:9], worldID)
+	if address != nil {
+		copy(payload[9:11], address[2:4])
+		binary.BigEndian.PutUint16(payload[11:13], ticket.Port)
+	}
+	binary.BigEndian.PutUint16(payload[13:15], ticket.PlayerNumber)
+	copy(payload[15:31], ownerHash)
+	copy(payload[31:47], secret)
+	return worldInviteCodePrefix + base64.RawURLEncoding.EncodeToString(payload), nil
 }
 
 func decodeWorldInviteTicket(code string) (worldInviteTicket, error) {
 	if len(code) != worldInviteCodeChars || !strings.HasPrefix(code, worldInviteCodePrefix) {
 		return worldInviteTicket{}, errors.New("invalid world invite ticket format")
 	}
-	zeroTierNodeID := code[len(worldInviteCodePrefix) : len(worldInviteCodePrefix)+10]
-	ownerStart := len(worldInviteCodePrefix) + 11
-	ownerEnd := ownerStart + 22
-	secretStart := ownerEnd + 1
-	if code[len(worldInviteCodePrefix)+10] != '-' || code[ownerEnd] != '-' || !validZeroTierNodeID(zeroTierNodeID) {
-		return worldInviteTicket{}, errors.New("invalid world invite ticket locator")
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(code, worldInviteCodePrefix))
+	if err != nil || len(payload) != worldInviteTicketBytes || base64.RawURLEncoding.EncodeToString(payload) != strings.TrimPrefix(code, worldInviteCodePrefix) || payload[0] != 1 {
+		return worldInviteTicket{}, errors.New("invalid world invite ticket payload")
 	}
-	ownerHash, secret := code[ownerStart:ownerEnd], code[secretStart:]
-	ticket := worldInviteTicket{ZeroTierNodeID: strings.ToLower(zeroTierNodeID), OwnerPeerIDHash: ownerHash, Secret: secret}
-	if _, err := encodeWorldInviteTicket(ticket); err != nil {
+	worldID := "elsemesh:" + hex.EncodeToString(payload[1:9])
+	privateIPv4 := ""
+	port := binary.BigEndian.Uint16(payload[11:13])
+	if payload[9] != 0 || payload[10] != 0 || port != 0 {
+		if port == 0 || payload[9] == 0 && payload[10] == 0 || payload[9] == 255 && payload[10] == 255 {
+			return worldInviteTicket{}, errors.New("invalid world invite private locator")
+		}
+		privateIPv4 = net.IPv4(172, 22, payload[9], payload[10]).String()
+	}
+	ticket := worldInviteTicket{
+		WorldID:         worldID,
+		PrivateIPv4:     privateIPv4,
+		Port:            port,
+		PlayerNumber:    binary.BigEndian.Uint16(payload[13:15]),
+		OwnerPeerIDHash: base64.RawURLEncoding.EncodeToString(payload[15:31]),
+		Secret:          base64.RawURLEncoding.EncodeToString(payload[31:47]),
+	}
+	if ticket.PlayerNumber == 0 {
+		return worldInviteTicket{}, errors.New("invalid world invite player number")
+	}
+	if encoded, err := encodeWorldInviteTicket(ticket); err != nil || encoded != code {
 		return worldInviteTicket{}, errors.New("invalid world invite ticket secret")
 	}
 	return ticket, nil
 }
 
-func createWorldInvite(dataDir, zeroTierNodeID, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {
-	if !validZeroTierNodeID(zeroTierNodeID) || !expiresAt.After(now) || expiresAt.Sub(now) > worldInviteMaxLifetime {
-		return "", errors.New("invalid world invite HostID or expiry; bearer lifetime must not exceed 24 hours")
+func createWorldInvite(dataDir, worldID, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {
+	return createWorldInviteWithRoute(dataDir, worldID, "", 0, ownerPeerID, playerNumber, expiresAt, now)
+}
+
+func createWorldInviteWithRoute(dataDir, worldID, privateIPv4 string, port uint16, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {
+	if !isCompactWorldID(worldID) || playerNumber == 0 || !expiresAt.After(now) || expiresAt.Sub(now) > worldInviteMaxLifetime {
+		return "", errors.New("invalid world invite WorldID or expiry; bearer lifetime must not exceed 24 hours")
 	}
 	ownerHash, err := worldInviteOwnerFingerprint(ownerPeerID)
 	if err != nil {
@@ -250,7 +296,7 @@ func createWorldInvite(dataDir, zeroTierNodeID, ownerPeerID string, playerNumber
 	if _, err := rand.Read(secret); err != nil {
 		return "", fmt.Errorf("create invite secret: %w", err)
 	}
-	ticket := worldInviteTicket{ZeroTierNodeID: strings.ToLower(zeroTierNodeID), OwnerPeerIDHash: ownerHash, Secret: base64.RawURLEncoding.EncodeToString(secret)}
+	ticket := worldInviteTicket{WorldID: worldID, PrivateIPv4: privateIPv4, Port: port, PlayerNumber: playerNumber, OwnerPeerIDHash: ownerHash, Secret: base64.RawURLEncoding.EncodeToString(secret)}
 	code, err := encodeWorldInviteTicket(ticket)
 	if err != nil {
 		return "", err
@@ -264,6 +310,9 @@ func createWorldInvite(dataDir, zeroTierNodeID, ownerPeerID string, playerNumber
 			}
 		}
 		store.Invites[key] = worldInviteRecord{PlayerNumber: playerNumber, CreatedAt: now.Unix(), ExpiresAt: expiresAt.Unix()}
+		if store.ResolverCreatedAt == 0 {
+			store.ResolverCreatedAt = now.Unix()
+		}
 		return nil
 	})
 	if err != nil {
@@ -272,12 +321,28 @@ func createWorldInvite(dataDir, zeroTierNodeID, ownerPeerID string, playerNumber
 	return code, nil
 }
 
-func validZeroTierNodeID(value string) bool {
-	if len(value) != 10 {
-		return false
+// worldInviteResolverRegistrationTime returns when this world first created an
+// invite. Invite stores are replaced atomically, so readers can safely inspect
+// the persisted marker without taking the writer lock.
+func worldInviteResolverRegistrationTime(dataDir string) (time.Time, error) {
+	contents, err := os.ReadFile(filepath.Join(dataDir, "invites.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, nil
 	}
-	_, err := hex.DecodeString(value)
-	return err == nil
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read world invite store: %w", err)
+	}
+	if len(contents) > worldInviteMaxBytes {
+		return time.Time{}, errors.New("world invite store exceeds its size limit")
+	}
+	var store worldInviteStore
+	if err := json.Unmarshal(contents, &store); err != nil || store.Protocol != worldInviteProtocol {
+		return time.Time{}, errors.New("world invite store is invalid")
+	}
+	if store.ResolverCreatedAt <= 0 {
+		return time.Time{}, nil
+	}
+	return time.Unix(store.ResolverCreatedAt, 0), nil
 }
 
 func worldInviteClaimKey(code string) (string, error) {
@@ -297,12 +362,12 @@ func worldInviteStorePaths(dataDir string) (string, string) {
 	return filepath.Join(dataDir, "invites.json"), filepath.Join(dataDir, "invites.lock")
 }
 
-func validateWorldInvite(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject string, now time.Time) (uint16, error) {
+func validateWorldInvite(dataDir, worldID, ownerPeerID, code, visitorSubject string, now time.Time) (uint16, error) {
 	ticket, err := decodeWorldInviteTicket(code)
 	if err != nil {
 		return 0, errors.New("invite_invalid")
 	}
-	if !inviteTicketMatchesHost(ticket, zeroTierNodeID, ownerPeerID) {
+	if !inviteTicketMatchesWorld(ticket, worldID, ownerPeerID) {
 		return 0, errors.New("invite_invalid")
 	}
 	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
@@ -315,7 +380,7 @@ func validateWorldInvite(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubj
 		if !exists {
 			record, exists = store.Claims[key]
 		}
-		valid = exists && !record.Revoked && record.BoundVisitor == visitorSubject && (record.ExpiresAt > now.Unix() || visitorSubject != "")
+		valid = exists && !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && record.BoundVisitor == visitorSubject && (record.ExpiresAt > now.Unix() || visitorSubject != "")
 		if valid {
 			playerNumber = record.PlayerNumber
 		}
@@ -327,16 +392,16 @@ func validateWorldInvite(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubj
 	return playerNumber, nil
 }
 
-func bindWorldInviteVisitor(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject string, now time.Time) (uint16, error) {
-	return bindWorldInviteVisitorWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, "", now)
+func bindWorldInviteVisitor(dataDir, worldID, ownerPeerID, code, visitorSubject string, now time.Time) (uint16, error) {
+	return bindWorldInviteVisitorWithAdditional(dataDir, worldID, ownerPeerID, code, visitorSubject, "", now)
 }
 
-func bindWorldInviteVisitorWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, additionalSubject string, now time.Time) (uint16, error) {
+func bindWorldInviteVisitorWithAdditional(dataDir, worldID, ownerPeerID, code, visitorSubject, additionalSubject string, now time.Time) (uint16, error) {
 	if visitorSubject == "" || len(visitorSubject) > 160 || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) {
 		return 0, errors.New("invite_identity_invalid")
 	}
 	ticket, err := decodeWorldInviteTicket(code)
-	if err != nil || !inviteTicketMatchesHost(ticket, zeroTierNodeID, ownerPeerID) {
+	if err != nil || !inviteTicketMatchesWorld(ticket, worldID, ownerPeerID) {
 		return 0, errors.New("invite_invalid")
 	}
 	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
@@ -346,7 +411,7 @@ func bindWorldInviteVisitorWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, 
 	valid := false
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		if record, exists := store.Claims[key]; exists {
-			if !record.Revoked && record.BoundVisitor == visitorSubject {
+			if !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && record.BoundVisitor == visitorSubject {
 				if validWorldVisitorSubject(visitorSubject) {
 					if err := bindWorldVisitorIdentityRecord(store, visitorSubject, record.PlayerNumber, "", now); err != nil {
 						return err
@@ -363,7 +428,7 @@ func bindWorldInviteVisitorWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, 
 			return nil
 		}
 		record, exists := store.Invites[key]
-		if !exists || record.Revoked || record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundVisitor == "" && record.ExpiresAt <= now.Unix() {
+		if !exists || record.Revoked || record.PlayerNumber != ticket.PlayerNumber || record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundVisitor == "" && record.ExpiresAt <= now.Unix() {
 			return nil
 		}
 		record.BoundVisitor = visitorSubject
@@ -389,16 +454,16 @@ func bindWorldInviteVisitorWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, 
 	return playerNumber, nil
 }
 
-func bindWorldInviteCredential(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, visitorKey string, now time.Time) (uint16, bool, error) {
-	return bindWorldInviteCredentialWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, "", visitorKey, now)
+func bindWorldInviteCredential(dataDir, worldID, ownerPeerID, code, visitorSubject, visitorKey string, now time.Time) (uint16, bool, error) {
+	return bindWorldInviteCredentialWithAdditional(dataDir, worldID, ownerPeerID, code, visitorSubject, "", visitorKey, now)
 }
 
-func bindWorldInviteCredentialWithAdditional(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject, additionalSubject, visitorKey string, now time.Time) (uint16, bool, error) {
+func bindWorldInviteCredentialWithAdditional(dataDir, worldID, ownerPeerID, code, visitorSubject, additionalSubject, visitorKey string, now time.Time) (uint16, bool, error) {
 	if !validVisitorFingerprint(visitorKey) || visitorSubject != "" && len(visitorSubject) > 160 || additionalSubject != "" && !validWorldVisitorSubject(additionalSubject) {
 		return 0, false, errors.New("invite_identity_invalid")
 	}
 	ticket, err := decodeWorldInviteTicket(code)
-	if err != nil || !inviteTicketMatchesHost(ticket, zeroTierNodeID, ownerPeerID) {
+	if err != nil || !inviteTicketMatchesWorld(ticket, worldID, ownerPeerID) {
 		return 0, false, errors.New("invite_invalid")
 	}
 	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
@@ -408,7 +473,7 @@ func bindWorldInviteCredentialWithAdditional(dataDir, zeroTierNodeID, ownerPeerI
 	valid, identityAuthenticated := false, false
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		if record, claimed := store.Claims[key]; claimed {
-			if record.Revoked {
+			if record.Revoked || record.PlayerNumber != ticket.PlayerNumber {
 				return nil
 			}
 			if record.BoundVisitor != "" {
@@ -450,7 +515,7 @@ func bindWorldInviteCredentialWithAdditional(dataDir, zeroTierNodeID, ownerPeerI
 			return nil
 		}
 		record, exists := store.Invites[key]
-		if !exists || record.Revoked || record.ExpiresAt <= now.Unix() {
+		if !exists || record.Revoked || record.PlayerNumber != ticket.PlayerNumber || record.ExpiresAt <= now.Unix() {
 			return nil
 		}
 		if record.BoundVisitor != "" && record.BoundVisitor != visitorSubject {
@@ -483,9 +548,9 @@ func bindWorldInviteCredentialWithAdditional(dataDir, zeroTierNodeID, ownerPeerI
 	return playerNumber, identityAuthenticated, nil
 }
 
-func validateWorldInviteContent(dataDir, zeroTierNodeID, ownerPeerID, code, visitorSubject string, now time.Time) (uint16, time.Time, error) {
+func validateWorldInviteContent(dataDir, worldID, ownerPeerID, code, visitorSubject string, now time.Time) (uint16, time.Time, error) {
 	ticket, err := decodeWorldInviteTicket(code)
-	if err != nil || !inviteTicketMatchesHost(ticket, zeroTierNodeID, ownerPeerID) {
+	if err != nil || !inviteTicketMatchesWorld(ticket, worldID, ownerPeerID) {
 		return 0, time.Time{}, errors.New("invite_invalid")
 	}
 	secret, _ := base64.RawURLEncoding.DecodeString(ticket.Secret)
@@ -498,14 +563,14 @@ func validateWorldInviteContent(dataDir, zeroTierNodeID, ownerPeerID, code, visi
 		if record, exists := store.Claims[key]; exists {
 			subjectMatches := visitorSubject != "" && record.BoundVisitor != "" && subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) == 1
 			bearerValid := record.BoundVisitor == "" && record.ExpiresAt > now.Unix()
-			if !record.Revoked && (bearerValid || subjectMatches) {
+			if !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && (bearerValid || subjectMatches) {
 				playerNumber, valid = record.PlayerNumber, true
 				expiresAt = time.Unix(record.ExpiresAt, 0)
 			}
 			return nil
 		}
 		record, exists := store.Invites[key]
-		if exists && !record.Revoked && record.ExpiresAt > now.Unix() && (record.BoundVisitor == "" || visitorSubject != "" && record.BoundVisitor == visitorSubject) {
+		if exists && !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && record.ExpiresAt > now.Unix() && (record.BoundVisitor == "" || visitorSubject != "" && record.BoundVisitor == visitorSubject) {
 			playerNumber, valid = record.PlayerNumber, true
 			expiresAt = time.Unix(record.ExpiresAt, 0)
 		}
@@ -544,7 +609,7 @@ func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInv
 			return errors.New("world invite store is invalid")
 		}
 		if store.Protocol != worldInviteProtocol {
-			if store.Protocol != previousWorldInviteV2 && store.Protocol != previousWorldInviteV3 && store.Protocol != previousWorldInviteV4 {
+			if store.Protocol != previousWorldInviteV2 && store.Protocol != previousWorldInviteV3 && store.Protocol != previousWorldInviteV4 && store.Protocol != previousWorldInviteV5 {
 				return errors.New("world invite store is invalid")
 			}
 			// Old bearer tickets are intentionally invalidated when the new

@@ -1,10 +1,13 @@
-const ROUTE_KEYS = Object.freeze( [ 'worldId', 'ztNodeId', 'nodeId', 'gateway', 'directory', 'identityRequired', 'ownerNodeId' ] );
+const ROUTE_KEYS = Object.freeze( [ 'worldId', 'nodeId', 'gateway', 'directory', 'identityRequired', 'ownerNodeId' ] );
 const ROUTE_KEY_SET = new Set( ROUTE_KEYS );
 const MAX_ROUTE_PAYLOAD_CHARS = 3072;
 const MAX_ROUTE_CODE_CHARS = 4096;
 export const WORLD_INVITE_TICKET_SECRET_BYTES = 16;
 export const WORLD_INVITE_TICKET_OWNER_HASH_BYTES = 16;
-export const WORLD_INVITE_TICKET_CODE_CHARS = 59;
+export const WORLD_INVITE_WORLD_ID_BYTES = 8;
+export const WORLD_INVITE_PRIVATE_LOCATOR_BYTES = 4;
+export const WORLD_INVITE_TICKET_PAYLOAD_BYTES = 47;
+export const WORLD_INVITE_TICKET_CODE_CHARS = 66;
 
 function encodeBase64URL( value ) {
 	const bytes = new TextEncoder().encode( value );
@@ -41,22 +44,74 @@ function decodeBase64URLBytes( value, expectedLength ) {
 }
 
 export function isWorldInviteTicketCode( value ) {
-	return typeof value === 'string' && /^i2-[0-9a-f]{10}-[A-Za-z0-9_-]{22}-[A-Za-z0-9_-]{22}$/.test( value );
+	return typeof value === 'string' && /^i3-[A-Za-z0-9_-]{63}$/.test( value );
 }
 
-export function encodeWorldInviteTicket( { zeroTierNodeId, ownerPeerIdHash, secret } = {} ) {
-	if ( ! /^[0-9a-f]{10}$/i.test( zeroTierNodeId || '' ) ) throw new Error( 'Invite ticket fields are invalid' );
-	decodeBase64URLBytes( ownerPeerIdHash, WORLD_INVITE_TICKET_OWNER_HASH_BYTES );
-	decodeBase64URLBytes( secret, WORLD_INVITE_TICKET_SECRET_BYTES );
-	return `i2-${ zeroTierNodeId.toLowerCase() }-${ ownerPeerIdHash }-${ secret }`;
+export function isCompactWorldID( value ) {
+	return typeof value === 'string' && /^elsemesh:[0-9a-f]{16}$/.test( value ) && value !== 'elsemesh:0000000000000000';
+}
+
+function worldIDBytes( worldId ) {
+	if ( ! isCompactWorldID( worldId ) ) throw new Error( 'Invite ticket requires an 8-byte persistent WorldID' );
+	return Uint8Array.from( worldId.slice( 'elsemesh:'.length ).match( /.{2}/g ), value => Number.parseInt( value, 16 ) );
+}
+
+function privateLocatorBytes( privateIPv4 = '', port = 0 ) {
+	const bytes = new Uint8Array( WORLD_INVITE_PRIVATE_LOCATOR_BYTES );
+	if ( ! privateIPv4 ) {
+		if ( port !== 0 ) throw new Error( 'Invite private IPv4 and port must be provided together' );
+		return bytes;
+	}
+	if ( typeof privateIPv4 !== 'string' || ! Number.isInteger( port ) || port < 1 || port > 65535 ) throw new Error( 'Invite private IPv4 and port must be provided together' );
+	const match = /^172\.22\.(\d{1,3})\.(\d{1,3})$/.exec( privateIPv4 );
+	if ( ! match ) throw new Error( 'Invite private IPv4 must be in 172.22.0.0/16' );
+	const octets = match.slice( 1 ).map( Number );
+	if ( octets.some( ( value, index ) => value < 0 || value > 255 || String( value ) !== match[ index + 1 ] ) || octets[ 0 ] === 0 && octets[ 1 ] === 0 || octets[ 0 ] === 255 && octets[ 1 ] === 255 ) throw new Error( 'Invite private IPv4 is not a canonical usable host address' );
+	bytes[ 0 ] = octets[ 0 ];
+	bytes[ 1 ] = octets[ 1 ];
+	bytes[ 2 ] = port >>> 8;
+	bytes[ 3 ] = port & 0xff;
+	return bytes;
+}
+
+export function encodeWorldInviteTicket( { worldId, privateIPv4 = '', port = 0, playerNumber, ownerPeerIdHash, secret } = {} ) {
+	const id = worldIDBytes( worldId );
+	const locator = privateLocatorBytes( privateIPv4, port );
+	if ( ! Number.isInteger( playerNumber ) || playerNumber < 1 || playerNumber > 65535 ) throw new Error( 'Invite ticket player number is invalid' );
+	const ownerHash = decodeBase64URLBytes( ownerPeerIdHash, WORLD_INVITE_TICKET_OWNER_HASH_BYTES );
+	const secretBytes = decodeBase64URLBytes( secret, WORLD_INVITE_TICKET_SECRET_BYTES );
+	const payload = new Uint8Array( WORLD_INVITE_TICKET_PAYLOAD_BYTES );
+	payload[ 0 ] = 1; // bearer invite mode
+	payload.set( id, 1 );
+	payload.set( locator, 9 );
+	payload[ 13 ] = playerNumber >>> 8;
+	payload[ 14 ] = playerNumber & 0xff;
+	payload.set( ownerHash, 15 );
+	payload.set( secretBytes, 31 );
+	return `i3-${ encodeBase64URLBytes( payload ) }`;
 }
 
 export function decodeWorldInviteTicket( code ) {
-	const match = typeof code === 'string' && /^i2-([0-9a-f]{10})-([A-Za-z0-9_-]{22})-([A-Za-z0-9_-]{22})$/.exec( code );
-	if ( ! match || code.length !== WORLD_INVITE_TICKET_CODE_CHARS ) throw new Error( 'Invite ticket has an invalid format' );
-	decodeBase64URLBytes( match[ 2 ], WORLD_INVITE_TICKET_OWNER_HASH_BYTES );
-	decodeBase64URLBytes( match[ 3 ], WORLD_INVITE_TICKET_SECRET_BYTES );
-	return { zeroTierNodeId: match[ 1 ], ownerPeerIdHash: match[ 2 ], secret: match[ 3 ], ticketCode: code };
+	if ( ! isWorldInviteTicketCode( code ) || code.length !== WORLD_INVITE_TICKET_CODE_CHARS ) throw new Error( 'Invite ticket has an invalid format' );
+	const payload = decodeBase64URLBytes( code.slice( 3 ), WORLD_INVITE_TICKET_PAYLOAD_BYTES );
+	if ( payload[ 0 ] !== 1 ) throw new Error( 'Invite ticket mode is invalid' );
+	const playerNumber = payload[ 13 ] * 256 + payload[ 14 ];
+	if ( playerNumber === 0 ) throw new Error( 'Invite ticket player number is invalid' );
+	const locator = payload.slice( 9, 13 );
+	const privateIPv4 = locator[ 0 ] || locator[ 1 ] || locator[ 2 ] || locator[ 3 ]
+		? `172.22.${ locator[ 0 ] }.${ locator[ 1 ] }`
+		: '';
+	const port = locator[ 2 ] * 256 + locator[ 3 ];
+	if ( privateIPv4 && ( locator[ 0 ] === 0 && locator[ 1 ] === 0 || locator[ 0 ] === 255 && locator[ 1 ] === 255 || port === 0 ) || ! privateIPv4 && port !== 0 ) throw new Error( 'Invite private locator is invalid' );
+	const ticket = {
+		worldId: `elsemesh:${ [ ...payload.slice( 1, 9 ) ].map( byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' ) }`,
+		privateIPv4, port, playerNumber,
+		ownerPeerIdHash: encodeBase64URLBytes( payload.slice( 15, 31 ) ),
+		secret: encodeBase64URLBytes( payload.slice( 31, 47 ) ),
+		ticketCode: code,
+	};
+	if ( encodeWorldInviteTicket( ticket ) !== code ) throw new Error( 'Invite ticket is not canonical' );
+	return ticket;
 }
 
 export async function worldInviteOwnerMatches( ticket, peerId ) {
@@ -75,7 +130,7 @@ export function encodeWorldInviteRoute( params ) {
 export function decodeWorldInviteRoute( code ) {
 	const route = new URLSearchParams( decodeBase64URL( code ) );
 	for ( const key of route.keys() ) if ( ! ROUTE_KEY_SET.has( key ) ) throw new Error( `Invite route contains unsupported field: ${key}` );
-	for ( const key of [ 'worldId', 'ztNodeId', 'directory', 'identityRequired', 'ownerNodeId' ] ) {
+	for ( const key of [ 'worldId', 'directory', 'identityRequired', 'ownerNodeId' ] ) {
 		if ( route.getAll( key ).length > 1 ) throw new Error( `Invite route contains duplicate ${key}` );
 	}
 	if ( route.has( 'identityRequired' ) && route.get( 'identityRequired' ) !== '1' ) throw new Error( 'Invite identity requirement is invalid' );
@@ -83,7 +138,7 @@ export function decodeWorldInviteRoute( code ) {
 	const nodeIds = route.getAll( 'nodeId' );
 	const gateways = route.getAll( 'gateway' );
 	if ( nodeIds.length !== gateways.length && ! ( nodeIds.length === 0 && gateways.length === 1 ) ) throw new Error( 'Invite provider IDs and gateways must be paired' );
-	if ( ! route.has( 'worldId' ) && ! route.has( 'ztNodeId' ) ) throw new Error( 'Invite route does not identify a world or ZeroTier node' );
+	if ( ! route.has( 'worldId' ) ) throw new Error( 'Invite route does not identify a world' );
 	return route;
 }
 

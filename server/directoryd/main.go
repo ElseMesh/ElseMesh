@@ -271,8 +271,8 @@ func validateAnnouncement(record announcement, now time.Time) (provider, string,
 	if err := validateDirectoryFailoverWindows(manifest.Hosts); err != nil {
 		return provider{}, "", err
 	}
-	if manifest.Protocol != manifestProtocol || !manifest.Discoverable || manifest.WorldID != worldID || manifest.OwnerPeerID != record.Manifest.Signer || manifest.AuthorityEpoch == 0 || manifest.AuthorityEpoch > 9007199254740991 {
-		return provider{}, "", errors.New("manifest does not authorize a discoverable world record")
+	if manifest.Protocol != manifestProtocol || manifest.WorldID != worldID || manifest.OwnerPeerID != record.Manifest.Signer || manifest.AuthorityEpoch == 0 || manifest.AuthorityEpoch > 9007199254740991 {
+		return provider{}, "", errors.New("manifest does not authorize a world route record")
 	}
 	if _, err := peer.Decode(manifest.OwnerPeerID); err != nil {
 		return provider{}, "", errors.New("invalid world owner PeerID")

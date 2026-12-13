@@ -48,10 +48,9 @@ func TestLiveRendezvousInviteUsesWorkerAndDirectWebRTC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode compact invite ticket: %v", err)
 	}
-	zeroTierNodeID := ticket.ZeroTierNodeID
-	networkID := liveZeroTierNetworkIDValue
-	if !liveZeroTierNetworkID.MatchString(networkID) || !liveZeroTierNodeID.MatchString(zeroTierNodeID) {
-		t.Fatalf("invite must contain a valid ZeroTier HostID for the configured network")
+	worldID := ticket.WorldID
+	if !isCompactWorldID(worldID) {
+		t.Fatalf("invite must contain a canonical persistent WorldID")
 	}
 	directory := os.Getenv("ELSEMESH_LIVE_RENDEZVOUS_DIRECTORY")
 	if directory == "" {
@@ -63,36 +62,27 @@ func TestLiveRendezvousInviteUsesWorkerAndDirectWebRTC(t *testing.T) {
 	}
 
 	lookupURL := *resolver
-	lookupURL.Path = fmt.Sprintf("/v1/zerotier/%s/%s", networkID, zeroTierNodeID)
+	lookupURL.Path = "/v1/worlds/" + url.PathEscape(worldID)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lookupURL.String(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := (&http.Client{Timeout: 15 * time.Second}).Do(request)
 	if err != nil {
-		t.Fatalf("Worker HostID lookup failed: %v", err)
+		t.Fatalf("Worker WorldID lookup failed: %v", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("Worker HostID lookup returned HTTP %d", response.StatusCode)
+		t.Fatalf("Worker WorldID lookup returned HTTP %d", response.StatusCode)
 	}
 	var discovery struct {
-		NetworkID string           `json:"networkId"`
-		NodeID    string           `json:"nodeId"`
-		WorldIDs  []string         `json:"worldIds"`
 		Providers []signedDocument `json:"providers"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&discovery); err != nil {
-		t.Fatalf("decode Worker HostID lookup: %v", err)
+		t.Fatalf("decode Worker WorldID lookup: %v", err)
 	}
-	if discovery.NetworkID != networkID || discovery.NodeID != zeroTierNodeID {
-		t.Fatalf("Worker lookup returned a different ZeroTier locator")
-	}
-	if len(discovery.WorldIDs) != 1 || !worldIDPattern.MatchString(discovery.WorldIDs[0]) {
-		t.Fatalf("HostID lookup did not resolve to exactly one valid world ID")
-	}
-	worldID := discovery.WorldIDs[0]
 	var provider *signedDocument
+	var zeroTierNodeID, networkID string
 	for index := range discovery.Providers {
 		document := &discovery.Providers[index]
 		if err := verifyDocument(*document, "elsemesh.node/1"); err != nil {
@@ -109,13 +99,15 @@ func TestLiveRendezvousInviteUsesWorkerAndDirectWebRTC(t *testing.T) {
 		if err := json.Unmarshal(document.Payload, &node); err != nil {
 			t.Fatalf("decode signed Worker provider record: %v", err)
 		}
-		if node.NodeID == document.Signer && node.Rendezvous && node.Gateway == "" && node.ZeroTierNodeID == zeroTierNodeID && node.ZeroTierNetworkID == networkID && slices.Contains(node.WorldIDs, worldID) {
+		if node.NodeID == document.Signer && node.Rendezvous && node.Gateway == "" && liveZeroTierNodeID.MatchString(node.ZeroTierNodeID) && liveZeroTierNetworkID.MatchString(node.ZeroTierNetworkID) && node.ZeroTierNetworkID == liveZeroTierNetworkIDValue && slices.Contains(node.WorldIDs, worldID) {
 			provider = document
+			zeroTierNodeID = node.ZeroTierNodeID
+			networkID = node.ZeroTierNetworkID
 			break
 		}
 	}
-	if provider == nil || !slices.Contains(discovery.WorldIDs, worldID) {
-		t.Fatalf("Worker HostID lookup did not return a signed rendezvous provider for the invited world")
+	if provider == nil {
+		t.Fatalf("Worker WorldID lookup did not return a signed rendezvous provider for the invited world")
 	}
 
 	signalURL := *resolver

@@ -40,6 +40,9 @@ func (d *daemon) rendezvousEndpoint() (string, error) {
 func (d *daemon) runRendezvous() {
 	backoff := time.Second
 	for d.ctx.Err() == nil {
+		if !d.waitForInviteResolverRegistration() {
+			return
+		}
 		if err := d.runRendezvousSession(); err != nil && d.ctx.Err() == nil {
 			log.Printf("signaling rendezvous disconnected: %v", err)
 		}

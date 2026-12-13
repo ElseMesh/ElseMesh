@@ -715,16 +715,16 @@ using its own timeout. No atomic inter-owner membership commit is required.
 
 ### Invitation-gated entry
 
-World owners may opt into invitation admission. The desired share URL is a
-short root URL such as `https://elsemesh.org/?invite=<opaque-ticket>`. Keep
+All hosted worlds require invitation or verified portal admission. The share
+URL is a short root URL such as `https://elsemesh.org/?invite=<opaque-ticket>`. Keep
 `worldd` validates each ticket against persistent player/invite state,
 including expiry, revocation, replay, and account requirements. A player
 number or route claim supplied separately by the browser is not authority. A
 path-form URL may be supported as an alias. The compact ticket work below is a
-roadmap item (**5% done**; `worldd --new-world-id` generates the fixed-width
-ID, but invite tickets and resolver lookup do not yet use it);
-the current `i1-` format and its 128-bit bearer secret are documented in
-[`zerotier-worldd.md`](zerotier-worldd.md).
+roadmap item (**40% done**: the 8-byte ID generator and `i3-` ticket encoding
+exist, and local `directoryd` resolves private worlds by ID without returning
+their manifests; production Worker support and live browser flow remain
+unverified).
 
 #### Compact route-first ticket roadmap
 
@@ -748,18 +748,16 @@ record. A valid shared-network route should avoid the resolver; a public-only
 route uses it as fallback. The resolver remains outside the world-data path.
 
 Use a versioned binary ticket with canonical base64url text and fixed-width
-fields. With a one-byte version/mode header, a public 24-hour bearer invite
-that supports both routes needs 31 bytes: 8 for WorldID, 4 for the private
-IPv4 suffix and port, 2 for the player number, 16 for the random secret, and 1
-for the header. That encodes to 42 base64url characters before the fixed
-`?invite=` URL prefix. `worldd` checks the player number against the
-server-side invite record after validating the secret; the number is not
-authority by itself. A pre-bound identity invite can use the same 8-byte
-WorldID, optional 4-byte direct locator, and 1-byte header, with no player
-number or bearer secret: 13 bytes (18 base64url characters) when both routes
-are included. The header distinguishes an authentication-required invite from
-a bearer invite; the world-side player record determines which registered
-identities can claim it. Keep
+fields. The current public 24-hour bearer ticket is 47 bytes: a one-byte
+mode, 8-byte WorldID, optional 4-byte private IPv4 suffix and port, 2-byte
+player number, 16-byte owner PeerID fingerprint, and 16-byte random secret.
+That encodes to 63 base64url characters, plus the three-character `i3-`
+prefix. The owner fingerprint lets the browser verify the signed provider
+before it discloses the bearer secret. `worldd` checks the player number
+against the server-side invite record after validating the secret; the number
+is not authority by itself. A pre-bound identity invite remains a separate
+route type and carries no player number or bearer secret; the world-side
+player record determines which registered identities can claim it. Keep
 24-hour expiry and revocation server-side. Anyone who has a bearer invite link
 can redeem it during that window, so keep at least 128 random bits (16 bytes),
 as the current implementation does, and store only its hash in `worldd`. The

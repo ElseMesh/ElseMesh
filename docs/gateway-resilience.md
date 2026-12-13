@@ -5,13 +5,11 @@ ElseMesh separates a world's identity from the machines that can serve it. This 
 `worldd` uses a distinct persistent embedded libzt identity for each hosted
 world and its overlay connection. The host operating system does not need to
 join the ZeroTier network. Visitors do not need ZeroTier installed: the
-baseline browser path uses Worker lookup by world ID or HostID, verifies the
-signed provider record, and connects directly to the provider's reachable
-HTTPS/WSS gateway. The current `i2-` invite uses its world's ZeroTier HostID
-as the Worker lookup key; the ticket does not carry a ZeroTier network ID or
-port. The target compact ticket uses the persistent WorldID for lookup and
-may carry a four-byte private IPv4-plus-port locator; it never carries the
-ZeroTier NodeID or network ID. The Worker resolves records but carries no
+browser first tries the optional private address and port in an `i3-` ticket,
+then falls back to Worker lookup by persistent WorldID, verifies the signed
+provider record, and connects directly to the provider's reachable HTTPS/WSS
+gateway. The ticket contains neither ZeroTier NodeID nor network ID. The
+Worker resolves records but carries no
 world traffic. A visitor
 whose device already has the ZeroTier route may also use the signed private gateway as an
 optional shortcut; it must fail over promptly when that route is unavailable.
@@ -86,7 +84,7 @@ Exact daemon commands and grant workflows depend on the public gateway configura
 
 ## Optional Cloudflare resolver
 
-The private Cloudflare Worker implements `GET /v1/worlds/{worldId}` and `GET /v1/zerotier/{networkId}/{nodeId}` with signed KV entries that expire 30 days after their last update. `POST /v1/announce` verifies the provider, world, and optional authority-lease signatures, checks current owner grants, and stores the signed provider node advertisement plus authorization metadata. A later announcement replaces the same provider entry and resets its 30-day lifetime. `worldd` publishes at startup, when its signed provider data changes, and every 29 days. Time-limited host grants are still enforced when records are returned. An offline provider can remain listed for up to 30 days, so the client must handle connection failure and try another provider when available. Body size is bounded and a Cloudflare rate-limit binding limits repeated writes by provider identity. The lookup API returns a bounded set of signed node documents, not an unsigned address book; the browser verifies them before connecting. The ZeroTier ID never overrides the world's signed owner identity or scopes. Public protocol details are in this document; operator deployment instructions remain in the private source repository.
+The private Cloudflare Worker implements `GET /v1/worlds/{worldId}` and `GET /v1/zerotier/{networkId}/{nodeId}` with signed KV entries that expire 30 days after their last update. `POST /v1/announce` verifies the provider, world, and optional authority-lease signatures, checks current owner grants, and stores the signed provider node advertisement plus authorization metadata. A later announcement replaces the same provider entry and resets its 30-day lifetime. For invite-only routes, `worldd` waits until its first invite has been created before publishing; it then publishes on startup, when signed provider data changes, and every 29 days. Time-limited host grants are still enforced when records are returned. An offline provider can remain listed for up to 30 days, so the client must handle connection failure and try another provider when available. Body size is bounded and a Cloudflare rate-limit binding limits repeated writes by provider identity. The lookup API returns a bounded set of signed node documents, not an unsigned address book; the browser verifies them before connecting. The ZeroTier ID never overrides the world's signed owner identity or scopes. Public protocol details are in this document; operator deployment instructions remain in the private source repository.
 
 For an invite whose owner address can change, put a stable world/ZeroTier
 identity in the signed ticket, then resolve that identity to the provider's
