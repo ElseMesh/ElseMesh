@@ -27,12 +27,15 @@ different built-in world package.
 The route format and lookup path are in the
 [invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
 For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` creates a
-versioned `i1-` ticket and prints a `https://elsemesh.org/?invite=...` URL.
-The default lifetime is 24 hours; the ticket contains the stable ZeroTier
-HostID and a random 128-bit secret, while `worldd` stores its SHA-256 verifier,
+versioned `i2-` ticket and prints a `https://elsemesh.org/?invite=...` URL.
+The default lifetime is 24 hours; the current ticket contains the stable
+ZeroTier HostID, an owner PeerID hash, and a random 128-bit secret, while `worldd` stores its SHA-256 verifier,
 player number, expiry, revocation state, and optional bound account identity.
 The resolver looks up the HostID and returns current signed provider records;
-it does not redeem tickets or carry world data.
+it does not redeem tickets or carry world data. The ticket never contains the
+ZeroTier network ID or an embedded signed node record. Replacing the HostID
+with the persistent WorldID and adding an optional four-byte private locator
+remain roadmap work.
 
 Provider account binding requires the host to enable `accountd` and `worldd` to
 point to its loopback listener. The client can use the connected world's
