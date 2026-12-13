@@ -267,9 +267,12 @@ secrets now on one host must stay server-side; making this option available to
 remote world owners requires a hosted ElseMesh verification service, not
 copying those secret files into each world installation.
 
-**Roadmap — 0% done — selectable provider ownership and cross-world identity:**
-the current account service is configured per host and does not issue a
-portable credential trusted by other worlds. A shared ElseMesh identity
+**Roadmap — 25% done — selectable provider ownership and cross-world identity:**
+each world's `accountd` can report its configured public provider IDs, and the
+browser selects sign-in controls from the connected world through `worldd`'s
+account proxy. Owners can configure their own provider credentials in their
+account service. A shared ElseMesh identity service and portable credential
+trusted by other worlds are not yet deployed. A shared ElseMesh identity
 service can issue a short-lived, signed identity credential, bound to proof
 from the browser key that was linked after verified sign-in. A destination
 world verifies the credential using a configured ElseMesh public trust key,

@@ -402,7 +402,9 @@ export class WorldConnector {
 	async #ensureInviteAuthorization( signal ) {
 		if ( ! this.inviteTicket && ! this.identityRequired || this.contentCapability && this.contentCapabilityExpiresAt > Date.now() + 15000 && this.inviteIdentityAuthenticated && ! this.inviteIdentityBindingPending ) return;
 		invariant( isWorldID( this.worldId ), 'Invite authentication requires a resolved world ID' );
-		this.visitorIdentity?.configureForConnector?.( this );
+		if ( this.identityRequired || this.accountSessionToken || this.inviteIdentityBindingPending ) {
+			await this.visitorIdentity?.configureForConnector?.( this );
+		}
 		let proof = {};
 		if ( this.visitorIdentity?.createWorldVisitorProof ) {
 			try {
@@ -427,8 +429,15 @@ export class WorldConnector {
 				this.accountSessionToken = this.visitorIdentity.sessionToken;
 				return this.#ensureInviteAuthorization( signal );
 			}
-			if ( error.code !== 'INVITE_INVALID' || this.visitorIdentity?.signedIn || ! this.visitorIdentity?.config || typeof globalThis.confirm !== 'function' || ! globalThis.confirm( 'This invite may have expired. Sign in with Google to recover access if this invite was previously linked to that account?' ) ) throw error;
-			await this.visitorIdentity.signIn();
+			if ( error.code === 'INVITE_INVALID' && ! this.visitorIdentity?.signedIn ) {
+				await this.visitorIdentity?.configureForConnector?.( this );
+			}
+			if ( error.code !== 'INVITE_INVALID' || this.visitorIdentity?.signedIn || ! this.visitorIdentity?.hasProviders || typeof globalThis.confirm !== 'function' || ! globalThis.confirm( 'This invite may have expired. Sign in with an identity previously linked to it to recover access?' ) ) throw error;
+			if ( typeof this.visitorIdentity.promptSignIn === 'function' ) {
+				if ( ! await this.visitorIdentity.promptSignIn() ) throw error;
+			} else {
+				await this.visitorIdentity.signIn();
+			}
 			this.accountSessionToken = this.visitorIdentity.sessionToken;
 			this.inviteIdentityBindingPending = true;
 			return this.#ensureInviteAuthorization( signal );

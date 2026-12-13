@@ -300,6 +300,13 @@ type worldIdentityResponse struct {
 	Identifiers []string `json:"identifiers,omitempty"`
 }
 
+type publicProviderConfig struct {
+	Protocol         string `json:"protocol"`
+	GoogleClientID   string `json:"googleClientId,omitempty"`
+	FacebookAppID    string `json:"facebookAppId,omitempty"`
+	TelegramClientID string `json:"telegramClientId,omitempty"`
+}
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -386,6 +393,7 @@ func run() error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	mux.HandleFunc("GET /api/provider-config", b.handleProviderConfig)
 	mux.HandleFunc("GET /api/challenge", b.handleChallenge)
 	mux.HandleFunc("POST /api/session", b.handleSession)
 	mux.HandleFunc("POST /api/session/facebook", b.handleFacebookSession)
@@ -1206,6 +1214,16 @@ func (b *broker) handleWorldIdentity(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(identifiers)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, worldIdentityResponse{WorldID: worldID, Subject: "sha256:" + hex.EncodeToString(subjectDigest[:]), Identifiers: identifiers})
+}
+
+func (b *broker) handleProviderConfig(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, publicProviderConfig{
+		Protocol:         "elsemesh.account-provider-config/1",
+		GoogleClientID:   b.clientID,
+		FacebookAppID:    b.facebookAppID,
+		TelegramClientID: b.telegramClientID,
+	})
 }
 
 func (b *broker) handleLogout(w http.ResponseWriter, r *http.Request) {

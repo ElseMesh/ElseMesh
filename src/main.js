@@ -111,10 +111,6 @@ const accountConfig = accountConfiguration();
 const accountClient = new AccountClient( accountConfig );
 accountClient.promptSignIn = () => promptAccountSignIn( accountClient );
 const inviteLink = new URLSearchParams( location.search ).has( 'invite' ) ? worldLinkFromLocation() : null;
-if ( inviteLink?.inviteTicket && accountConfig && window.confirm( 'Use this browser’s saved key to recognize you on future visits? Signing in with Google also lets you recover access if browser storage is lost. If you choose Cancel, losing this browser key means this invite cannot be recovered after expiry.' ) ) {
-	try { await accountClient.signIn(); }
-	catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Sign-in was not completed: ${ error.message }`, 5000 ); }
-}
 if ( inviteLink?.inviteTicket ) {
 	const cleanURL = new URL( location.href );
 	cleanURL.searchParams.delete( 'invite' );

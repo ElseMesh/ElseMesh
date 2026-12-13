@@ -217,8 +217,8 @@ export class AppUI {
 				for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
 			};
 			const account = app.accountClient || new AccountClient( accountConfig );
-			account.configureForConnector?.( app.worldConnector );
 			account.onChange = updateAccountConnectors;
+			account.configureForConnector?.( app.worldConnector );
 			accountFolder.addInfo( { label: 'Status', get: () => account.status } );
 			accountFolder.addInfo( { label: 'Invite recovery', get: () => app.worldConnector?.inviteTicket ? 'This browser key keeps the invite working after expiry. Sign in with a linked provider to recover if browser storage is lost.' : 'No invited world is active.' } );
 			const copyWorldIdentity = accountFolder.addButton( { label: 'Copy world sign-in ID', icon: 'copy', onClick: async () => {
@@ -229,18 +229,18 @@ export class AppUI {
 				} catch ( error ) { ui.toast( `Could not copy world sign-in ID: ${ error.message }`, 4200 ); }
 			} } );
 			const signInButtons = [];
-			if ( accountConfig.googleClientId ) signInButtons.push( accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
+			signInButtons.push( [ accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
 				try { await account.signIn(); }
 				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
-			} } ) );
-			if ( accountConfig.facebookAppId ) signInButtons.push( accountFolder.addButton( { label: 'Sign in with Facebook', icon: 'user', onClick: async () => {
+			} } ), 'googleClientId' ] );
+			signInButtons.push( [ accountFolder.addButton( { label: 'Sign in with Facebook', icon: 'user', onClick: async () => {
 				try { await account.signInWithFacebook(); }
 				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
-			} } ) );
-			if ( accountConfig.telegramClientId ) signInButtons.push( accountFolder.addButton( { label: 'Sign in with Telegram', icon: 'user', onClick: async () => {
+			} } ), 'facebookAppId' ] );
+			signInButtons.push( [ accountFolder.addButton( { label: 'Sign in with Telegram', icon: 'user', onClick: async () => {
 				try { await account.signInWithTelegram(); }
 				catch ( error ) { if ( error.name !== 'AbortError' ) ui.toast( `Could not sign in: ${ error.message }`, 4200 ); }
-			} } ) );
+			} } ), 'telegramClientId' ] );
 			const signOut = accountFolder.addButton( { label: 'Sign out', icon: 'logout', onClick: async () => {
 				try { await account.logout(); ui.toast( 'Signed out' ); }
 				catch ( error ) { ui.toast( `Could not sign out: ${ error.message }`, 4200 ); }
@@ -255,7 +255,7 @@ export class AppUI {
 				try { await account.deleteAccount(); ui.toast( 'Account association deleted' ); }
 				catch ( error ) { ui.toast( `Could not delete account association: ${ error.message }`, 4200 ); }
 			} } );
-			accountControls = [ ...signInButtons.map( control => [ control, () => ! account.signedIn ] ), [ copyWorldIdentity, () => account.signedIn && !! app.worldConnector?.worldId ], [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
+			accountControls = [ ...signInButtons.map( ( [ control, field ] ) => [ control, () => account.providersLoaded && ! account.signedIn && !! account.config[ field ] ] ), [ copyWorldIdentity, () => account.signedIn && !! app.worldConnector?.worldId ], [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
 			for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
 			if ( account.signedIn ) updateAccountConnectors( account );
 

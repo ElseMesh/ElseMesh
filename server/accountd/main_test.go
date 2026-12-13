@@ -162,6 +162,34 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	}
 }
 
+func TestProviderConfigExposesOnlyConfiguredPublicClientIDs(t *testing.T) {
+	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker := newBroker("google-client.apps.googleusercontent.com", map[string]bool{"https://elsemesh.org": true}, nil, store)
+	broker.facebookAppID = "1234567890"
+	broker.telegramClientID = "8949004321"
+	handler := broker.cors(http.HandlerFunc(broker.handleProviderConfig))
+	request := httptest.NewRequest(http.MethodGet, "/api/provider-config", nil)
+	request.Header.Set("Origin", "https://elsemesh.org")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("provider config response = %d, cache-control=%q", response.Code, response.Header().Get("Cache-Control"))
+	}
+	var config publicProviderConfig
+	if err := json.Unmarshal(response.Body.Bytes(), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Protocol != "elsemesh.account-provider-config/1" || config.GoogleClientID != "google-client.apps.googleusercontent.com" || config.FacebookAppID != "1234567890" || config.TelegramClientID != "8949004321" {
+		t.Fatalf("unexpected public provider config: %+v", config)
+	}
+	if strings.Contains(response.Body.String(), "secret") || strings.Contains(response.Body.String(), "token") {
+		t.Fatalf("provider configuration leaked private credential fields: %s", response.Body.String())
+	}
+}
+
 func TestBrokerRejectsWrongOriginAndGoogleNonce(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))

@@ -42,16 +42,17 @@ the persistent WorldID and returns current signed provider records; it does
 not redeem tickets or carry world data.
 
 Provider account binding requires the host to enable `accountd` and `worldd` to
-point to its loopback listener. The client can use the connected world's
-secure gateway as the browser-facing account endpoint; an explicit global
-`accountd` URL in `public/elsemesh-config.js` remains an override. The client
-offers sign-in after the world connection is available, so a failed account
+point to its loopback or configured HTTPS listener. The browser always sends
+account requests to the connected world's secure gateway; `worldd` proxies
+them to the selected account service. `accountd` returns the public provider
+client IDs for that world, so no provider ID or account endpoint needs to be
+compiled into the shared client. The client offers sign-in after the world connection is available, so a failed account
 service does not prevent guest entry. If visitors bind while the ticket is
 valid, that account can continue using the same code after expiry. Google,
-Facebook, and Telegram sign-in are implemented in source. The Meta App ID is
-public and configured in the browser bundle; Meta currently limits Facebook
-sign-in to app roles while the app is in Development, pending business
-verification. When environment variables are unset, `accountd` reads its
+Facebook, and Telegram sign-in are implemented in source. Provider client IDs
+are served by each configured `accountd`; the Meta app used by the ElseMesh
+account service remains limited to app roles while in Development, pending
+business verification. When environment variables are unset, `accountd` reads its
 Facebook app secret from `~/.config/elsemesh/accountd/FACEBOOK_APP_SECRET` and
 its Telegram client secret from
 `~/.config/elsemesh/accountd/TELEGRAM_CLIENT_SECRET`. The Telegram file must

@@ -13,12 +13,12 @@ const WORLD_PROPOSAL_DOMAIN = 'elsemesh.world-proposal-submission/1\n';
 const WORLD_PROPOSAL_PROTOCOL = 'elsemesh.world-proposal-submission/1';
 
 export function accountConfiguration( config = globalThis.ELSEMESH_CONFIG, worldAccountd = '' ) {
-	if ( ! config || typeof config !== 'object' ) return null;
-	const accountd = String( config.accountd || worldAccountd || '' ).trim();
+	if ( ! config || typeof config !== 'object' ) config = {};
+	const accountd = String( worldAccountd || '' ).trim();
 	const googleClientId = String( config.googleClientId || '' ).trim();
 	const facebookAppId = String( config.facebookAppId || '' ).trim();
 	const telegramClientId = String( config.telegramClientId || '' ).trim();
-	if ( ! accountd || ( ! googleClientId && ! facebookAppId && ! telegramClientId ) ) return null;
+	if ( ! accountd ) return null;
 	let endpoint;
 	try { endpoint = new URL( accountd ); } catch { return null; }
 	if ( endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ) return null;
@@ -88,14 +88,80 @@ export class AccountClient {
 		this.error = '';
 		this.sessionTimer = null;
 		this.facebookSDKReady = this.config.facebookAppId ? loadFacebookSDK( this.config.facebookAppId ).catch( () => false ) : Promise.resolve( false );
+		this.providersLoaded = false;
+		this.providerConfigPromise = null;
+		this.configurationRequest = 0;
 	}
 
 	get signedIn() { return !! this.sessionToken && this.expiresAt > Date.now(); }
 
-	configureForConnector( connector ) {
+	async configureForConnector( connector ) {
 		const config = accountConfiguration( globalThis.ELSEMESH_CONFIG, accountdEndpointForConnector( connector ) );
-		if ( config ) this.config = config;
-		return !! this.config;
+		if ( ! config ) {
+			if ( this.config.accountd ) {
+				++this.configurationRequest;
+				this.providerConfigPromise = null;
+				clearTimeout( this.sessionTimer );
+				this.sessionToken = null;
+				this.expiresAt = 0;
+				this.fingerprint = '';
+				this.config = { accountd: '', googleClientId: '', facebookAppId: '', telegramClientId: '' };
+				this.providersLoaded = true;
+				this.hasProviders = false;
+				this.error = 'This world has no secure account gateway';
+				this.#changed();
+			}
+			return false;
+		}
+		if ( this.config.accountd === config.accountd && this.providersLoaded ) return this.hasProviders;
+		if ( this.config.accountd === config.accountd && this.providerConfigPromise ) return this.providerConfigPromise;
+		if ( this.config.accountd && this.config.accountd !== config.accountd ) {
+			clearTimeout( this.sessionTimer );
+			this.sessionToken = null;
+			this.expiresAt = 0;
+			this.fingerprint = '';
+		}
+		const requestID = ++this.configurationRequest;
+		this.config = { accountd: config.accountd, googleClientId: '', facebookAppId: '', telegramClientId: '' };
+		this.providersLoaded = false;
+		this.hasProviders = false;
+		this.error = '';
+		this.#changed();
+		const load = ( async () => {
+			const controller = new AbortController();
+			const timeout = setTimeout( () => controller.abort(), 4000 );
+			try {
+				const response = await this.#request( '/api/provider-config', { signal: controller.signal } );
+				if ( response?.protocol !== 'elsemesh.account-provider-config/1' ) throw new Error( 'Account service returned an unsupported provider configuration' );
+				const values = [ response.googleClientId, response.facebookAppId, response.telegramClientId ];
+				if ( values.some( value => value !== undefined && ( typeof value !== 'string' || value.length > 512 || /[\u0000-\u0020\u007f]/.test( value ) ) ) ) throw new Error( 'Account service returned an invalid provider configuration' );
+				if ( requestID !== this.configurationRequest || this.config.accountd !== config.accountd ) return false;
+				this.config = {
+					accountd: config.accountd,
+					googleClientId: response.googleClientId || '',
+					facebookAppId: response.facebookAppId || '',
+					telegramClientId: response.telegramClientId || '',
+				};
+				this.facebookSDKReady = this.config.facebookAppId ? loadFacebookSDK( this.config.facebookAppId ).catch( () => false ) : Promise.resolve( false );
+				this.hasProviders = values.some( value => typeof value === 'string' && value !== '' );
+				if ( ! this.hasProviders ) this.error = 'No sign-in providers are configured for this world';
+				return this.hasProviders;
+			} catch ( error ) {
+				if ( requestID === this.configurationRequest && this.config.accountd === config.accountd ) {
+					this.error = 'The world account service could not provide its sign-in configuration';
+				}
+				return false;
+			} finally {
+				clearTimeout( timeout );
+				if ( requestID === this.configurationRequest && this.config.accountd === config.accountd ) {
+					this.providersLoaded = true;
+					this.providerConfigPromise = null;
+					this.#changed();
+				}
+			}
+		} )();
+		this.providerConfigPromise = load;
+		return load;
 	}
 
 	async createWorldVisitorProof( worldId, challenge ) {
@@ -115,6 +181,7 @@ export class AccountClient {
 	get status() {
 		if ( this.busy ) return 'Signing in…';
 		if ( this.signedIn ) return `Signed in · ${ this.fingerprint}`;
+		if ( ! this.providersLoaded ) return 'Loading sign-in methods…';
 		if ( this.error ) return `Sign-in unavailable · ${ this.error}`;
 		return 'Signed out';
 	}
@@ -309,7 +376,7 @@ export class AccountClient {
 		return response.json();
 	}
 
-	async #request( path, { method = 'GET', body, authenticated = false } = {} ) {
+	async #request( path, { method = 'GET', body, authenticated = false, signal } = {} ) {
 		const headers = new Headers();
 		if ( body !== undefined ) headers.set( 'Content-Type', 'application/json' );
 		if ( authenticated ) {
@@ -318,7 +385,7 @@ export class AccountClient {
 		}
 		const response = await fetch( `${ this.config.accountd }${ path}`, {
 			method, headers, body: body === undefined ? undefined : JSON.stringify( body ),
-			credentials: 'omit', cache: 'no-store', redirect: 'error',
+			credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
 		} );
 		if ( ! response.ok ) {
 			const detail = ( await response.text() ).trim().slice( 0, 240 );
