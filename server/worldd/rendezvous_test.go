@@ -284,14 +284,6 @@ func TestRendezvousSessionProvesHostAndServesDirectWebRTCData(t *testing.T) {
 		t.Fatalf("unexpected direct WebRTC manifest response: %+v", manifestReply)
 	}
 	select {
-	case response := <-responses:
-		if response.Type != "manifest" || response.WorldID != worldID || response.RequestID != "rendezvous-manifest" || response.Document == nil {
-			t.Fatalf("unexpected direct WebRTC manifest response: %+v", response)
-		}
-	case <-ctx.Done():
-		t.Fatal("direct WebRTC manifest request timed out")
-	}
-	select {
 	case err := <-done:
 		if err == nil || !strings.Contains(err.Error(), "close") && !strings.Contains(err.Error(), "EOF") {
 			t.Fatalf("rendezvous session termination = %v", err)

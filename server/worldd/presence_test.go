@@ -964,6 +964,7 @@ func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 		conn       *websocket.Conn
 		capability string
 	}
+	nextPlayerNumber := uint16(1)
 	connect := func() browserClient {
 		c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 		if err != nil {
@@ -979,7 +980,9 @@ func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 			t.Fatalf("connect: %v %v", reply, err)
 		}
 		now := time.Now()
-		code, err := createWorldInvite(owner.inviteDataDir, owner.world.WorldID, owner.host.ID().String(), 1, now.Add(time.Hour), now)
+		playerNumber := nextPlayerNumber
+		nextPlayerNumber++
+		code, err := createWorldInvite(owner.inviteDataDir, owner.world.WorldID, owner.host.ID().String(), playerNumber, now.Add(time.Hour), now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1071,6 +1074,7 @@ func TestBrowserDoorStateAcrossGatewayForwarding(t *testing.T) {
 		conn       *websocket.Conn
 		capability string
 	}
+	nextPlayerNumber := uint16(1)
 	connect := func() browserClient {
 		c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 		if err != nil {
@@ -1086,7 +1090,9 @@ func TestBrowserDoorStateAcrossGatewayForwarding(t *testing.T) {
 			t.Fatalf("connect: %v %v", reply, err)
 		}
 		now := time.Now()
-		code, err := createWorldInvite(owner.inviteDataDir, owner.world.WorldID, owner.host.ID().String(), 1, now.Add(time.Hour), now)
+		playerNumber := nextPlayerNumber
+		nextPlayerNumber++
+		code, err := createWorldInvite(owner.inviteDataDir, owner.world.WorldID, owner.host.ID().String(), playerNumber, now.Add(time.Hour), now)
 		if err != nil {
 			t.Fatal(err)
 		}

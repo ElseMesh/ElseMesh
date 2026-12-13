@@ -126,7 +126,18 @@ func TestBrowserWebTransportGatewayServesSignedManifest(t *testing.T) {
 	if err := ws.ReadJSON(&welcome); err != nil || welcome["type"] != "connected" {
 		t.Fatalf("WebSocket connect: %v %v", welcome, err)
 	}
-	if err := ws.WriteJSON(gatewayMessage{Type: "presence.update", RequestID: "ws-join", Pose: pose, SpawnCandidates: candidates}); err != nil {
+	wsCode, err := createWorldInvite(d.inviteDataDir, world.WorldID, host.ID().String(), 2, time.Now().Add(time.Hour), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.WriteJSON(gatewayMessage{Type: "invite.admit", RequestID: "ws-admit", InviteTicket: wsCode}); err != nil {
+		t.Fatal(err)
+	}
+	var wsAdmission peerResponse
+	if err := ws.ReadJSON(&wsAdmission); err != nil || wsAdmission.Type != "invite.admitted" || wsAdmission.ContentCapability == "" {
+		t.Fatalf("WebSocket invite admission: %+v %v", wsAdmission, err)
+	}
+	if err := ws.WriteJSON(gatewayMessage{Type: "presence.update", RequestID: "ws-join", ContentCapability: wsAdmission.ContentCapability, Pose: pose, SpawnCandidates: candidates}); err != nil {
 		t.Fatal(err)
 	}
 	var snapshot peerResponse
