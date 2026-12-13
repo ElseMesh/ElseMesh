@@ -67,7 +67,7 @@ let manifest = await signedDocument( 'elsemesh.world/1', {
 	protocol: 'elsemesh.world/1', worldId: 'elsemesh:directory-test', ownerPeerId: second.peerId,
 	authorityPeerId: second.peerId, authorityEpoch: 1, version: 1, discoverable: true,
 	title: 'Directory test', rules: { gravity: 1, maxVisitors: 12, spawnRadius: 8, avatarComplexity: 1000, physicsProfile: 'elsemesh-default' },
-	assets: [ ...assetBytes ].map( ( [ name, bytes ] ) => ( { id: assetIDs.get( name ), bytes: bytes.length, priority: 'visible' } ) ), objects: [], portals: [], hosts: [
+	assets: [ ...assetBytes ].map( ( [ name, bytes ] ) => ( { id: assetIDs.get( name ), bytes: bytes.length, kind: 'application/octet-stream', priority: 'visible' } ) ), objects: [], portals: [], hosts: [
 		{ peerId: first.peerId, scopes: [ 'failover-authority' ], expiresAt, epoch: grantEpoch, failoverAfter, failoverSeconds },
 		{ peerId: third.peerId, scopes: [ 'content-cache' ], expiresAt, epoch: 1 },
 	], updatedAt: now,
