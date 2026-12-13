@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -23,5 +26,28 @@ func TestNewCompactWorldID(t *testing.T) {
 func TestNewCompactWorldIDRequiresEightRandomBytes(t *testing.T) {
 	if _, err := newCompactWorldID(bytes.NewReader(make([]byte, 7))); err == nil {
 		t.Fatal("short random input unexpectedly produced a WorldID")
+	}
+}
+
+func TestProviderRegistrationReadsValueFromStdinAndWorldIDFromRepository(t *testing.T) {
+	value, err := readProviderIdentifierInput(strings.NewReader("Friend@Example.com\n"))
+	if err != nil || value != "Friend@Example.com" {
+		t.Fatalf("provider identifier stdin value = %q, %v", value, err)
+	}
+	if _, err := readProviderIdentifierInput(strings.NewReader("\n")); err == nil {
+		t.Fatal("empty provider identifier was accepted")
+	}
+	if validProviderIdentifierType("google/email") == false || validProviderIdentifierType("telegram/phone") == false || validProviderIdentifierType("other/email") {
+		t.Fatal("provider identifier type validation returned an unexpected result")
+	}
+
+	worldDirectory := t.TempDir()
+	source := `{"protocol":"elsemesh.world-source/1","worldId":"elsemesh:0123456789abcdef"}`
+	if err := os.WriteFile(filepath.Join(worldDirectory, "world-source.json"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	worldID, err := worldIdentityOperationWorldID(worldDirectory, "", "", "", nil)
+	if err != nil || worldID != "elsemesh:0123456789abcdef" {
+		t.Fatalf("provider registration world ID = %q, %v", worldID, err)
 	}
 }
