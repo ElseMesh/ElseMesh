@@ -341,6 +341,7 @@ func TestPresenceRejectsBlockedOwnerSweepWithoutPublishingPose(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindPresenceRequest(&request, d.host.ID().String(), session)
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
 	if _, err := d.presenceRequest(request, now); err != nil {
 		t.Fatalf("admit at clear spawn: %v", err)
 	}

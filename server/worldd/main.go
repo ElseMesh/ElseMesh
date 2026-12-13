@@ -2138,7 +2138,14 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		}
 		return peerResponse{Type: "manifest", WorldID: d.world.WorldID, RequestID: request.RequestID, Document: &d.manifest, AuthorityLease: d.currentAuthorityLease()}, nil
 	case "role-revocations.get":
-		if !d.contentRequestAuthorized(request, time.Now()) {
+		now := time.Now()
+		roleStateAuthorized := false
+		if request.presenceKey != "" {
+			roleStateAuthorized = d.validInviteContentToken(request.ContentCapability, request.presenceKey, now)
+		} else {
+			roleStateAuthorized = canReadWorldRoleRevocations(d.world, request.gatewayPeerID, now)
+		}
+		if !roleStateAuthorized {
 			return peerResponse{}, errors.New("invite_auth_required")
 		}
 		d.roleStateMu.RLock()

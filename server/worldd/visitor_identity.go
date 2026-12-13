@@ -82,6 +82,26 @@ func (d *daemon) contentRequestAuthorized(request gatewayMessage, now time.Time)
 	return request.gatewayPeerID != "" && canServeWorldAssets(d.world, request.gatewayPeerID, now)
 }
 
+func canReadWorldRoleRevocations(manifest worldManifest, requesterPeerID string, now time.Time) bool {
+	if requesterPeerID == "" {
+		return false
+	}
+	if requesterPeerID == manifest.OwnerPeerID {
+		return true
+	}
+	for _, grant := range manifest.Hosts {
+		if grant.PeerID != requesterPeerID || grant.ExpiresAt <= now.Unix() {
+			continue
+		}
+		for _, scope := range grant.Scopes {
+			if scope == "failover-authority" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (d *daemon) validInviteContentToken(token, presenceKey string, now time.Time) bool {
 	if len(token) != 64 {
 		return false
