@@ -38,7 +38,7 @@ func TestBrowserWebTransportGatewayServesSignedManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &daemon{ctx: ctx, host: host, manifest: document, world: world, key: key, authorityChanged: make(chan struct{}, 1)}
+	d := &daemon{ctx: ctx, host: host, manifest: document, world: world, key: key, inviteDataDir: t.TempDir(), authorityChanged: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	server := &webtransport.Server{}
 	mux.HandleFunc("/gateway-webtransport", func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +82,16 @@ func TestBrowserWebTransportGatewayServesSignedManifest(t *testing.T) {
 		t.Fatalf("unexpected WebTransport connect response: %v", connected)
 	}
 
-	manifestReply := exchangeWebTransportRequest(t, ctx, session, gatewayMessage{Type: "manifest.get", WorldID: world.WorldID, TargetPeerID: host.ID().String()})
+	now := time.Now()
+	code, err := createWorldInvite(d.inviteDataDir, world.WorldID, host.ID().String(), 1, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := exchangeWebTransportRequest(t, ctx, session, gatewayMessage{Type: "invite.admit", WorldID: world.WorldID, TargetPeerID: host.ID().String(), InviteTicket: code})
+	if admission.Type != "invite.admitted" || admission.ContentCapability == "" {
+		t.Fatalf("unexpected WebTransport invite response: %+v", admission)
+	}
+	manifestReply := exchangeWebTransportRequest(t, ctx, session, gatewayMessage{Type: "manifest.get", WorldID: world.WorldID, TargetPeerID: host.ID().String(), ContentCapability: admission.ContentCapability})
 	if manifestReply.Type != "manifest" || manifestReply.WorldID != world.WorldID || manifestReply.Document == nil {
 		t.Fatalf("unexpected WebTransport manifest response: %+v", manifestReply)
 	}
@@ -95,7 +104,7 @@ func TestBrowserWebTransportGatewayServesSignedManifest(t *testing.T) {
 	pose := presenceTestPose()
 	pose.Position = []float64{0, 1.38, 8}
 	candidates := presenceTestSpawnCandidates()
-	joined := exchangeWebTransportRequest(t, ctx, session, gatewayMessage{Type: "presence.update", RequestID: "join", Pose: pose, SpawnCandidates: candidates})
+	joined := exchangeWebTransportRequest(t, ctx, session, gatewayMessage{Type: "presence.update", RequestID: "join", ContentCapability: admission.ContentCapability, Pose: pose, SpawnCandidates: candidates})
 	if joined.Type != "presence" || len(joined.Players) != 1 || joined.PlayerID == "" {
 		t.Fatalf("WebTransport presence join: %+v", joined)
 	}

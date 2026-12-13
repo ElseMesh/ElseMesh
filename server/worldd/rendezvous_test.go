@@ -28,7 +28,7 @@ func TestRendezvousSessionProvesHostAndServesDirectWebRTCData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Close()
-	worldID := "elsemesh:rendezvous-test"
+	worldID := "elsemesh:0123456789abcdef"
 	world := newStarterManifest("Rendezvous integration", host.ID().String())
 	world.WorldID = worldID
 	manifest, err := signDocument(manifestProtocol, world, key)
@@ -163,7 +163,7 @@ func TestRendezvousSessionProvesHostAndServesDirectWebRTCData(t *testing.T) {
 
 	d := &daemon{
 		ctx: ctx, host: host, key: key, manifest: manifest,
-		world:          world,
+		world:          world, inviteDataDir: t.TempDir(),
 		zeroTierNodeID: "0123456789", zeroTierNetworkID: "e3918db4832a3056", rendezvous: true,
 		directoryURL:      server.URL,
 		rendezvousDialer:  &websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
@@ -253,9 +253,35 @@ func TestRendezvousSessionProvesHostAndServesDirectWebRTCData(t *testing.T) {
 			responses <- response
 		}
 	})
-	request, _ := json.Marshal(gatewayMessage{Type: "manifest.get", WorldID: worldID, RequestID: "rendezvous-manifest"})
-	if err := channel.Send(request); err != nil {
+	sendRequest := func(request gatewayMessage) peerResponse {
+		t.Helper()
+		data, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := channel.Send(data); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case response := <-responses:
+			return response
+		case <-ctx.Done():
+			t.Fatalf("rendezvous WebRTC %s request timed out", request.Type)
+			return peerResponse{}
+		}
+	}
+	now := time.Now()
+	code, err := createWorldInvite(d.inviteDataDir, worldID, host.ID().String(), 1, now.Add(time.Hour), now)
+	if err != nil {
 		t.Fatal(err)
+	}
+	admission := sendRequest(gatewayMessage{Type: "invite.admit", WorldID: worldID, RequestID: "rendezvous-admit", InviteTicket: code})
+	if admission.Type != "invite.admitted" || admission.ContentCapability == "" {
+		t.Fatalf("unexpected rendezvous invite response: %+v", admission)
+	}
+	manifestReply := sendRequest(gatewayMessage{Type: "manifest.get", WorldID: worldID, RequestID: "rendezvous-manifest", ContentCapability: admission.ContentCapability})
+	if manifestReply.Type != "manifest" || manifestReply.WorldID != worldID || manifestReply.RequestID != "rendezvous-manifest" || manifestReply.Document == nil {
+		t.Fatalf("unexpected direct WebRTC manifest response: %+v", manifestReply)
 	}
 	select {
 	case response := <-responses:

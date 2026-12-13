@@ -33,7 +33,7 @@ func TestBrowserWebRTCDataChannelServesSignedManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &daemon{ctx: ctx, host: host, manifest: document, world: world, key: key, authorityChanged: make(chan struct{}, 1), webrtcSessions: make(map[string]*worldRTCSession)}
+	d := &daemon{ctx: ctx, host: host, manifest: document, world: world, key: key, inviteDataDir: t.TempDir(), authorityChanged: make(chan struct{}, 1), webrtcSessions: make(map[string]*worldRTCSession)}
 	defer d.closeWebRTCTransport()
 	server := httptest.NewServer(http.HandlerFunc(d.handleBrowserGateway))
 	defer server.Close()
@@ -101,40 +101,51 @@ func TestBrowserWebRTCDataChannelServesSignedManifest(t *testing.T) {
 			responses <- response
 		}
 	})
-	request, _ := json.Marshal(gatewayMessage{Type: "manifest.get", WorldID: world.WorldID, RequestID: "rtc-manifest"})
-	if err := channel.Send(request); err != nil {
+	sendRequest := func(request gatewayMessage) peerResponse {
+		t.Helper()
+		data, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := channel.Send(data); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case response := <-responses:
+			return response
+		case <-ctx.Done():
+			t.Fatalf("WebRTC %s request timed out", request.Type)
+			return peerResponse{}
+		}
+	}
+	now := time.Now()
+	code, err := createWorldInvite(d.inviteDataDir, world.WorldID, host.ID().String(), 1, now.Add(time.Hour), now)
+	if err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case response := <-responses:
-		if response.Type != "manifest" || response.WorldID != world.WorldID || response.RequestID != "rtc-manifest" || response.Document == nil {
-			t.Fatalf("unexpected direct manifest response: %+v", response)
-		}
-		if err := verifyDocument(*response.Document, manifestProtocol); err != nil {
-			t.Fatalf("direct response signature invalid: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("WebRTC manifest request timed out")
+	admission := sendRequest(gatewayMessage{Type: "invite.admit", WorldID: world.WorldID, RequestID: "rtc-admit", InviteTicket: code})
+	if admission.Type != "invite.admitted" || admission.ContentCapability == "" {
+		t.Fatalf("unexpected WebRTC invite response: %+v", admission)
+	}
+	manifestReply := sendRequest(gatewayMessage{Type: "manifest.get", WorldID: world.WorldID, RequestID: "rtc-manifest", ContentCapability: admission.ContentCapability})
+	if manifestReply.Type != "manifest" || manifestReply.WorldID != world.WorldID || manifestReply.RequestID != "rtc-manifest" || manifestReply.Document == nil {
+		t.Fatalf("unexpected direct manifest response: %+v", manifestReply)
+	}
+	if err := verifyDocument(*manifestReply.Document, manifestProtocol); err != nil {
+		t.Fatalf("direct response signature invalid: %v", err)
 	}
 	pose := presenceTestPose()
 	pose.Position = []float64{0, 1.38, 8}
-	spawnRequest, _ := json.Marshal(gatewayMessage{Type: "presence.update", WorldID: world.WorldID, RequestID: "rtc-presence", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates()})
-	if err := channel.Send(spawnRequest); err != nil {
-		t.Fatalf("send WebRTC spawn admission: %v", err)
+	joined := sendRequest(gatewayMessage{Type: "presence.update", WorldID: world.WorldID, RequestID: "rtc-presence", ContentCapability: admission.ContentCapability, Pose: pose, SpawnCandidates: presenceTestSpawnCandidates()})
+	if joined.Type != "presence" || len(joined.Players) != 1 || joined.PlayerID == "" {
+		t.Fatalf("unexpected WebRTC presence response: %+v", joined)
 	}
-	select {
-	case response := <-responses:
-		if response.Type != "presence" || len(response.Players) != 1 || response.PlayerID == "" {
-			t.Fatalf("unexpected WebRTC presence response: %+v", response)
-		}
-		if got := response.Players[0].Position; len(got) != 3 || got[0] != 0 || got[2] != 8 {
-			t.Fatalf("WebRTC did not preserve the preferred spawn candidate: %v", got)
-		}
-	case <-ctx.Done():
-		t.Fatal("WebRTC spawn admission timed out")
+	if got := joined.Players[0].Position; len(got) != 3 || got[0] != 0 || got[2] != 8 {
+		t.Fatalf("WebRTC did not preserve the preferred spawn candidate: %v", got)
 	}
 	closed := make(chan struct{}, 1)
 	channel.OnClose(func() { closed <- struct{}{} })
+	request, _ := json.Marshal(gatewayMessage{Type: "manifest.get", WorldID: world.WorldID, RequestID: "rtc-manifest", ContentCapability: admission.ContentCapability})
 	if err := channel.Send(request); err != nil {
 		t.Fatalf("send duplicate request: %v", err)
 	}

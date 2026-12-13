@@ -952,6 +952,7 @@ func TestPresenceAdmissionSelectsNearestUnoccupiedSpawnCandidate(t *testing.T) {
 
 func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 	owner := presenceTestDaemon(t)
+	owner.inviteDataDir = t.TempDir()
 	owner.world.Rules.MaxVisitors = 2
 	owner.world.Rules.SpawnRadius = 1
 	gateway := presenceTestDaemon(t)
@@ -959,7 +960,11 @@ func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 	owner.host.SetStreamHandler(worldProtocol, owner.handlePeerStream)
 	server := httptest.NewServer(http.HandlerFunc(gateway.handleBrowserGateway))
 	defer server.Close()
-	connect := func() *websocket.Conn {
+	type browserClient struct {
+		conn       *websocket.Conn
+		capability string
+	}
+	connect := func() browserClient {
 		c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -973,19 +978,31 @@ func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 		if err := c.ReadJSON(&reply); err != nil || reply["type"] != "connected" {
 			t.Fatalf("connect: %v %v", reply, err)
 		}
-		return c
+		now := time.Now()
+		code, err := createWorldInvite(owner.inviteDataDir, owner.world.WorldID, owner.host.ID().String(), 1, now.Add(time.Hour), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.WriteJSON(gatewayMessage{Type: "invite.admit", WorldID: owner.world.WorldID, InviteTicket: code}); err != nil {
+			t.Fatal(err)
+		}
+		var admitted peerResponse
+		if err := c.ReadJSON(&admitted); err != nil || admitted.Type != "invite.admitted" || admitted.ContentCapability == "" {
+			t.Fatalf("invite admission: %+v %v", admitted, err)
+		}
+		return browserClient{conn: c, capability: admitted.ContentCapability}
 	}
 	a, b := connect(), connect()
-	update := func(c *websocket.Conn, kind string, candidates [][]float64) peerResponse {
+	update := func(client browserClient, kind string, candidates [][]float64) peerResponse {
 		// Both clients attempt to supply the same session. The gateway must replace it.
 		pose := presenceTestPose()
 		pose.Position = []float64{0, 1.38, 8}
-		request := gatewayMessage{Type: kind, RequestID: "pose", PresenceSession: strings.Repeat("a", 32), Pose: pose, SpawnCandidates: candidates}
-		if err := c.WriteJSON(request); err != nil {
+		request := gatewayMessage{Type: kind, RequestID: "pose", PresenceSession: strings.Repeat("a", 32), ContentCapability: client.capability, Pose: pose, SpawnCandidates: candidates}
+		if err := client.conn.WriteJSON(request); err != nil {
 			t.Fatal(err)
 		}
 		var response peerResponse
-		if err := c.ReadJSON(&response); err != nil || response.Type != "presence" {
+		if err := client.conn.ReadJSON(&response); err != nil || response.Type != "presence" {
 			t.Fatalf("presence: %+v %v", response, err)
 		}
 		return response
@@ -1009,7 +1026,7 @@ func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 	if len(left.Players) != 1 || left.Players[0].ID != two.PlayerID {
 		t.Fatal("leave removed another player")
 	}
-	b.Close()
+	b.conn.Close()
 	// Unexpected disconnect does not immediately erase presence. The source
 	// retains it as a nonblocking ghost and expires it after 120 seconds.
 	time.Sleep(50 * time.Millisecond)
@@ -1038,6 +1055,7 @@ func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 
 func TestBrowserDoorStateAcrossGatewayForwarding(t *testing.T) {
 	owner := presenceTestDaemon(t)
+	owner.inviteDataDir = t.TempDir()
 	owner.world.Rules.MaxVisitors = 2
 	owner.world.Components = []worldComponent{{
 		ID:   "elsemesh-component:shared-door",
@@ -1049,7 +1067,11 @@ func TestBrowserDoorStateAcrossGatewayForwarding(t *testing.T) {
 	owner.host.SetStreamHandler(worldProtocol, owner.handlePeerStream)
 	server := httptest.NewServer(http.HandlerFunc(gateway.handleBrowserGateway))
 	defer server.Close()
-	connect := func() *websocket.Conn {
+	type browserClient struct {
+		conn       *websocket.Conn
+		capability string
+	}
+	connect := func() browserClient {
 		c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -1063,18 +1085,30 @@ func TestBrowserDoorStateAcrossGatewayForwarding(t *testing.T) {
 		if err := c.ReadJSON(&reply); err != nil || reply["type"] != "connected" {
 			t.Fatalf("connect: %v %v", reply, err)
 		}
-		return c
+		now := time.Now()
+		code, err := createWorldInvite(owner.inviteDataDir, owner.world.WorldID, owner.host.ID().String(), 1, now.Add(time.Hour), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.WriteJSON(gatewayMessage{Type: "invite.admit", WorldID: owner.world.WorldID, InviteTicket: code}); err != nil {
+			t.Fatal(err)
+		}
+		var admitted peerResponse
+		if err := c.ReadJSON(&admitted); err != nil || admitted.Type != "invite.admitted" || admitted.ContentCapability == "" {
+			t.Fatalf("invite admission: %+v %v", admitted, err)
+		}
+		return browserClient{conn: c, capability: admitted.ContentCapability}
 	}
 	a, b := connect(), connect()
-	update := func(c *websocket.Conn, requestID string, sequence uint64, position []float64) peerResponse {
+	update := func(client browserClient, requestID string, sequence uint64, position []float64) peerResponse {
 		pose := presenceTestPose()
 		pose.Sequence = sequence
 		pose.Position = position
-		if err := c.WriteJSON(gatewayMessage{Type: "presence.update", WorldID: owner.world.WorldID, RequestID: requestID, Pose: pose}); err != nil {
+		if err := client.conn.WriteJSON(gatewayMessage{Type: "presence.update", WorldID: owner.world.WorldID, RequestID: requestID, ContentCapability: client.capability, Pose: pose}); err != nil {
 			t.Fatal(err)
 		}
 		var response peerResponse
-		if err := c.ReadJSON(&response); err != nil || response.Type != "presence" {
+		if err := client.conn.ReadJSON(&response); err != nil || response.Type != "presence" {
 			t.Fatalf("presence update: %+v %v", response, err)
 		}
 		return response
@@ -1085,11 +1119,11 @@ func TestBrowserDoorStateAcrossGatewayForwarding(t *testing.T) {
 		t.Fatalf("browser sessions were not isolated: %+v %+v", first, second)
 	}
 	open := true
-	if err := a.WriteJSON(gatewayMessage{Type: "world.door.set", WorldID: owner.world.WorldID, RequestID: "door-open", DoorID: "elsemesh-component:shared-door", DoorOpen: &open}); err != nil {
+	if err := a.conn.WriteJSON(gatewayMessage{Type: "world.door.set", WorldID: owner.world.WorldID, RequestID: "door-open", ContentCapability: a.capability, DoorID: "elsemesh-component:shared-door", DoorOpen: &open}); err != nil {
 		t.Fatal(err)
 	}
 	var opened peerResponse
-	if err := a.ReadJSON(&opened); err != nil || opened.Type != "world.door.state" || len(opened.DoorStates) != 1 || !opened.DoorStates[0].Open || opened.DoorStates[0].Sequence != 1 {
+	if err := a.conn.ReadJSON(&opened); err != nil || opened.Type != "world.door.state" || len(opened.DoorStates) != 1 || !opened.DoorStates[0].Open || opened.DoorStates[0].Sequence != 1 {
 		t.Fatalf("owner door transition response: %+v %v", opened, err)
 	}
 	time.Sleep(60 * time.Millisecond)
