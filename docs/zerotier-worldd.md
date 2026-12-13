@@ -265,9 +265,10 @@ The endpoint returns the currently observed physical `IP/UDP-port` paths, an
 empty list when the peer is known but has no queryable direct path, or 404 when
 libzt does not know that peer. The endpoint is disabled by default; startup
 rejects it if the HTTP listener is not bound to a loopback IP. `/healthz`
-reports ordinary application connections as `libp2pPeers`, the Kademlia
-routing-table size as `dhtRoutingPeers`, and retains `dhtPeers` as a deprecated
-alias for `libp2pPeers`. None of these fields reports ZeroTier peer/path status.
+returns only `status: ok`; it is exposed through public gateways and deliberately
+does not disclose peer counts, node identity, or WorldID. Use daemon logs and
+local diagnostics when investigating libp2p or DHT state. The health endpoint
+does not report ZeroTier peer/path status.
 Requests also must arrive from
 loopback without proxy-forwarding headers and use a loopback Host value. Do not add this diagnostic path to a
 public reverse-proxy allowlist: physical endpoint addresses are sensitive and
@@ -282,9 +283,9 @@ a public endpoint. On Flip7, the query returned HTTP 200 with an empty list for
 the Linux peer ID. This confirms that libzt had a peer record but no currently
 queryable direct physical endpoint for it; the result cannot distinguish
 relay-only transport from no direct path. That test build's `/healthz` reported
-`dhtPeers:1`, which counts ElseMesh/libp2p peers and is not ZeroTier path
-status. Current source exposes that count as `libp2pPeers` and retains
-`dhtPeers` as a deprecated compatibility alias. The managed-address peer
+`dhtPeers:1`, which counted ElseMesh/libp2p peers in that historical build and
+was not ZeroTier path status. Current source keeps `/healthz` to liveness only.
+The managed-address peer
 session is evidence of overlay-carried application traffic, but direct-vs-
 relayed physical transport remains unverified. Public Host and forwarded
 requests were rejected. These tests did not establish independent-NAT
