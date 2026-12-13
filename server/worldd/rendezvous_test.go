@@ -163,7 +163,7 @@ func TestRendezvousSessionProvesHostAndServesDirectWebRTCData(t *testing.T) {
 
 	d := &daemon{
 		ctx: ctx, host: host, key: key, manifest: manifest,
-		world:          world, inviteDataDir: t.TempDir(),
+		world: world, inviteDataDir: t.TempDir(),
 		zeroTierNodeID: "0123456789", zeroTierNetworkID: "e3918db4832a3056", rendezvous: true,
 		directoryURL:      server.URL,
 		rendezvousDialer:  &websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
