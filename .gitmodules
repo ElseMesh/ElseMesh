@@ -11,4 +11,4 @@
 	url = https://github.com/rebroad/ai-portals.git
 [submodule "cloudflare/world-resolver"]
 	path = cloudflare/world-resolver
-	url = git@github.com:ElseMesh/world-resolver.git
+	url = https://github.com/rebroad/world-resolver.git
