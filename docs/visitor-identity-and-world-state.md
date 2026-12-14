@@ -379,13 +379,18 @@ an already-connected device may additionally use its operating-system
 ZeroTier route without embedding the ZeroTier stack in the browser.
 
 This ZeroTier player association does not automatically link Facebook, Google,
-Telegram, or an ElseMesh account; those identities require their own sign-in
-and explicit account-linking flow. Do not expose another user's identity
-secret or ZeroTier control-plane credentials to browser code. The current
-invite store binds one `BoundVisitor` subject and one active browser key
-fingerprint per claim. It does not implement multiple provider identities for
-one player, authenticated ZeroTier NodeID lookup, a full visitor recovery
-prompt, or revocation UI. **General player binding design: 25%; implementation: 15%.**
+Telegram, or an ElseMesh account; those identities require their own verified
+sign-in. Do not expose another user's identity secret or ZeroTier
+control-plane credentials to browser code. `worldd` can pre-register multiple
+verified provider-claim hashes for the same world-local player and match the
+claims returned by `accountd`. It also binds an authenticated ZeroTier NodeID
+received on an accepted libzt TCP socket to that player. The TCP association
+is covered by focused admission and listener tests and a ZeroTier-enabled
+`worldd` build, but a live invite over an authenticated ZeroTier TCP connection
+has not yet been verified. UDP/WebRTC connections still do not carry
+authenticated visitor NodeID metadata. Full visitor recovery UX and
+owner-facing registration/revocation UI remain unfinished. **General player
+binding: 65% done.**
 
 ## Multiple sign-in methods for one visitor
 
