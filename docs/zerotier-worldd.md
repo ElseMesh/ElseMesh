@@ -176,7 +176,7 @@ provider records by WorldID and carries no world data.
 revocation state, and optional world-scoped account identity. The default
 ticket expiry is 24 hours. Create one from the destination world's persistent
 data directory with `worldd --create-invite PLAYER_NUMBER`; it prints the
-`https://elsemesh.org/?invite=` URL. A private locator can be included with
+`https://elsemesh.org/#invite=` URL. A private locator can be included with
 `--invite-private-ipv4` and `--invite-private-port`; otherwise the client uses
 the WorldID resolver route.
 

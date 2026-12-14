@@ -8,7 +8,7 @@ import { verifySignedDocument } from './SignedDocument.js';
 import { isWorldID, WORLD_PROTOCOL_NAMESPACE } from './WorldIdentity.js';
 import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { loadWorldManifestProviders } from './WorldProviderLoader.js';
-import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isCompactWorldID, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
+import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isCompactWorldID, isWorldInviteTicketCode, worldInviteCodesFromLocation, worldInviteOwnerMatches, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
 import { isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
 
 export { verifySignedDocument } from './SignedDocument.js';
@@ -100,7 +100,7 @@ export function assetConcurrencyForConnection( connection = globalThis.navigator
 
 export function worldLinkFromLocation( location = globalThis.location ) {
 	const outerParams = new URLSearchParams( location.search );
-	const inviteCodes = outerParams.getAll( 'invite' );
+	const inviteCodes = worldInviteCodesFromLocation( location );
 	let params = outerParams;
 	let inviteTicket = null;
 	let inviteGateway = '';
@@ -179,6 +179,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 	invariant( ! inviteTicket || ! identityRequired, 'Bearer tickets and account-only invite routes are separate invite methods' );
 	const url = new URL( pageURL );
 	invariant( url.protocol === 'https:' || url.protocol === 'http:', 'Invite page URL must use HTTP(S)' );
+	url.hash = '';
 	for ( const key of [ ...WORLD_INVITE_ROUTE_KEYS, 'invite', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ] ) url.searchParams.delete( key );
 	url.searchParams.delete( 'ztNodeId' );
 	if ( inviteTicket ) {
@@ -187,7 +188,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 		const configuredDirectory = globalThis.ELSEMESH_CONFIG?.worldResolver || '';
 		invariant( ! inviteGateway || validSecureGateway( inviteGateway ), 'Compact invite gateway must be a secure HTTPS/WSS origin' );
 		invariant( inviteGateway || configuredDirectory && validSecureOrigin( configuredDirectory ) && ( ! directory || directory === configuredDirectory ), 'Compact invite tickets need a public gateway or the configured HTTPS Worker resolver' );
-		url.searchParams.set( 'invite', encodeWorldInviteTicket( ticket ) );
+		url.hash = new URLSearchParams( [ [ 'invite', encodeWorldInviteTicket( ticket ) ] ] ).toString();
 		if ( inviteGateway ) url.searchParams.set( 'gateway', new URL( inviteGateway ).origin );
 		invariant( url.href.length <= 4096, 'Invite URL is too long' );
 		return url.href;

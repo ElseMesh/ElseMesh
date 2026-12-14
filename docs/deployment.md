@@ -31,7 +31,7 @@ its source.
 The route format and lookup path are in the
 [invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
 For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` creates a
-versioned `i3-` ticket and prints a `https://elsemesh.org/?invite=...` URL.
+versioned `i3-` ticket and prints a `https://elsemesh.org/#invite=...` URL.
 The default lifetime is 24 hours. Its 47-byte payload contains an 8-byte
 persistent WorldID, optional 4-byte private IPv4-plus-port locator, 16-bit
 player number, 16-byte owner PeerID fingerprint, and 16-byte random secret,
@@ -103,7 +103,8 @@ visitor to share their number. No messaging or group permissions are needed.
 Use the Login Widget's Client ID and Client Secret, not the Bot API token.
 Current `worldd` source associates authenticated ZeroTier NodeIDs only
 with accepted libzt TCP sockets; UDP/WebRTC paths do not receive this identity
-metadata. The client removes the ticket query
+metadata. The bearer ticket is in the URL fragment, so the static-site request
+does not send it to the website host or CDN. The client removes the fragment
 from browser history after parsing it, and link-preview GETs do not redeem it.
 `accountd` remains a separate process; `worldd` does not embed it. One centrally
 managed instance can serve multiple worlds. For a colocated deployment, the

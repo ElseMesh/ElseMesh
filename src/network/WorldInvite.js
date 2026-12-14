@@ -47,6 +47,16 @@ export function isWorldInviteTicketCode( value ) {
 	return typeof value === 'string' && /^i3-[A-Za-z0-9_-]{63}$/.test( value );
 }
 
+export function worldInviteCodesFromLocation( location ) {
+	const queryCodes = new URLSearchParams( location?.search || '' ).getAll( 'invite' );
+	const fragmentParams = new URLSearchParams( String( location?.hash || '' ).replace( /^#/, '' ) );
+	const fragmentCodes = fragmentParams.getAll( 'invite' );
+	if ( queryCodes.some( isWorldInviteTicketCode ) ) throw new Error( 'Bearer invite tickets must be placed in the URL fragment' );
+	if ( queryCodes.length && fragmentCodes.length ) throw new Error( 'Invite cannot be supplied in both the query and fragment' );
+	if ( fragmentCodes.length > 1 || fragmentCodes.length === 1 && ! isWorldInviteTicketCode( fragmentCodes[ 0 ] ) ) throw new Error( 'URL fragment must contain one valid bearer invite ticket' );
+	return fragmentCodes.length ? fragmentCodes : queryCodes;
+}
+
 export function isCompactWorldID( value ) {
 	return typeof value === 'string' && /^elsemesh:[0-9a-f]{16}$/.test( value ) && value !== 'elsemesh:0000000000000000';
 }

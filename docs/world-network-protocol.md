@@ -111,10 +111,12 @@ subject to destination admission. A portal may admit visitors without codes
 where permitted, but cannot bypass a destination's invitation requirement.
 
 The public entry point is an ElseMesh invitation URL such as
-`https://elsemesh.org/?invite=<ticket>&gateway=<https-origin>`. The current
+`https://elsemesh.org/?gateway=<https-origin>#invite=<ticket>`. The current
 versioned `i3-` ticket contains the persistent WorldID, optional private
 locator, player number, truncated owner PeerID hash, and a cryptographically
-random 128-bit secret. The optional `gateway` parameter carries a public
+random 128-bit secret. Keep this bearer credential in the fragment so the
+static website request does not send it to the website host or CDN. The
+optional `gateway` query parameter carries a public
 HTTPS/WSS origin such as a world owner's Tailscale Funnel endpoint. It is a
 route hint, not an identity proof.
 It never contains a ZeroTier NodeID, network ID, or embedded signed node

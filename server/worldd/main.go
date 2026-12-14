@@ -515,17 +515,11 @@ func run() error {
 		if inviteErr != nil {
 			return inviteErr
 		}
-		inviteURL, parseErr := url.Parse(strings.TrimRight(*inviteBaseURL, "/") + "/")
+		inviteURL, parseErr := worldInviteURL(*inviteBaseURL, code, *inviteGateway)
 		if parseErr != nil {
-			return fmt.Errorf("parse invite base URL: %w", parseErr)
+			return fmt.Errorf("construct invite URL: %w", parseErr)
 		}
-		query := inviteURL.Query()
-		query.Set("invite", code)
-		if *inviteGateway != "" {
-			query.Set("gateway", *inviteGateway)
-		}
-		inviteURL.RawQuery = query.Encode()
-		fmt.Println(inviteURL.String())
+		fmt.Println(inviteURL)
 		return nil
 	}
 	if *registerVisitorSubject != "" {

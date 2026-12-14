@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,26 @@ const (
 	worldInviteMaxBytes       = 4 << 20
 	worldInviteMaxLifetime    = 24 * time.Hour
 )
+
+func worldInviteURL(baseURL, code, gateway string) (string, error) {
+	inviteURL, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	if inviteURL.Path == "" {
+		inviteURL.Path = "/"
+	} else {
+		inviteURL.Path = strings.TrimRight(inviteURL.Path, "/") + "/"
+	}
+	query := inviteURL.Query()
+	query.Del("invite")
+	if gateway != "" {
+		query.Set("gateway", gateway)
+	}
+	inviteURL.RawQuery = query.Encode()
+	inviteURL.Fragment = "invite=" + code
+	return inviteURL.String(), nil
+}
 
 type worldInviteTicket struct {
 	WorldID         string `json:"worldId"`

@@ -2,9 +2,11 @@
 
 ## Browser site
 
-The static browser application is public. Invite tickets are credentials, so
-the page sets `Referrer-Policy: no-referrer` before loading subresources and
-removes the `invite` query parameter after parsing it. The Cloudflare zone for
+The static browser application is public. Invite tickets are credentials and
+belong in the URL fragment, not the query string: fragments are not sent in the
+initial request to the website host or CDN. The app removes the fragment from
+browser history after parsing it, and the page sets a no-referrer policy before
+loading subresources. The Cloudflare zone for
 the site also applies `no-referrer`, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, one-year HSTS, and a baseline CSP with
 `frame-ancestors 'none'`, `base-uri 'self'`, and `object-src 'none'`. That zone

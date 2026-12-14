@@ -1,5 +1,5 @@
 import { isWorldID } from './WorldIdentity.js';
-import { decodeWorldInviteRoute, decodeWorldInviteTicket, isWorldInviteTicketCode, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
+import { decodeWorldInviteRoute, decodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteCodesFromLocation, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
 
 const STORAGE_KEY = 'elsemesh.visited-worlds.v1';
 const HOME_STORAGE_KEY = 'elsemesh.home-world.v1';
@@ -31,7 +31,7 @@ export async function discoverLocalWorldURL( { pageURL = globalThis.location?.hr
 	if ( ! [ 'http:', 'https:' ].includes( page.protocol ) ) return null;
 	if ( globalThis.ELSEMESH_CONFIG?.localWorld && ! globalThis.ELSEMESH_CONFIG?.localWorldGatewayConfigured ) return null;
 	if ( page.searchParams.has( 'localProvider' ) || page.searchParams.has( 'localMap' ) ) return null;
-	if ( ! isLoopback( page.hostname ) || page.searchParams.has( 'worldId' ) || page.searchParams.has( 'ztNodeId' ) || page.searchParams.has( 'invite' ) || page.searchParams.get( 'example' ) === '1' ) return null;
+	if ( ! isLoopback( page.hostname ) || page.searchParams.has( 'worldId' ) || page.searchParams.has( 'ztNodeId' ) || worldInviteCodesFromLocation( page ).length || page.searchParams.get( 'example' ) === '1' ) return null;
 	try {
 		const response = await fetchImpl( new URL( '/api/world/manifest', page ), { credentials: 'omit', cache: 'no-store' } );
 		if ( ! response.ok ) return null;
@@ -62,7 +62,7 @@ function validGateway( value, page ) {
 	}
 }
 
-function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', providers = [], directory = '' } ) {
+function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', providers = [], directory = '', identityRequired = false, ownerNodeId = '' } ) {
 	const page = appPageURL( pageURL );
 	if ( ! isWorldID( worldId ) ) throw new Error( 'Invite does not contain a valid WorldID' );
 	const candidates = providers.length ? providers : nodeId && gateway ? [ { nodeId, gateway } ] : [];
@@ -78,6 +78,8 @@ function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', prov
 		if ( directoryURL.protocol !== 'https:' || directoryURL.username || directoryURL.password || ! [ '', '/' ].includes( directoryURL.pathname ) || directoryURL.search || directoryURL.hash ) throw new Error( 'Invite contains an invalid directory URL' );
 	}
 	page.searchParams.set( 'worldId', worldId );
+	if ( identityRequired ) page.searchParams.set( 'identityRequired', '1' );
+	if ( ownerNodeId ) page.searchParams.set( 'ownerNodeId', ownerNodeId );
 	for ( const key of [ 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ] ) page.searchParams.delete( key );
 	page.searchParams.delete( 'nodeId' );
 	page.searchParams.delete( 'gateway' );
@@ -112,7 +114,7 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 	}
 	if ( ! [ 'http:', 'https:' ].includes( invite.protocol ) || invite.username || invite.password ) throw new Error( 'Enter a valid ElseMesh world invite URL' );
 	const outerParams = invite.searchParams;
-	const inviteCodes = outerParams.getAll( 'invite' );
+	const inviteCodes = worldInviteCodesFromLocation( invite );
 	let params = outerParams;
 	if ( inviteCodes.length ) {
 		if ( inviteCodes.length !== 1 || [ 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ].some( key => outerParams.has( key ) ) || outerParams.has( 'localProvider' ) || outerParams.has( 'localMap' ) ) throw new Error( 'Compact invites cannot be combined with separate world or local-provider route parameters' );
@@ -123,8 +125,8 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 			if ( directGateway && ! validGateway( directGateway, page ) ) throw new Error( 'Compact invite gateway must be a secure HTTPS/WSS origin' );
 			if ( ! directGateway && ! resolver ) throw new Error( 'Compact invite tickets require a public gateway or the configured HTTPS Worker resolver' );
 			const ticketURL = appPageURL( page.href );
-			ticketURL.searchParams.set( 'invite', inviteCodes[ 0 ] );
 			if ( directGateway ) ticketURL.searchParams.set( 'gateway', directGateway );
+			ticketURL.hash = new URLSearchParams( [ [ 'invite', inviteCodes[ 0 ] ] ] ).toString();
 			return ticketURL.href;
 		}
 		params = decodeWorldInviteRoute( inviteCodes[ 0 ] );
@@ -139,6 +141,8 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 		providers: nodeIds.map( ( nodeId, index ) => ( { nodeId, gateway: gateways[ index ] } ) ),
 		gateway: nodeIds.length ? '' : gateways[ 0 ] || '',
 		directory: params.get( 'directory' ) || resolver,
+		identityRequired: params.get( 'identityRequired' ) === '1',
+		ownerNodeId: params.get( 'ownerNodeId' ) || '',
 	} ).href;
 }
 
@@ -213,7 +217,7 @@ export function clearHomeWorld( { storage } = {} ) {
 export function defaultHomeWorldURL( { pageURL = globalThis.location?.href, storage } = {} ) {
 	const current = new URL( pageURL );
 	if ( current.searchParams.has( 'localProvider' ) || current.searchParams.has( 'localMap' ) ) return null;
-	if ( current.searchParams.has( 'worldId' ) || current.searchParams.has( 'ztNodeId' ) || current.searchParams.has( 'invite' ) || current.searchParams.get( 'example' ) === '1' ) return null;
+	if ( current.searchParams.has( 'worldId' ) || current.searchParams.has( 'ztNodeId' ) || worldInviteCodesFromLocation( current ).length || current.searchParams.get( 'example' ) === '1' ) return null;
 	const home = getHomeWorld( { pageURL, storage } );
 	if ( ! home ) return null;
 	const url = new URL( home.url );

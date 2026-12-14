@@ -36,7 +36,8 @@ assert.equal( await worldInviteOwnerMatches( { ownerPeerIdHash: ownerHash }, pee
 assert.equal( await worldInviteOwnerMatches( { ownerPeerIdHash: ownerHash }, `${peerId}x` ), false, 'directory poisoning cannot redirect the ticket to another signing PeerID' );
 const compactInvite = createWorldInviteURL( { pageURL, worldId: ticketFields.worldId, inviteTicket: ticketFields } );
 const compactInviteURL = new URL( compactInvite );
-assert.ok( compactInviteURL.searchParams.has( 'invite' ), 'Share links use the single compact invite parameter' );
+assert.equal( compactInviteURL.searchParams.has( 'invite' ), false, 'bearer tickets are never sent in the website request query' );
+assert.equal( new URLSearchParams( compactInviteURL.hash.slice( 1 ) ).get( 'invite' ), ticketCode, 'Share links place bearer tickets in the URL fragment' );
 assert.equal( compactInviteURL.searchParams.has( 'worldId' ), false, 'compact route claims are carried inside the invite code' );
 const expandedCompactInvite = new URL( parseWorldInviteURL( compactInvite, pageURL ) );
 assert.equal( expandedCompactInvite.searchParams.has( 'worldId' ), false, 'ticket carries its persistent WorldID without duplicating it in the URL' );
@@ -45,7 +46,7 @@ assert.equal( expandedCompactInvite.searchParams.has( 'ztNetworkId' ), false );
 assert.equal( expandedCompactInvite.searchParams.has( 'ztGateway' ), false, 'invites resolve private gateway details instead of carrying a direct address' );
 assert.equal( expandedCompactInvite.searchParams.has( 'ztNodeRecord' ), false, 'invites never embed a signed node record containing ZeroTier network metadata' );
 assert.equal( expandedCompactInvite.searchParams.has( 'directory' ), false, 'compact invite URLs rely on the client-configured resolver instead of exposing a separate resolver locator' );
-const compactBrowserLink = worldLinkFromLocation( { search: compactInviteURL.search, origin: compactInviteURL.origin } );
+const compactBrowserLink = worldLinkFromLocation( { search: compactInviteURL.search, hash: compactInviteURL.hash, origin: compactInviteURL.origin } );
 assert.equal( compactBrowserLink.worldId, ticketFields.worldId );
 assert.equal( compactBrowserLink.zeroTierNodeId, '' );
 assert.equal( compactBrowserLink.zeroTierNetworkId, 'e3918db4832a3056', 'the application supplies its shared ZeroTier network configuration' );
@@ -53,13 +54,14 @@ assert.equal( compactBrowserLink.zeroTierGateway, 'http://172.22.18.42:43127', '
 assert.equal( compactBrowserLink.zeroTierNodeRecord, null, 'the resolver supplies signed node metadata outside the invite' );
 assert.throws( () => encodeWorldInviteRoute( new URLSearchParams( 'worldId=elsemesh%3Acave&ztNetworkId=e3918db4832a3056' ) ), /unsupported field: ztNetworkId/, 'route tickets reject explicit network IDs' );
 const binaryTicketURL = new URL( createWorldInviteURL( { pageURL, inviteTicket: ticketFields, directory: 'https://resolver.example' } ) );
-assert.equal( binaryTicketURL.searchParams.get( 'invite' ), ticketCode, 'ticket shares use the versioned opaque code without route text' );
+assert.equal( new URLSearchParams( binaryTicketURL.hash.slice( 1 ) ).get( 'invite' ), ticketCode, 'ticket shares use the versioned opaque code without route text' );
+assert.equal( binaryTicketURL.searchParams.has( 'invite' ), false, 'the HTTP request cannot carry the bearer ticket to the static host' );
 assert.equal( binaryTicketURL.searchParams.has( 'worldId' ), false );
 assert.equal( binaryTicketURL.searchParams.has( 'ztNodeId' ), false );
 assert.equal( binaryTicketURL.searchParams.has( 'directory' ), false );
 assert.equal( parseWorldInviteURL( binaryTicketURL.href, pageURL ), binaryTicketURL.href, 'ticket paste preserves the opaque invite code on the current app path' );
-assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).inviteTicket, { ...ticketFields, ticketCode } );
-assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, origin: binaryTicketURL.origin } ).zeroTierNodeId, '' );
+assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, hash: binaryTicketURL.hash, origin: binaryTicketURL.origin } ).inviteTicket, { ...ticketFields, ticketCode } );
+assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, hash: binaryTicketURL.hash, origin: binaryTicketURL.origin } ).zeroTierNodeId, '' );
 assert.equal( binaryTicketURL.href.includes( 'e3918db4832a3056' ), false, 'bearer ticket text never serializes a ZeroTier network ID' );
 const accountInviteURL = new URL( createWorldInviteURL( {
 	pageURL, worldId: 'elsemesh:cave', zeroTierNodeId: '3af4fd5d50', directory: 'https://resolver.example', identityRequired: true, ownerNodeId: peerId,
@@ -73,10 +75,19 @@ assert.equal( accountInviteRoute.get( 'ownerNodeId' ), peerId, 'identity-bound i
 const accountInviteLink = worldLinkFromLocation( { search: accountInviteURL.search, origin: accountInviteURL.origin } );
 assert.equal( accountInviteLink.identityRequired, true );
 assert.equal( accountInviteLink.inviteTicket, null );
+const pastedAccountInvite = new URL( parseWorldInviteURL( accountInviteURL.href, pageURL ) );
+assert.equal( pastedAccountInvite.searchParams.get( 'identityRequired' ), '1', 'pasting an identity-bound invite preserves its authentication requirement' );
+assert.equal( pastedAccountInvite.searchParams.get( 'ownerNodeId' ), peerId, 'pasting an identity-bound invite preserves its owner pin' );
 assert.throws( () => createWorldInviteURL( { pageURL, inviteTicket: ticketFields, identityRequired: true } ), /separate invite methods/ );
 assert.throws( () => createWorldInviteURL( { pageURL, worldId: 'elsemesh:cave', identityRequired: true } ), /pin the intended owner PeerID/ );
 assert.throws( () => parseWorldInviteURL( 'https://app.example/tidewater/?invite=bad!', pageURL ), /route code is invalid/ );
-assert.throws( () => parseWorldInviteURL( `${pageURL}&worldId=elsemesh:cave&invite=${compactInviteURL.searchParams.get( 'invite' )}`, pageURL ), /conflicting route parameters/ );
+const conflictingTicketURL = new URL( pageURL );
+conflictingTicketURL.searchParams.set( 'worldId', 'elsemesh:cave' );
+conflictingTicketURL.hash = compactInviteURL.hash;
+assert.throws( () => parseWorldInviteURL( conflictingTicketURL.href, pageURL ), /conflicting route parameters/ );
+const queryTicketURL = new URL( pageURL );
+queryTicketURL.searchParams.set( 'invite', ticketCode );
+assert.throws( () => parseWorldInviteURL( queryTicketURL.href, pageURL ), /URL fragment/ );
 assert.equal( parseWorldInviteURL( 'elsemesh:0123456789abcdef', pageURL ), 'https://app.example/tidewater/?worldId=elsemesh%3A0123456789abcdef&directory=https%3A%2F%2Fresolver.example', 'a bare canonical WorldID becomes a resolver-backed world link' );
 assert.throws( () => parseWorldInviteURL( '3AF4FD5D50', pageURL ), /ZeroTier NodeID is not a WorldID/, 'a ZeroTier NodeID is not accepted as a world identifier' );
 assert.throws( () => worldLinkFromLocation( { search: '?worldId=elsemesh%3A0123456789abcdef&ztNodeId=3af4fd5d50', origin: 'https://app.example' } ), /must not contain ZeroTier IDs/, 'browser invite routes reject an outer ZeroTier NodeID' );
@@ -109,6 +120,7 @@ assert.equal( new URL( daemonWorldURL ).searchParams.get( 'gateway' ), 'http://1
 assert.equal( new URL( daemonWorldURL ).searchParams.get( 'renderer' ), 'webgl', 'local world selection preserves renderer and debug options' );
 assert.equal( await discoverLocalWorldURL( { pageURL: 'https://elsemesh.org/' } ), null, 'daemon world discovery is limited to loopback pages' );
 assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:5189/?worldId=elsemesh:explicit' } ), null, 'an explicit world link is not replaced by local daemon discovery' );
+assert.equal( await discoverLocalWorldURL( { pageURL: `http://127.0.0.1:5189/#invite=${ticketCode}` } ), null, 'a bearer invite fragment is not replaced by local daemon discovery' );
 assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:5189/?example=1' } ), null, 'the explicit built-in example route bypasses local daemon discovery' );
 globalThis.ELSEMESH_CONFIG = {
 	localWorld: { provider: 'http://127.0.0.1:38941', map: 'region-one' },
@@ -142,6 +154,7 @@ assert.equal( defaultHomeWorldURL( { pageURL: barePageURL, storage } ), invite, 
 assert.equal( defaultHomeWorldURL( { pageURL: `${barePageURL}?view=beach`, storage } ), `${invite}&view=beach`, 'non-routing camera/debug query parameters survive home routing' );
 assert.equal( defaultHomeWorldURL( { pageURL: `${barePageURL}?example=1`, storage } ), null, 'the explicit built-in example override bypasses the personal home' );
 assert.equal( defaultHomeWorldURL( { pageURL: invite, storage } ), null, 'an explicit invite is never replaced by the personal home' );
+assert.equal( defaultHomeWorldURL( { pageURL: `${barePageURL}#invite=${ticketCode}`, storage } ), null, 'a bearer invite fragment is never replaced by the personal home' );
 storage.setItem( homeWorldStorageKey(), JSON.stringify( { worldId: 'elsemesh:other', title: 'Wrong world', url: invite } ) );
 assert.equal( getHomeWorld( { pageURL, storage } ), null, 'a stored home ID must match its validated invite URL' );
 storage.setItem( homeWorldStorageKey(), JSON.stringify( { worldId: 'elsemesh:cave', title: 'External', url: 'https://evil.example/?worldId=elsemesh:cave' } ) );

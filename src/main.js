@@ -110,10 +110,11 @@ const ui = new UI();
 const accountConfig = accountConfiguration();
 const accountClient = new AccountClient( accountConfig );
 accountClient.promptSignIn = () => promptAccountSignIn( accountClient );
-const inviteLink = new URLSearchParams( location.search ).has( 'invite' ) ? worldLinkFromLocation() : null;
+const inviteLink = worldLinkFromLocation();
 if ( inviteLink?.inviteTicket ) {
 	const cleanURL = new URL( location.href );
 	cleanURL.searchParams.delete( 'invite' );
+	cleanURL.hash = '';
 	history.replaceState( history.state, '', cleanURL.href );
 }
 const app = new App( {

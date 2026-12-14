@@ -716,7 +716,7 @@ using its own timeout. No atomic inter-owner membership commit is required.
 ### Invitation-gated entry
 
 All hosted worlds require invitation or verified portal admission. The share
-URL is a short root URL such as `https://elsemesh.org/?invite=<opaque-ticket>`. Keep
+URL is a short root URL such as `https://elsemesh.org/#invite=<opaque-ticket>`. Keep
 `worldd` validates each ticket against persistent player/invite state,
 including expiry, revocation, replay, and account requirements. A player
 number or route claim supplied separately by the browser is not authority. A

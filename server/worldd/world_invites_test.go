@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,27 @@ import (
 
 const testInviteOwnerPeerID = "12D3KooWtestpeeridentifier123456789012345"
 const testInviteWorldID = "elsemesh:0123456789abcdef"
+
+func TestWorldInviteURLKeepsBearerInFragment(t *testing.T) {
+	code := "i3-secret-ticket"
+	link, err := worldInviteURL("https://elsemesh.org?invite=old#old", code, "https://world.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Query().Has("invite") || strings.Contains(parsed.RequestURI(), code) {
+		t.Fatalf("bearer ticket leaked into HTTP request target: %q", parsed.RequestURI())
+	}
+	if parsed.Fragment != "invite="+code {
+		t.Fatalf("fragment = %q, want bearer ticket", parsed.Fragment)
+	}
+	if parsed.Query().Get("gateway") != "https://world.example" {
+		t.Fatalf("gateway query = %q", parsed.Query().Get("gateway"))
+	}
+}
 
 func TestWorldInviteTicketWireFormat(t *testing.T) {
 	secret := base64.RawURLEncoding.EncodeToString(make([]byte, worldInviteSecretBytes))
