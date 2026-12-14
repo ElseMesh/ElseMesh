@@ -56,6 +56,10 @@ func TestChromiumWorldConnectorUsesDirectWebRTC(t *testing.T) {
 	assetDigest := sha256.Sum256(assetData)
 	assetID := "sha256:" + hex.EncodeToString(assetDigest[:])
 	world.Assets = []assetRef{{ID: assetID, Bytes: int64(len(assetData)), Kind: "test", Priority: "visible"}}
+	inviteTicket, err := createWorldInvite(t.TempDir(), world.WorldID, targetHost.ID().String(), 1, time.Now().Add(time.Hour), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	document, err := signDocument(manifestProtocol, world, key)
 	if err != nil {
 		t.Fatal(err)
@@ -78,13 +82,13 @@ func TestChromiumWorldConnectorUsesDirectWebRTC(t *testing.T) {
 	}
 	mux.Handle("/src/", http.StripPrefix("/src/", http.FileServer(http.Dir(filepath.Join(repoRoot, "src")))))
 	mux.HandleFunc("/webrtc-test", func(w http.ResponseWriter, _ *http.Request) {
-		worldIDJSON, _ := json.Marshal(world.WorldID)
 		nodeIDJSON, _ := json.Marshal(targetHost.ID().String())
 		assetIDJSON, _ := json.Marshal(assetID)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><body>WAIT<script type="module">
-import { WorldConnector } from '/src/network/WorldConnector.js';
-const connector = new WorldConnector({worldId:%s,nodeId:%s,gateway:location.origin});
+import { WorldConnector, worldLinkFromLocation } from '/src/network/WorldConnector.js';
+const route = worldLinkFromLocation(location);
+const connector = new WorldConnector({...route,nodeId:%s,gateway:location.origin});
 try {
   const manifest = await connector.getManifest();
   const data = await connector.getAsset(%s);
@@ -96,7 +100,7 @@ try {
   document.body.textContent = direct && fallback && data.length === %d ? 'PASS direct WebRTC and gateway fallback' : 'FAIL direct or fallback transport';
   connector.close();
 } catch (error) { document.body.textContent = 'FAIL ' + String(error); }
-</script></body>`, worldIDJSON, nodeIDJSON, assetIDJSON, len(assetData))
+</script></body>`, nodeIDJSON, assetIDJSON, len(assetData))
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
@@ -115,7 +119,7 @@ try {
 	defer os.RemoveAll(profileDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, chromium, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-proxy-server", "--disable-background-networking", "--user-data-dir="+profileDir, "--virtual-time-budget=18000", "--dump-dom", server.URL+"/webrtc-test")
+	command := exec.CommandContext(ctx, chromium, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-proxy-server", "--disable-background-networking", "--user-data-dir="+profileDir, "--virtual-time-budget=18000", "--dump-dom", server.URL+"/webrtc-test?invite="+url.QueryEscape(inviteTicket))
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("run Chromium direct-WebRTC page: %v\n%s", err, output)
