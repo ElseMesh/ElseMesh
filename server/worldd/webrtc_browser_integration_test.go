@@ -56,7 +56,8 @@ func TestChromiumWorldConnectorUsesDirectWebRTC(t *testing.T) {
 	assetDigest := sha256.Sum256(assetData)
 	assetID := "sha256:" + hex.EncodeToString(assetDigest[:])
 	world.Assets = []assetRef{{ID: assetID, Bytes: int64(len(assetData)), Kind: "test", Priority: "visible"}}
-	inviteTicket, err := createWorldInvite(t.TempDir(), world.WorldID, targetHost.ID().String(), 1, time.Now().Add(time.Hour), time.Now())
+	inviteDataDir := t.TempDir()
+	inviteTicket, err := createWorldInvite(inviteDataDir, world.WorldID, targetHost.ID().String(), 1, time.Now().Add(time.Hour), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestChromiumWorldConnectorUsesDirectWebRTC(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(assetsDir, strings.TrimPrefix(assetID, "sha256:")), assetData, 0600); err != nil {
 		t.Fatal(err)
 	}
-	target := &daemon{ctx: context.Background(), host: targetHost, manifest: document, world: world, key: key, assetsDir: assetsDir, authorityChanged: make(chan struct{}, 1), webrtcSessions: make(map[string]*worldRTCSession)}
+	target := &daemon{ctx: context.Background(), host: targetHost, manifest: document, world: world, key: key, assetsDir: assetsDir, inviteDataDir: inviteDataDir, authorityChanged: make(chan struct{}, 1), webrtcSessions: make(map[string]*worldRTCSession)}
 	targetHost.SetStreamHandler(worldProtocol, target.handlePeerStream)
 	if err := gatewayHost.Connect(context.Background(), peer.AddrInfo{ID: targetHost.ID(), Addrs: targetHost.Addrs()}); err != nil {
 		t.Fatal(err)
