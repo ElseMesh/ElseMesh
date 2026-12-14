@@ -246,6 +246,7 @@ func TestBearerInviteCapabilityAndActivePresenceExpireWithTicket(t *testing.T) {
 	if err != nil || authenticated {
 		t.Fatalf("bearer admission: authenticated=%t err=%v", authenticated, err)
 	}
+	sessionKey := presenceKey(d.host.ID().String(), session)
 	_, ticketExpiry, err := validateWorldInviteContent(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), code, "", now)
 	if err != nil {
 		t.Fatalf("read ticket expiry after admission: %v", err)
@@ -253,7 +254,7 @@ func TestBearerInviteCapabilityAndActivePresenceExpireWithTicket(t *testing.T) {
 	if grant := presenceTestInviteGrant(t, d, session); !grant.ExpiresAt.Equal(ticketExpiry) {
 		t.Fatalf("bearer capability expiry = %s, ticket expires %s", grant.ExpiresAt, ticketExpiry)
 	}
-	if !d.validInviteContentToken(capability, session, now) {
+	if !d.validInviteContentToken(capability, sessionKey, now) {
 		t.Fatal("bearer capability was rejected before ticket expiry")
 	}
 
@@ -283,7 +284,7 @@ func TestBearerInviteCapabilityAndActivePresenceExpireWithTicket(t *testing.T) {
 	if response.ContentCapabilityExpiresAt != ticketExpiry.Unix() {
 		t.Fatalf("active presence capability expiry = %d, want ticket expiry %d", response.ContentCapabilityExpiresAt, ticketExpiry.Unix())
 	}
-	if d.validInviteContentToken(presenceCapability, session, ticketExpiry) {
+	if d.validInviteContentToken(presenceCapability, sessionKey, ticketExpiry) {
 		t.Fatal("presence capability survived bearer ticket expiry")
 	}
 	expired := gatewayMessage{Type: "presence.update", Pose: presenceTestPose(), ContentCapability: presenceCapability}
@@ -317,10 +318,11 @@ func TestLinkedInviteCapabilityOutlivesBearerTicket(t *testing.T) {
 	if err != nil || !authenticated {
 		t.Fatalf("linked identity admission: authenticated=%t err=%v", authenticated, err)
 	}
+	sessionKey := presenceKey(d.host.ID().String(), session)
 	if grant := presenceTestInviteGrant(t, d, session); !grant.ExpiresAt.After(now.Add(5 * time.Minute)) {
 		t.Fatalf("identity-backed capability expires at %s, ticket expires at %s", grant.ExpiresAt, now.Add(5*time.Minute))
 	}
-	if !d.validInviteContentToken(capability, session, now.Add(6*time.Minute)) {
+	if !d.validInviteContentToken(capability, sessionKey, now.Add(6*time.Minute)) {
 		t.Fatal("identity-backed capability was cut off at bearer ticket expiry")
 	}
 	pose := presenceTestPose()
@@ -341,17 +343,18 @@ func TestLinkedInviteCapabilityOutlivesBearerTicket(t *testing.T) {
 			t.Fatalf("linked identity active-session refresh at minute %d: %v", minute, err)
 		}
 	}
-	if !d.validInviteContentToken(presence.ContentCapability, session, now.Add(5*time.Minute+time.Second)) {
+	if !d.validInviteContentToken(presence.ContentCapability, sessionKey, now.Add(5*time.Minute+time.Second)) {
 		t.Fatal("linked identity presence capability was cut off when the bearer ticket expired")
 	}
 }
 
 func presenceTestInviteGrant(t *testing.T, d *daemon, session string) inviteContentToken {
 	t.Helper()
+	key := presenceKey(d.host.ID().String(), session)
 	d.presenceMu.Lock()
 	defer d.presenceMu.Unlock()
 	for _, grant := range d.inviteContentTokens {
-		if grant.PresenceKey == session {
+		if grant.PresenceKey == key {
 			return grant
 		}
 	}
