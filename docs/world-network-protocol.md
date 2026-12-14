@@ -146,12 +146,15 @@ pending business verification; Telegram's OIDC client and callback relay are
 configured. End-to-end provider sign-in remains unverified. For accepted
 ZeroTier TCP connections, libzt exposes authenticated NodeID metadata through
 `zts_getpeerinfo`; `worldd` binds a WorldID-scoped hash of that NodeID to the
-admitted player. Focused tests and the ZeroTier-enabled build pass, but a live
-browser invite over this route remains unverified.
+admitted player. Focused tests and the ZeroTier-enabled build pass. On
+2026-12-14, a public-only pi3 browser also verified bearer admission, manifest
+and dynamic-region delivery, and a presence acknowledgement through the signed
+public gateway without ZeroTier; that does not verify authenticated NodeID
+binding on ZeroTier TCP.
 Do not infer identity from an arbitrary IP address or public Internet
 connection.
 
-**Roadmap — 65% done — compact, identity-bound invites:** `worldd` can
+**Roadmap — 75% done — compact, identity-bound invites:** `worldd` can
 pre-register exact provider identifier hashes for a world-local player and
 match verified WorldID-scoped provider claim hashes without exposing raw
 identifiers. The normal owner
@@ -167,7 +170,7 @@ less common “anyone with this link” invite carries the 16-bit player number
 and at least 128 random secret bits; `worldd` validates both against its
 server-side invite record. The player number is not authority by itself.
 
-The compact-ticket redesign is **70% done**: `worldd --new-world-id` creates
+The compact-ticket redesign is **85% done**: `worldd --new-world-id` creates
 the chosen fixed-width ID, and `i3-` bearer tickets now encode that ID, the
 optional private locator, player number, owner pin, and bearer secret. Browser
 parsing tries the private route first and retains WorldID resolver fallback.
@@ -179,10 +182,11 @@ announcements for exact WorldID lookups while omitting them from the broader
 ZeroTier NodeID lookup. The Worker is deployed; live lookup confirmed that the
 exact WorldID still returns its signed provider and the private route is absent
 from NodeID listing. Unit coverage exists for the Worker, local directory, and
-`worldd` publisher. The installed friend-invite `worldd` still uses an older
-invite-store format, so route registration from current source and a live
-end-to-end invite remain unverified. The fixed
-WorldID is 8 random bytes, rendered as
+`worldd` publisher. A public-only pi3 browser completed invite admission,
+manifest and dynamic-region requests, and a presence update over the signed
+public route; this test embedded the gateway directly and did not exercise
+resolver fallback or the optional private locator. The fixed WorldID is 8
+random bytes, rendered as
 `elsemesh:` plus 16 lowercase hex digits. The 47-byte bearer payload has a
 one-byte mode, 8-byte WorldID, 4-byte optional private locator, 2-byte player
 number, 16-byte owner PeerID fingerprint, and 16-byte random secret. It

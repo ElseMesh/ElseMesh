@@ -41,6 +41,29 @@ revocation state, and optional bound account identity. The resolver looks up
 the persistent WorldID and returns current signed provider records; it does
 not redeem tickets or carry world data.
 
+For a known invitee, an owner can pre-register one or more provider identifiers
+for a world-local player, then share an identity-required route from **Share
+world invite**. For example:
+
+```sh
+worldd --world-profile <profile> \
+  --register-provider-identifier google/email \
+  --visitor-player-number <number> \
+  --visitor-expires-in 24h
+```
+
+Enter the identifier value on stdin. `worldd` normalizes it, hashes it with
+the persistent WorldID, and stores only that hash. The entered value does not
+prove account control; access is granted only when `accountd` verifies a
+provider login and returns a matching world-scoped claim. The registration
+window defaults to 24 hours; after the first successful claim, the association
+remains until the owner revokes it with `--revoke-provider-identifier`. The
+identity-required route contains neither a player number nor a bearer secret;
+`worldd` selects the player's number from the verified match. Do not put raw
+emails, phone numbers, or profile URLs in shell arguments or logs. See
+[visitor identity administration](visitor-identity-and-world-state.md#owner-player-and-invitation-administration)
+for supported provider identifier types and current administrative limits.
+
 Provider account binding requires the host to enable `accountd` and `worldd` to
 point to its loopback or configured HTTPS listener. The browser always sends
 account requests to the connected world's secure gateway; `worldd` proxies

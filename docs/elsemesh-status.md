@@ -381,24 +381,24 @@ Still open:
 - **10% done — Cross-NAT WebRTC:** verify direct data transport between peers
   behind independent restrictive NATs. The direct WebRTC code and local POC
   exist, but public cross-NAT behavior is unverified.
-- **45% done — Quota-independent invite signaling:** make invited-browser
+- **65% done — Quota-independent invite signaling:** make invited-browser
   setup work without a hard dependency on the signaling Worker's Durable Object
   free-tier request budget, or reduce setup, retry, and keepalive traffic enough
   to stay within the intended daily allowance. On 2026-12-06, the deployed
   signaling endpoint returned Cloudflare's `Exceeded allowed volume of
   requests in Durable Objects free tier` error before the browser reached
   `worldd`. Invited browsers now use a direct signed WSS gateway for the world
-  session; a stale link gateway failed, the browser resolved the current signed
-  provider by WorldID, and the resolver was not used for signaling or content.
-  From pi3 on a separate Internet connection, the browser completed the signed
-  world challenge, bearer admission, and manifest request. This removes the
-  signaling Worker's Durable Object from this tested session, though the
-  resolver Worker was needed once for route lookup. Dynamic world content still
-  requires direct WebRTC; pi3 could not establish direct UDP and correctly
-  displayed the ZeroTier guidance. Test the same admission path on the shared
-  ZeroTier network and measure session message/retry counts before closing this
-  item.
-- **75% done — Compact route-first invite tickets:** `worldd` creates an `i3-`
+  session; an earlier stale link gateway failed, after which the browser
+  resolved a current signed provider by WorldID. On 2026-12-14, a separate
+  pi3 Chromium run used the direct signed Funnel gateway without ZeroTier or a
+  resolver lookup: ICE connected, the WebRTC data channel opened, the browser
+  completed its visitor challenge and bearer admission, fetched the signed
+  manifest and dynamic regions, and received a presence acknowledgement. This
+  verifies the public direct path without invoking the signaling Worker's
+  Durable Object. Resolver fallback and its request count remain separate
+  paths; measure signaling retry/keepalive counts and test ZeroTier fallback
+  before closing this item.
+- **85% done — Compact route-first invite tickets:** `worldd` creates an `i3-`
   bearer ticket with an 8-byte persistent WorldID, optional 4-byte
   `172.22.0.0/16` address-plus-port locator, 16-bit player number, 16-byte
   owner PeerID fingerprint, and 16-byte secret. The ticket contains neither a
@@ -409,24 +409,24 @@ Still open:
   expiry, and the resolver route is published only after the first invite. Local `directoryd`
   and the Worker can resolve an invite-only route by its known WorldID without
   returning a manifest or asset; private worlds are omitted from ZeroTier
-  NodeID lookup results. A canonical WorldID and signed manifest are now
-  installed; a public-only pi3 browser verified the signed provider, redeemed
-  a bearer ticket, and received the manifest through the direct world gateway.
-  A separate test invite carries the private IPv4-plus-port locator. Chromium
-  92 on pi3 blocks the HTTPS-to-private-HTTP probe as mixed content; the client
-  now checks Local Network Access permission and starts that probe only from a
-  visitor click in supporting Chromium. Verify that permission flow on a
-  current browser and complete private-route asset/gameplay loading. The normal
-  **Share world invite** route remains a separate identity-required link for a
-  pre-registered provider identity.
-- **75% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific
+  NodeID lookup results. A public-only pi3 Chromium client reached the world
+  through the direct signed Funnel gateway without ZeroTier, redeemed a bearer
+  ticket, fetched the manifest and dynamic regions, and received a presence
+  acknowledgement. The browser test did not capture a human-visible scene.
+  A separate test invite carries the private IPv4-plus-port locator. Verify
+  that Local Network Access permission flow on a current browser and complete
+  private-route loading. **Share world invite** remains a separate
+  identity-required link for a pre-registered provider identity; provider
+  sign-in and phone testing remain open.
+- **85% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific
   invite gateway links, signed owner verification before bearer disclosure,
-  and security/limitation guidance are implemented or documented. The active
-  friend-invite service currently uses its supervised Cloudflare Quick Tunnel,
-  not Funnel. A public-only pi3 browser reached the signed route through the
-  direct WSS gateway after resolving a stale endpoint. Verify the documented
-  Funnel setup from an independent browser, then measure its limits and compare
-  its uptime/cost tradeoffs with the HTTPS relay alternative.
+  and security/limitation guidance are implemented or documented. On
+  2026-12-14, Tailscale Funnel was active as a second public route to the
+  supervised `worldd`; a public-only pi3 browser established WSS and direct
+  WebRTC through it, completed invite admission, and received presence. The
+  main service supervisor still starts Cloudflare Quick Tunnel, not Funnel.
+  Funnel lifecycle supervision, measured limits, and uptime/cost comparison
+  with an HTTPS relay remain.
 - **0% done — Optional ElseMesh relay gateway:** document the architecture for
   a stable HTTPS/WSS ingress that forwards to `worldd` over an authenticated
   outbound connection, while leaving admission and content authority with

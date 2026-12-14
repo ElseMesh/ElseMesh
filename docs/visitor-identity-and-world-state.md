@@ -16,34 +16,61 @@ of any other world.
 
 ## Owner player and invitation administration
 
-Provide both `worldd` command-line subcommands and a small owner web interface
-for player and invitation management. The CLI supports scripts and batch work;
-the web interface makes routine edits discoverable. Both must call the same
-validated owner operations. The web interface must be private by default:
-bind its listener to loopback unless the owner explicitly enables a private
-network listener, keep it separate from the public visitor gateway, and require
-owner authentication even when reached through ZeroTier. Private-network
-reachability alone is not proof of owner identity. Both interfaces should
-support listing and showing players, creating pending player records, editing
-owner-controlled fields, listing linked authentication methods, issuing invites
-with an explicit provider allowlist and expiry, and revoking invites or player
-access. They should offer stable opaque player IDs; the CLI should also provide
-machine-readable output for automation. Sequential player numbers must not be
-admission credentials.
+**Roadmap — 45% done — World owner player and invitation administration.**
+The current MVP supports pre-registering a provider identifier for a numeric
+world-local player, revoking that registration, and sharing an owner-pinned
+identity-required link. The app does not put a player number, bearer secret, or
+provider identity in that link. Admission succeeds only after `accountd`
+validates a provider login and `worldd` matches one of the returned,
+world-scoped identifier hashes to a registered player.
 
-Provider identities may be linked only after the provider login flow proves
-control of the account. CLI input may select an already verified identity,
-change owner-controlled metadata, or revoke a link, but typing a provider name
-or account ID must never create a verified link. Store provider subjects and
-verification metadata, not reusable OAuth credentials. Keep durable state in a
-transactional world-local store (SQLite is the current design choice) and offer
-validated human-readable export/import for review and backup; do not treat
-manual edits to the live database as an administration interface. Invite
-commands should print or write the signed URL only on explicit request, and
-must not log bearer ticket material.
+For example, run:
 
-The intended command shape is along these lines; names and exact flags remain
-subject to implementation:
+```sh
+worldd --world-profile <profile> \
+  --register-provider-identifier google/email \
+  --visitor-player-number <number> \
+  --visitor-expires-in 24h
+```
+
+Then enter the identifier value on stdin. The command accepts these
+provider/kind pairs: `google/email`, `google/sub`, `facebook/id`,
+`facebook/url`, `telegram/sub`, `telegram/username`, and `telegram/phone`.
+`worldd` normalizes the value, hashes it with the world's persistent WorldID,
+and stores only the hash. It does not treat the supplied value as proof of
+account control; the provider must return the corresponding verified claim at
+sign-in. Google email matching requires Google's `email_verified` claim.
+Facebook's stable app-scoped ID is available with the configured
+`public_profile` permission. The current browser asks only for `public_profile`,
+so Facebook profile-URL registrations do not match in this flow; that would
+require a separately approved `user_link` claim. Telegram username and phone matches require those
+claims to be present in the validated OIDC ID token, with the phone marked
+verified. The provider account subject remains available as a stable fallback.
+Do not pass raw email addresses or other personal identifiers in command-line
+arguments or logs; the registration and revocation commands read values from
+stdin. Registration expires after 24 hours by default, and owners can choose a
+different positive window with `--visitor-expires-in`. After the first
+successful identity claim, the world-local association persists until revoked.
+
+To issue the matching link, enter the world in the app and choose **Share
+world invite**. The resulting route requires a registered provider identity,
+pins the intended owner's PeerID, and contains no player number or bearer
+ticket. An owner may register multiple provider identifiers for the same
+player so visitors can use any identity they control.
+
+The following larger administration features remain planned: a private owner
+web interface; stable opaque player records with list/show/edit operations;
+per-invite provider allowlists and expiry controls; invite listing and
+revocation; machine-readable command output; and validated export/import for
+backup. The current storage is a world-local JSON file rather than the
+transactional database proposed for that fuller management interface. Any
+future owner web interface must bind to loopback by default, remain separate
+from the public visitor gateway, and require owner authentication even when
+reached through ZeroTier. Private-network reachability alone is not proof of
+owner identity. Sequential player numbers remain routing data, not admission
+credentials.
+
+The fuller intended command shape remains:
 
 ```text
 worldd player list
@@ -58,9 +85,9 @@ worldd invite revoke <invite-id>
 
 An invite may create its pending player record in one operation when a named
 record is unnecessary. Owners should be able to see which providers the invite
-allows and its expiry before sharing it. Neither the CLI nor the private owner
-web interface is implemented yet; the examples above define the intended CLI
-workflow, not currently executable options.
+allows and its expiry before sharing it. The commands in the example above are
+design targets; only provider-identifier registration/revocation and the
+identity-required **Share world invite** route are currently implemented.
 
 ElseMesh connects these independently authored experiences into one traversable
 world network. A visitor can carry a verifiable identity between worlds, but
