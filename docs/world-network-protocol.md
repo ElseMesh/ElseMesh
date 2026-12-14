@@ -463,6 +463,44 @@ or authorize content on its own. Small worlds can declare an
 always-selected zone when its byte budget fits without evicting equal- or
 higher-importance content.
 
+The provider's optional `spatialSelection` descriptor field has this shape:
+
+```json
+{
+  "spatialSelection": [
+    {
+      "regionIds": ["region-id-selected-by-provider"],
+      "importance": "nearby",
+      "bounds": { "min": [-40, -20, -5], "max": [40, 20, 25] },
+      "prefetchDistanceMeters": 32
+    },
+    {
+      "regionIds": ["region-id-for-portal-preview"],
+      "importance": "portal-preview",
+      "portalId": "portal-id-from-signed-world",
+      "prefetchDistanceMeters": 45
+    },
+    {
+      "regionIds": ["small-world-shared-region"],
+      "importance": "background",
+      "alwaysSelected": true
+    }
+  ]
+}
+```
+
+Each region ID must already be in the provider's authorized `regionScope`.
+Spatial bounds are world-space meters with three-element `min` and `max`
+vectors; ordinary zones need a positive prefetch distance. A portal zone has
+no bounds and must name an enabled portal in the signed world document. An
+always-selected zone has no bounds, portal ID, or prefetch distance. The
+provider may declare at most 2,048 zones, each with at most 128 IDs; distances
+are capped at 10,000 m, coordinates at 1,000,000 m, and each visitor snapshot
+at 10,000 IDs and 48 KiB. `worldd` adds a bounded movement lookahead based on
+the signed movement limit and applies up to 8 m of release hysteresis to
+already-selected zones. This policy stays in the provider/world configuration:
+the browser receives only the current selected IDs and their importance.
+
 ### ZeroTier browser transport and invites
 
 Direct browser access to a ZeroTier IP requires the browser's device to be a
