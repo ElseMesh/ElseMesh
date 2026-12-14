@@ -21,3 +21,12 @@ Let each world owner choose between their own provider applications and the opti
 For restrictive networks that cannot establish direct UDP, explain that the visitor needs the shared ElseMesh ZeroTier network. The browser must show this onboarding only after it has evidence that direct connectivity failed, and the invite flow must not require a separate ZeroTier network per world.
 
 `docs/browser-webrtc-pi3-poc.md` for reference on connectivity to the worldd. clients or servers behind particularly restrictive firewalls will need to use zerotier (elsemesh network) for connectivity.
+
+## Implementation status (2026-12-14)
+
+| Work item | Done | Current evidence and remaining work |
+| --- | ---: | --- |
+| Admission-aware, priority-based world streaming | **40%** | `worldd` keeps the provider's full authorized region scope internally, exposes only the selected entry-region IDs, and authorizes cell requests against admitted visitor state. The browser cache ranks collision, portal-preview, visible, nearby, and background data so lower-priority writes cannot evict higher-priority entries. The selected region-ID set is still fixed at startup; `worldd` does not yet expand it as a visitor approaches another area or a nearby portal. Provider candidate graphs alone are insufficient selection evidence because they may not establish spatial placement or runtime reachability. Implement a world-owned, renderer-neutral selection contract and have `worldd` evaluate it from admitted pose and nearby portal context, then send only newly selected IDs and their importance to the browser. |
+| Shared CDN for first-time visitors | **0%** | Roadmap/design only. Any implementation must preserve invite or portal admission before the browser receives package manifests or asset bytes. |
+
+These percentages track implementation, not verification confidence. The 2026-12-14 public-only Chromium test does not close the pending phone, provider-sign-in, or ZeroTier-origin end-to-end checks listed above.
