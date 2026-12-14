@@ -326,6 +326,14 @@ export class App {
 			if ( ! this.loadDefaultWorldPackage ) throw new Error( 'The application entry point must provide a default world package loader for local play' );
 			this.worldPackage = await this.loadDefaultWorldPackage();
 		}
+		if ( ! worldLink && ! this.worldPackage ) {
+			this.loadingExperience = null;
+			this.loadingTitle = 'Private world';
+			globalThis.__ui?.setLoadingPresentation( this.loadingTitle, this.loadingExperience );
+			const error = new Error( 'Open an invite link to enter this private world.' );
+			error.code = 'WORLD_INVITE_REQUIRED';
+			throw error;
+		}
 		if ( ! worldLink ) await loadWorldPackageProviders( this.worldPackage, this.loadWorldProviders );
 		this.localWorldExperience = this.worldPackage?.source?.experience || null;
 		this.loadingExperience = worldLink?.localProvider ? null : GENERIC_WORLD_EXPERIENCE;

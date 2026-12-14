@@ -186,10 +186,12 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 	const connectionHelp = ( e?.code === 'DIRECT_WORLD_PATH_UNAVAILABLE' || e?.code === 'WORLD_PUBLIC_PATH_UNAVAILABLE' && privateGatewayAvailable ) && /^[0-9a-f]{16}$/.test( zeroTierNetworkId || '' )
 		? { zeroTierNetworkId, reason: e.reason, privateGatewayAvailable, localNetworkAccessState: app.worldConnector?.localNetworkAccessState || '' }
 		: null;
-	ui.setLoadingError(
-		connectionHelp ? 'A connection to this world could not be established.' : 'Something went wrong: ' + e.message,
-		connectionHelp,
-	);
+	const message = connectionHelp
+		? 'A connection to this world could not be established.'
+		: e?.code === 'WORLD_INVITE_REQUIRED'
+			? 'This world is private. Open its invite link to enter.'
+			: 'Something went wrong: ' + e.message;
+	ui.setLoadingError( message, connectionHelp );
 
 } );
 
