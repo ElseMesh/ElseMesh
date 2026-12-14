@@ -3493,8 +3493,13 @@ export class UI {
 		if ( ! panel || typeof attempt !== 'function' ) return Promise.resolve( null );
 		panel.replaceChildren();
 		panel.hidden = false;
+		panel.classList.add( 'is-network-permission-prompt' );
+		panel.setAttribute( 'role', 'dialog' );
+		panel.setAttribute( 'aria-modal', 'true' );
 		const heading = document.createElement( 'h2' );
+		heading.id = 'loader-local-network-title';
 		heading.textContent = 'Try the private ZeroTier route?';
+		panel.setAttribute( 'aria-labelledby', heading.id );
 		const explanation = document.createElement( 'p' );
 		explanation.textContent = 'Your browser may ask whether elsemesh.org can access your local network. Allowing it lets ElseMesh check the private address in this invite before sending the invite credential. You can continue over the public internet route instead.';
 		const tryButton = document.createElement( 'button' );
@@ -3506,10 +3511,36 @@ export class UI {
 		panel.append( heading, explanation, tryButton, continueButton );
 
 		return new Promise( ( resolve, reject ) => {
-			const finish = ( value ) => {
+			const keyboard = event => {
+				if ( event.key === 'Escape' ) {
+					event.preventDefault();
+					finish( null );
+				} else if ( event.key === 'Tab' ) {
+					const first = document.activeElement === tryButton;
+					const last = document.activeElement === continueButton;
+					if ( ( event.shiftKey && first ) || ( ! event.shiftKey && last ) ) {
+						event.preventDefault();
+						( first ? continueButton : tryButton ).focus();
+					}
+				}
+			};
+			panel.addEventListener( 'keydown', keyboard );
+			const reset = () => {
+				panel.removeEventListener( 'keydown', keyboard );
 				panel.hidden = true;
+				panel.classList.remove( 'is-network-permission-prompt' );
+				panel.setAttribute( 'role', 'region' );
+				panel.removeAttribute( 'aria-modal' );
+				panel.removeAttribute( 'aria-labelledby' );
 				panel.replaceChildren();
+			};
+			const finish = ( value ) => {
+				reset();
 				resolve( value );
+			};
+			const fail = error => {
+				reset();
+				reject( error );
 			};
 			tryButton.addEventListener( 'click', () => {
 				tryButton.disabled = true;
@@ -3518,18 +3549,13 @@ export class UI {
 				let result;
 				try { result = attempt(); }
 				catch ( error ) {
-					panel.hidden = true;
-					panel.replaceChildren();
-					reject( error );
+					fail( error );
 					return;
 				}
-				Promise.resolve( result ).then( finish, ( error ) => {
-					panel.hidden = true;
-					panel.replaceChildren();
-					reject( error );
-				} );
+				Promise.resolve( result ).then( finish, fail );
 			}, { once: true } );
 			continueButton.addEventListener( 'click', () => finish( null ), { once: true } );
+			tryButton.focus();
 		} );
 
 	}
@@ -3547,6 +3573,10 @@ export class UI {
 		const panel = L.querySelector( '.loader-connection-help' );
 		if ( panel ) {
 			panel.replaceChildren();
+			panel.classList.remove( 'is-network-permission-prompt' );
+			panel.setAttribute( 'role', 'region' );
+			panel.removeAttribute( 'aria-modal' );
+			panel.removeAttribute( 'aria-labelledby' );
 			panel.hidden = true;
 			const networkId = connectionHelp?.zeroTierNetworkId;
 			if ( /^[0-9a-f]{16}$/.test( networkId || '' ) ) {

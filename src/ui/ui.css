@@ -290,6 +290,21 @@ body {
 	line-height: 1.55;
 }
 
+.loader-connection-help.is-network-permission-prompt {
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	z-index: 1001;
+	width: min(680px, calc(100vw - 32px));
+	max-height: calc(100vh - 32px);
+	max-height: calc(100svh - 32px);
+	margin: 0;
+	overflow: auto;
+	transform: translate(-50%, -50%);
+	background: rgba(12, 18, 26, 0.96);
+	box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55), 0 0 0 100vmax rgba(2, 7, 12, 0.62);
+}
+
 .loader-connection-help h2,
 .loader-connection-help p,
 .loader-connection-help ol {
