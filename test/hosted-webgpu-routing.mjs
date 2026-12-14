@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { App } from '../src/App.js';
 import { Engine } from '../src/engine/Engine.js';
 import { WorldConnector } from '../src/network/WorldConnector.js';
@@ -10,8 +11,13 @@ globalThis.location = {
 	origin: 'http://127.0.0.1',
 };
 Object.defineProperty( globalThis, 'navigator', { configurable: true, value: { platform: 'test', userAgent: 'test' } } );
-globalThis.document = { getElementById: () => ( {} ) };
+globalThis.document = { baseURI: 'http://127.0.0.1/', getElementById: () => ( {} ) };
 globalThis.__ui = { setLoadingPresentation() {} };
+const movementWasm = await readFile( new URL( '../native/movement/elsemesh_movement.wasm', import.meta.url ) );
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async ( input, ...options ) => new URL( input ).pathname === '/elsemesh-movement.wasm'
+	? new Response( movementWasm, { status: 200 } )
+	: originalFetch( input, ...options );
 
 const originalEngineInit = Engine.prototype.init;
 const originalGetManifest = WorldConnector.prototype.getManifest;
@@ -59,4 +65,5 @@ try {
 } finally {
 	Engine.prototype.init = originalEngineInit;
 	WorldConnector.prototype.getManifest = originalGetManifest;
+	globalThis.fetch = originalFetch;
 }
