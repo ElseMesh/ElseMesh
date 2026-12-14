@@ -586,16 +586,22 @@ export class WorldConnector {
 		// Fetch only signed route metadata before admission. This lets the client
 		// verify the private endpoint and owner pin before sending the bearer
 		// ticket; manifest and asset requests remain capability-gated.
-		let permissionState = 'unsupported';
+		// A browser may implement the permission-triggering request but not expose
+		// this permission name through Permissions.query(). In that case, keep the
+		// private probe behind the explicit user gesture below and let fetch report
+		// whether the browser can complete it.
+		let permissionState = 'prompt';
 		let permissionStatus = null;
 		if ( globalThis.navigator?.permissions?.query ) {
 			try {
 				permissionStatus = await globalThis.navigator.permissions.query( { name: 'local-network' } );
 				if ( [ 'granted', 'denied', 'prompt' ].includes( permissionStatus.state ) ) permissionState = permissionStatus.state;
-			} catch {}
+			} catch {
+				permissionStatus = null;
+			}
 		}
 		this.localNetworkAccessState = permissionState;
-		if ( permissionState === 'denied' || permissionState === 'unsupported' ) return null;
+		if ( permissionState === 'denied' ) return null;
 		const fetchNodeRecord = async ( permissionSignal = null ) => {
 			const requestController = new AbortController();
 			const combined = combineAbortSignals( signal, permissionSignal, requestController.signal );

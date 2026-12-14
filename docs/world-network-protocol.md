@@ -213,13 +213,15 @@ The private gateway is plain HTTP/WebSocket over the shared ZeroTier network.
 Because the invite page is served over HTTPS, Chromium's Local Network Access
 permission is required for this browser-to-private-address route. Check the
 `local-network` permission before probing the private endpoint. If the browser
-reports `prompt`, ask the visitor to choose the private route; start the signed
+reports `prompt`, or the permission query is unavailable or rejects the
+permission name, ask the visitor to choose the private route; start the signed
 node-record fetch from that click so the browser can show its permission
 prompt. Declare `targetAddressSpace: "local"` on the fetch. If permission is
-denied, unsupported, or declined, continue through the public HTTPS/WSS route.
-Never send the invite credential until the signed node record matches the
-ticket's WorldID and owner pin. Browsers without Local Network Access support
-can still use a public route when direct Internet connectivity works.
+denied, the request fails, or the visitor declines, continue through the public
+HTTPS/WSS route. Never send the invite credential until the signed node record
+matches the ticket's WorldID and owner pin. Browsers without Local Network
+Access support can still use a public route when direct Internet connectivity
+works.
 
 Tailscale Funnel is one public HTTPS/WSS gateway option, not a private tailnet
 route. The player does not need Tailscale. Funnel exposes the selected

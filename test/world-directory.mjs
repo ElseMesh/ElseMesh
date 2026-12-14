@@ -9,12 +9,15 @@ for ( const address of [ 'http://10.147.20.4:43127', 'http://172.23.20.4:43127',
 }
 let localNetworkPermission = 'granted';
 let localNetworkPermissionWaitMs = 0;
+let localNetworkPermissionQueryFails = false;
+let localNetworkFetchFails = false;
 const localNetworkPermissionStatus = new EventTarget();
 Object.defineProperty( localNetworkPermissionStatus, 'state', { get: () => localNetworkPermission } );
 Object.defineProperty( globalThis, 'navigator', {
 	configurable: true,
 	value: { permissions: { query: async ( descriptor ) => {
 		assert.equal( descriptor.name, 'local-network', 'the browser asks only for the granular local-network permission' );
+		if ( localNetworkPermissionQueryFails ) throw new TypeError( 'local-network is not a recognized permission name' );
 		return localNetworkPermissionStatus;
 	} } },
 } );
@@ -109,6 +112,7 @@ globalThis.fetch = async ( input, init = {} ) => {
 	if ( url.pathname === '/.well-known/elsemesh/node' ) {
 		assert.equal( init.targetAddressSpace, 'local', 'private route probes declare their local address space for browser permission checks' );
 		directNodeRecordRequests ++;
+		if ( localNetworkFetchFails ) throw new TypeError( 'local network request was blocked' );
 		if ( localNetworkPermissionWaitMs > 0 ) {
 			await new Promise( resolve => setTimeout( resolve, localNetworkPermissionWaitMs ) );
 			localNetworkPermissionWaitMs = 0;
@@ -206,17 +210,32 @@ try {
 	assert.equal( directNodeRecordRequests, privateProbesBeforeDenied, 'a denied local-network permission prevents even the private identity probe' );
 	assert.equal( deniedPrivate.gateway, 'https://online.example', 'permission denial falls back to the signed public provider' );
 	deniedPrivate.close();
-	localNetworkPermission = 'unsupported';
-	const privateProbesBeforeUnsupported = directNodeRecordRequests;
-	const unsupportedPrivate = new WorldConnector( {
+	localNetworkPermission = 'granted';
+	localNetworkPermissionQueryFails = true;
+	let permissionQueryFallbackUsed = false;
+	const privateProbesBeforeQueryFallback = directNodeRecordRequests;
+	const queryFallbackPrivate = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		requestLocalNetworkAccess: attempt => { permissionQueryFallbackUsed = true; return attempt(); },
 	} );
-	await unsupportedPrivate.getManifest();
-	assert.equal( unsupportedPrivate.localNetworkAccessState, 'unsupported', 'browsers without Local Network Access support are identified' );
-	assert.equal( directNodeRecordRequests, privateProbesBeforeUnsupported, 'unsupported browsers skip the mixed-content private probe' );
-	assert.equal( unsupportedPrivate.gateway, 'https://online.example', 'unsupported browsers retain the public provider fallback' );
-	unsupportedPrivate.close();
+	await queryFallbackPrivate.getManifest();
+	assert.equal( permissionQueryFallbackUsed, true, 'an unrecognized permission name falls back to the explicit local-network action' );
+	assert.equal( directNodeRecordRequests, privateProbesBeforeQueryFallback + 1, 'the private identity probe runs only after that explicit action' );
+	assert.equal( queryFallbackPrivate.gateway, 'http://172.22.20.4:43127', 'the signed private route remains usable when permission state cannot be queried' );
+	queryFallbackPrivate.close();
+	localNetworkFetchFails = true;
+	const unavailablePrivate = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
+		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		requestLocalNetworkAccess: attempt => attempt(),
+	} );
+	await unavailablePrivate.getManifest();
+	assert.equal( unavailablePrivate.localNetworkAccessState, 'unavailable', 'a blocked request after the gesture is reported as unavailable' );
+	assert.equal( unavailablePrivate.gateway, 'https://online.example', 'an unavailable private request falls back to the signed public provider' );
+	unavailablePrivate.close();
+	localNetworkFetchFails = false;
+	localNetworkPermissionQueryFails = false;
 	localNetworkPermission = 'prompt';
 	localNetworkPermissionWaitMs = 3000;
 	const privateProbesBeforeDecline = directNodeRecordRequests;
