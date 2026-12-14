@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -398,6 +399,12 @@ func TestTelegramOIDCFlowSuccessAndStateReplay(t *testing.T) {
 	}
 	params := authorizationURL.Query()
 	state, nonce, codeChallenge := params.Get("state"), params.Get("nonce"), params.Get("code_challenge")
+	scopes := strings.Fields(params.Get("scope"))
+	for _, requiredScope := range []string{"openid", "profile", "phone"} {
+		if !slices.Contains(scopes, requiredScope) {
+			t.Errorf("Telegram authorization scope %q is missing from %v", requiredScope, scopes)
+		}
+	}
 	if authorization.State == "" || authorization.State != state {
 		t.Fatalf("start response state %q does not match authorization URL state %q", authorization.State, state)
 	}
