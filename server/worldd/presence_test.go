@@ -234,6 +234,131 @@ func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	}
 }
 
+func TestBearerInviteCapabilityAndActivePresenceExpireWithTicket(t *testing.T) {
+	d := presenceTestDaemon(t)
+	d.inviteDataDir = t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	code, err := createWorldInvite(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), 19, now.Add(5*time.Minute), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, capability, authenticated, err := presenceTestAdmitInvite(t, d, code, "", now)
+	if err != nil || authenticated {
+		t.Fatalf("bearer admission: authenticated=%t err=%v", authenticated, err)
+	}
+	_, ticketExpiry, err := validateWorldInviteContent(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), code, "", now)
+	if err != nil {
+		t.Fatalf("read ticket expiry after admission: %v", err)
+	}
+	if grant := presenceTestInviteGrant(t, d, session); !grant.ExpiresAt.Equal(ticketExpiry) {
+		t.Fatalf("bearer capability expiry = %s, ticket expires %s", grant.ExpiresAt, ticketExpiry)
+	}
+	if !d.validInviteContentToken(capability, session, now) {
+		t.Fatal("bearer capability was rejected before ticket expiry")
+	}
+
+	pose := presenceTestPose()
+	pose.Position = []float64{0, 1.38, 8}
+	join := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), ContentCapability: capability}
+	bindPresenceRequest(&join, d.host.ID().String(), session)
+	response, err := d.presenceRequest(join, now)
+	if err != nil || response.ContentCapability == "" {
+		t.Fatalf("initial presence admission: response=%+v err=%v", response, err)
+	}
+	presenceCapability := response.ContentCapability
+	for minute := 1; minute < 5; minute++ {
+		pose := presenceTestPose()
+		pose.Sequence = uint64(minute + 1)
+		pose.Position = []float64{0, 1.38, 8}
+		refresh := gatewayMessage{Type: "presence.update", Pose: pose, ContentCapability: presenceCapability}
+		bindPresenceRequest(&refresh, d.host.ID().String(), session)
+		response, err = d.presenceRequest(refresh, now.Add(time.Duration(minute)*time.Minute))
+		if err != nil {
+			t.Fatalf("active bearer refresh at minute %d: %v", minute, err)
+		}
+		if response.ContentCapability != "" {
+			presenceCapability = response.ContentCapability
+		}
+	}
+	if response.ContentCapabilityExpiresAt != ticketExpiry.Unix() {
+		t.Fatalf("active presence capability expiry = %d, want ticket expiry %d", response.ContentCapabilityExpiresAt, ticketExpiry.Unix())
+	}
+	if d.validInviteContentToken(presenceCapability, session, ticketExpiry) {
+		t.Fatal("presence capability survived bearer ticket expiry")
+	}
+	expired := gatewayMessage{Type: "presence.update", Pose: presenceTestPose(), ContentCapability: presenceCapability}
+	expired.Pose.Sequence = 6
+	bindPresenceRequest(&expired, d.host.ID().String(), session)
+	if _, err := d.presenceRequest(expired, ticketExpiry); err == nil || err.Error() != "invite_auth_required" {
+		t.Fatalf("expired bearer presence update error = %v, want invite_auth_required", err)
+	}
+}
+
+func TestLinkedInviteCapabilityOutlivesBearerTicket(t *testing.T) {
+	const subject = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	d := presenceTestDaemon(t)
+	d.inviteDataDir = t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	accountToken := "valid-session-token-00000000000000000000000000000000000000000000"
+	accountServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+accountToken || r.URL.Query().Get("worldId") != d.world.WorldID {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(accountWorldIdentity{WorldID: d.world.WorldID, Subject: subject})
+	}))
+	defer accountServer.Close()
+	d.accountdURL = accountServer.URL
+	code, err := createWorldInvite(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), 20, now.Add(5*time.Minute), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, capability, authenticated, err := presenceTestAdmitInvite(t, d, code, accountToken, now)
+	if err != nil || !authenticated {
+		t.Fatalf("linked identity admission: authenticated=%t err=%v", authenticated, err)
+	}
+	if grant := presenceTestInviteGrant(t, d, session); !grant.ExpiresAt.After(now.Add(5 * time.Minute)) {
+		t.Fatalf("identity-backed capability expires at %s, ticket expires at %s", grant.ExpiresAt, now.Add(5*time.Minute))
+	}
+	if !d.validInviteContentToken(capability, session, now.Add(6*time.Minute)) {
+		t.Fatal("identity-backed capability was cut off at bearer ticket expiry")
+	}
+	pose := presenceTestPose()
+	pose.Position = []float64{0, 1.38, 8}
+	join := gatewayMessage{Type: "presence.update", Pose: pose, SpawnCandidates: presenceTestSpawnCandidates(), ContentCapability: capability}
+	bindPresenceRequest(&join, d.host.ID().String(), session)
+	presence, err := d.presenceRequest(join, now)
+	if err != nil || presence.ContentCapability == "" {
+		t.Fatalf("linked identity presence admission: response=%+v err=%v", presence, err)
+	}
+	for minute := 1; minute < 5; minute++ {
+		pose = presenceTestPose()
+		pose.Sequence = uint64(minute + 1)
+		pose.Position = []float64{0, 1.38, 8}
+		refresh := gatewayMessage{Type: "presence.update", Pose: pose, ContentCapability: presence.ContentCapability}
+		bindPresenceRequest(&refresh, d.host.ID().String(), session)
+		if _, err := d.presenceRequest(refresh, now.Add(time.Duration(minute)*time.Minute)); err != nil {
+			t.Fatalf("linked identity active-session refresh at minute %d: %v", minute, err)
+		}
+	}
+	if !d.validInviteContentToken(presence.ContentCapability, session, now.Add(5*time.Minute+time.Second)) {
+		t.Fatal("linked identity presence capability was cut off when the bearer ticket expired")
+	}
+}
+
+func presenceTestInviteGrant(t *testing.T, d *daemon, session string) inviteContentToken {
+	t.Helper()
+	d.presenceMu.Lock()
+	defer d.presenceMu.Unlock()
+	for _, grant := range d.inviteContentTokens {
+		if grant.PresenceKey == session {
+			return grant
+		}
+	}
+	t.Fatal("session has no invite content grant")
+	return inviteContentToken{}
+}
+
 func TestZeroTierAuthenticatedNodeAutomaticallyLinksInviteIdentity(t *testing.T) {
 	d := presenceTestDaemon(t)
 	d.inviteDataDir = t.TempDir()

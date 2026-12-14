@@ -61,15 +61,16 @@ type playerPresence struct {
 	playerPose
 	UpdatedAt int64 `json:"updatedAt"`
 	// Ghost is computed by the owner, never taken from a client pose.
-	Ghost                 bool `json:"ghost,omitempty"`
-	updated               time.Time
-	movementCredit        float64
-	contentCapabilityHash string
-	inviteClaimKey        string `json:"-"`
-	invitePlayerNumber    *uint16
-	visitorKeyFingerprint string `json:"-"`
-	visitorSubject        string `json:"-"`
-	identityAuthenticated bool   `json:"-"`
+	Ghost                      bool `json:"ghost,omitempty"`
+	updated                    time.Time
+	movementCredit             float64
+	contentCapabilityHash      string
+	contentCapabilityExpiresAt time.Time `json:"-"`
+	inviteClaimKey             string    `json:"-"`
+	invitePlayerNumber         *uint16
+	visitorKeyFingerprint      string `json:"-"`
+	visitorSubject             string `json:"-"`
+	identityAuthenticated      bool   `json:"-"`
 }
 
 func newContentCapability() (string, string, error) {
@@ -96,7 +97,7 @@ func (d *daemon) regionContentVisitor(token string) (playerPresence, bool) {
 	var authorized playerPresence
 	now := time.Now()
 	for _, visitor := range d.players {
-		if visitor.contentCapabilityHash == "" || now.Sub(visitor.updated) >= presenceTTL {
+		if visitor.contentCapabilityHash == "" || !visitor.contentCapabilityExpiresAt.After(now) || now.Sub(visitor.updated) >= presenceTTL {
 			continue
 		}
 		match := subtle.ConstantTimeCompare([]byte(hex.EncodeToString(digest[:])), []byte(visitor.contentCapabilityHash))
@@ -411,9 +412,12 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		return peerResponse{}, errors.New("unsupported_presence_request")
 	}
 	presenceIdentityAuthenticated := false
+	var contentCapabilityExpiresAt time.Time
 	if request.Type == "presence.update" {
 		if d.inviteProtectionEnabled() {
-			if !d.validInviteContentToken(request.ContentCapability, request.presenceKey, now) {
+			var authorized bool
+			contentCapabilityExpiresAt, authorized = d.inviteContentCapabilityExpiry(request.ContentCapability, request.presenceKey, now)
+			if !authorized {
 				return peerResponse{}, errors.New("invite_auth_required")
 			}
 			// A live content capability proves this session passed an invite or
@@ -581,7 +585,7 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 			}
 		}
 		contentCapabilityHash := old.contentCapabilityHash
-		if !exists {
+		if !exists || contentCapabilityHash == "" {
 			var err error
 			contentCapability, contentCapabilityHash, err = newContentCapability()
 			if err != nil {
@@ -599,8 +603,11 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		}
 		if exists {
 			presenceIdentityAuthenticated = presenceIdentityAuthenticated || old.identityAuthenticated
+			if old.identityAuthenticated && old.contentCapabilityExpiresAt.After(contentCapabilityExpiresAt) {
+				contentCapabilityExpiresAt = old.contentCapabilityExpiresAt
+			}
 		}
-		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, inviteClaimKey: inviteClaimKey, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated}
+		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, contentCapabilityExpiresAt: contentCapabilityExpiresAt, inviteClaimKey: inviteClaimKey, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated}
 	}
 	players := make([]playerPresence, 0, len(d.players))
 	for _, p := range d.players {
@@ -608,7 +615,11 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		players = append(players, p)
 	}
 	sort.Slice(players, func(i, j int) bool { return players[i].ID < players[j].ID })
-	return peerResponse{Type: "presence", WorldID: d.world.WorldID, RequestID: request.RequestID, PlayerID: request.presenceKey, Players: players, DoorStates: d.doorStateSnapshotLocked(), ContentCapability: contentCapability, ContentCapabilityExpiresAt: now.Add(presenceTTL).Unix()}, nil
+	responseCapabilityExpiresAt := now.Add(presenceTTL)
+	if !contentCapabilityExpiresAt.IsZero() && contentCapabilityExpiresAt.Before(responseCapabilityExpiresAt) {
+		responseCapabilityExpiresAt = contentCapabilityExpiresAt
+	}
+	return peerResponse{Type: "presence", WorldID: d.world.WorldID, RequestID: request.RequestID, PlayerID: request.presenceKey, Players: players, DoorStates: d.doorStateSnapshotLocked(), ContentCapability: contentCapability, ContentCapabilityExpiresAt: responseCapabilityExpiresAt.Unix()}, nil
 }
 
 func (d *daemon) presenceSpawnFootPosition() []float64 {

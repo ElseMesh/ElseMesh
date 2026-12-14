@@ -59,6 +59,7 @@ func (d *daemon) revokeInviteBearerCapabilities(claimKey string) {
 	for key, player := range d.players {
 		if player.inviteClaimKey == claimKey && !player.identityAuthenticated {
 			player.contentCapabilityHash = ""
+			player.contentCapabilityExpiresAt = time.Time{}
 			d.players[key] = player
 		}
 	}
@@ -103,11 +104,16 @@ func canReadWorldRoleRevocations(manifest worldManifest, requesterPeerID string,
 }
 
 func (d *daemon) validInviteContentToken(token, presenceKey string, now time.Time) bool {
+	_, valid := d.inviteContentCapabilityExpiry(token, presenceKey, now)
+	return valid
+}
+
+func (d *daemon) inviteContentCapabilityExpiry(token, presenceKey string, now time.Time) (time.Time, bool) {
 	if len(token) != 64 {
-		return false
+		return time.Time{}, false
 	}
 	if _, err := hex.DecodeString(token); err != nil {
-		return false
+		return time.Time{}, false
 	}
 	digest := sha256.Sum256([]byte(token))
 	d.presenceMu.Lock()
@@ -122,20 +128,20 @@ func (d *daemon) validInviteContentToken(token, presenceKey string, now time.Tim
 	}
 	grant, ok := d.inviteContentTokens[hex.EncodeToString(digest[:])]
 	if ok && (presenceKey == "" || grant.PresenceKey == presenceKey) && grant.ExpiresAt.After(now) {
-		return true
+		return grant.ExpiresAt, true
 	}
 	for _, player := range d.players {
-		if player.contentCapabilityHash == "" || now.Sub(player.updated) >= presenceTTL {
+		if player.contentCapabilityHash == "" || now.Sub(player.updated) >= presenceTTL || !player.contentCapabilityExpiresAt.After(now) {
 			continue
 		}
 		if presenceKey != "" && player.ID != presenceKey {
 			continue
 		}
 		if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(digest[:])), []byte(player.contentCapabilityHash)) == 1 {
-			return true
+			return player.contentCapabilityExpiresAt, true
 		}
 	}
-	return false
+	return time.Time{}, false
 }
 
 func (d *daemon) inviteAdmissionPlayerNumber(token, presenceKey string, now time.Time) (*uint16, bool) {
@@ -156,7 +162,7 @@ func (d *daemon) inviteAdmissionPlayerNumber(token, presenceKey string, now time
 		number := grant.PlayerNumber
 		return &number, grant.IdentityAuthenticated
 	}
-	if player, ok := d.players[presenceKey]; ok && player.contentCapabilityHash == hash && now.Sub(player.updated) < presenceTTL && player.identityAuthenticated {
+	if player, ok := d.players[presenceKey]; ok && player.contentCapabilityHash == hash && player.contentCapabilityExpiresAt.After(now) && now.Sub(player.updated) < presenceTTL && player.identityAuthenticated {
 		if player.invitePlayerNumber == nil {
 			return nil, true
 		}
@@ -180,7 +186,7 @@ func (d *daemon) inviteAdmissionIdentity(token, presenceKey string, now time.Tim
 	if grant, ok := d.inviteContentTokens[hash]; ok && grant.PresenceKey == presenceKey && grant.ExpiresAt.After(now) {
 		return grant.VisitorKeyFingerprint, grant.VisitorSubject, grant.IdentityAuthenticated
 	}
-	if visitor, ok := d.players[presenceKey]; ok && visitor.contentCapabilityHash == hash && now.Sub(visitor.updated) < presenceTTL {
+	if visitor, ok := d.players[presenceKey]; ok && visitor.contentCapabilityHash == hash && visitor.contentCapabilityExpiresAt.After(now) && now.Sub(visitor.updated) < presenceTTL {
 		return visitor.visitorKeyFingerprint, visitor.visitorSubject, visitor.identityAuthenticated
 	}
 	return "", "", false
@@ -200,7 +206,7 @@ func (d *daemon) inviteAdmissionClaimKey(token, presenceKey string, now time.Tim
 	if grant, ok := d.inviteContentTokens[hash]; ok && grant.PresenceKey == presenceKey && grant.ExpiresAt.After(now) {
 		return grant.InviteClaimKey
 	}
-	if visitor, ok := d.players[presenceKey]; ok && visitor.contentCapabilityHash == hash && now.Sub(visitor.updated) < presenceTTL {
+	if visitor, ok := d.players[presenceKey]; ok && visitor.contentCapabilityHash == hash && visitor.contentCapabilityExpiresAt.After(now) && now.Sub(visitor.updated) < presenceTTL {
 		return visitor.inviteClaimKey
 	}
 	return ""
@@ -257,6 +263,9 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 		}
 		visitorKeyFingerprint = visitorKey
 		playerNumber, identityAuthenticated, err = bindWorldInviteCredentialWithIdentities(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, providerIdentifiers, additionalSubject, visitorKey, now)
+		if err == nil && !identityAuthenticated {
+			_, contentExpiresAt, err = validateWorldInviteContent(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, "", now)
+		}
 	} else if visitorSubject != "" {
 		playerNumber, err = bindWorldInviteVisitorWithIdentities(d.inviteDataDir, d.world.WorldID, d.host.ID().String(), request.InviteTicket, visitorSubject, providerIdentifiers, additionalSubject, now)
 		identityAuthenticated = err == nil
