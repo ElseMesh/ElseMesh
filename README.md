@@ -6,7 +6,7 @@ real-time tropical island and ocean: swim the reef, drive the boat out to deep w
 breach. WebGPU/WGSL is its primary renderer, with a WebGL fallback. Worlds describe content and behavior;
 the client selects the graphics backend.
 
-**Play it:** https://elsemesh.github.io/
+**Play it:** https://elsemesh.org/
 
 Hosting, selected-world URLs and the `elsemesh.org` DNS setup are documented in [Deployment](docs/deployment.md).
 

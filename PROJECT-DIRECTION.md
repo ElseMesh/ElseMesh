@@ -262,7 +262,7 @@ in `docs/`.
   not expose Central credentials; treat physical path observations as
   transient. Verify routing, ports, peer discovery, and operation without
   Central. See [ZeroTier worldd setup and evidence](docs/zerotier-worldd.md#dedicated-elsemesh-network).
-- **Publishing (90%):** host the current ElseMesh client at `elsemesh.github.io/`, retire
+- **Publishing (90%):** host the current ElseMesh client at `elsemesh.org/`, retire
   `/elsemesh`, and show an eight-character source stamp matching the published
   ref. Add a permanent `elsemesh.com` redirect to `elsemesh.org` that preserves
   path and invite query parameters and works over HTTPS. See

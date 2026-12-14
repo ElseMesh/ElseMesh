@@ -45,7 +45,7 @@ The association is signed by the provider's libp2p identity, using the node ID r
 The client accepts a sequence of matching `nodeId` and `gateway` query arguments. Keep each pair in the same order. For example, use an owner's desktop first, then a Flip7 replica, then a separately administered cache:
 
 ```text
-https://elsemesh.github.io/?worldId=elsemesh%3Amy-island
+https://elsemesh.org/?worldId=elsemesh%3Amy-island
   &nodeId=<desktop-libp2p-peer-id>&gateway=https%3A%2F%2Fdesktop-gateway.example
   &nodeId=<flip7-libp2p-peer-id>&gateway=wss%3A%2F%2Fflip7-gateway.example
   &nodeId=<cache-libp2p-peer-id>&gateway=https%3A%2F%2Fcache-gateway.example

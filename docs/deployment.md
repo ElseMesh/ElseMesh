@@ -6,12 +6,13 @@ Actions run for success and compare the published stamp with the source HEAD.
 
 ## GitHub Pages
 
-Client: https://elsemesh.github.io/
+Client: https://elsemesh.org/
 
-`.github/workflows/deploy.yml` deploys pushes to `main`. The root client's Vite
-build stamp comes from the checked-out source revision. GitHub repository URL
-redirects do not guarantee redirects for old project URLs; use the current
-ElseMesh address.
+`.github/workflows/deploy.yml` deploys pushes to `main`; `elsemesh.org` is the
+canonical browser origin. The direct `elsemesh.github.io` origin currently
+returns 404, so use `elsemesh.org` in invites and `--allow-browser-origin`
+settings. The root client's Vite build stamp comes from the checked-out source
+revision.
 
 The client entry point consumes a virtual `defaultWorldPackage` binding so the
 engine entry does not import a particular world's source. By default no local
@@ -219,7 +220,7 @@ The static client accepts `worldId`, `nodeId`, `gateway` and `directory` query
 arguments. For example (replace the placeholder with an actual world gateway):
 
 ```text
-https://elsemesh.github.io/?worldId=elsemesh%3Aexample-island&gateway=https%3A%2F%2Fworld-host.example
+https://elsemesh.org/?worldId=elsemesh%3Aexample-island&gateway=https%3A%2F%2Fworld-host.example
 ```
 
 Pages hosts the renderer, not `worldd` or discovery. A hosted-world invite needs a
@@ -229,12 +230,12 @@ not accessible from a phone or from an HTTPS Pages client. Use the local links i
 [Testing two worlds](testing-two-worlds.md) for development.
 `?example=1` explicitly selects the complete offline procedural island.
 Use **Share world invite** in the World panel to construct a hosted invite.
-Browser home/visit preferences are origin-local and do not transfer from the old
-Pages origin to the new one or to the custom domain.
+Browser home/visit preferences are origin-local. Preferences saved on the old
+`elsemesh.github.io` origin do not transfer to `elsemesh.org`.
 
 ### Personal home world and ZeroTier identity
 
-A bare visit to `https://elsemesh.github.io/` starts the built-in Example
+A bare visit to `https://elsemesh.org/` starts the built-in Example
 Island. A user can open a hosted invite, then choose **Set as home** in the
 World picker; the client stores that invite in this browser's local storage and
 redirects later bare visits to it. An explicit `?worldId=...` invite or

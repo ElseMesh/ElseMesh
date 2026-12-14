@@ -138,7 +138,7 @@ NAT. STUN discovers candidate addresses; it is not a relay or a guarantee of
 direct connectivity.
 Add each client
 origin that should be allowed by repeating `--allow-browser-origin` in
-`ExecStart`; the example allows `https://elsemesh.github.io`. The origin is an
+`ExecStart`; the example allows `https://elsemesh.org`. The origin is an
 exact browser-page origin, without a path. Keep the daemon on
 `127.0.0.1:5200`; do not expose that listener directly.
 
