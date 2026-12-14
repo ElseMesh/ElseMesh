@@ -32,6 +32,7 @@ export function stampBuildCommit( html, commitSha ) {
 	html = replaceOrInsert( html,
 		new RegExp( `<div\\s+id=["']${ stampID }["'][^>]*>[\\s\\S]*?<\\/div>`, 'i' ),
 		stamp, '</body>', 'the closing body tag' );
+	html = html.replaceAll( '%ELSEMESH_COMMIT%', shortSha );
 	return html;
 }
 

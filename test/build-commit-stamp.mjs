@@ -11,6 +11,13 @@ test( 'stampBuildCommit inserts a bottom-right eight-character build ID', () => 
 	assert.match( html, /#build-commit[\s\S]*right: 12px; bottom: 42px/ );
 } );
 
+test( 'stampBuildCommit versions unbundled same-origin assets', () => {
+	const html = stampBuildCommit( '<html><head><link href="/app-shell.css?v=%ELSEMESH_COMMIT%"></head><body><script src="/legacy-compat.js?v=%ELSEMESH_COMMIT%"></script></body></html>', sha );
+	assert.match( html, /app-shell\.css\?v=1ca37d19/ );
+	assert.match( html, /legacy-compat\.js\?v=1ca37d19/ );
+	assert.doesNotMatch( html, /%ELSEMESH_COMMIT%/ );
+} );
+
 test( 'stampBuildCommit replaces an existing stamp without duplicating it', () => {
 	const first = stampBuildCommit( '<html><head></head><body></body></html>', sha );
 	const next = stampBuildCommit( first, 'f691cd9e57b4417f094192a8bbad2032b0fbf3d8' );

@@ -9,14 +9,14 @@
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Caveat+Brush&family=Kalam:wght@400;700&display=swap" rel="stylesheet" />
-	<link rel="stylesheet" href="/app-shell.css" />
+	<link rel="stylesheet" href="/app-shell.css?v=%ELSEMESH_COMMIT%" />
 	<link rel="stylesheet" href="/src/ui/ui.css" />
 </head>
 <body>
 	<div id="app"></div>
 	<div id="fps">-- fps</div>
 	<div id="build-commit" aria-label="Build commit %ELSEMESH_COMMIT%" title="Build commit %ELSEMESH_COMMIT%">%ELSEMESH_COMMIT%</div>
-	<script src="/legacy-compat.js"></script>
+	<script src="/legacy-compat.js?v=%ELSEMESH_COMMIT%"></script>
 	<div id="loader" role="status" aria-live="polite" aria-label="Loading ThruHold">
 		<div class="loader-inner">
 			<picture class="loader-picture">
