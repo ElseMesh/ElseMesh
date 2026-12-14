@@ -220,7 +220,7 @@ export class AppUI {
 			account.onChange = updateAccountConnectors;
 			account.configureForConnector?.( app.worldConnector );
 			accountFolder.addInfo( { label: 'Status', get: () => account.status } );
-			accountFolder.addInfo( { label: 'Invite recovery', get: () => app.worldConnector?.inviteTicket ? 'This browser key keeps the invite working after expiry. Sign in with a linked provider to recover if browser storage is lost.' : 'No invited world is active.' } );
+			accountFolder.addInfo( { label: 'Invite recovery', get: () => app.worldConnector?.inviteTicket ? 'Sign in with a verified provider to link it to this invite. The browser key can then recognize you after the ticket expires. Without a linked provider, access ends when the ticket expires. If browser storage is lost, sign in with the same linked provider.' : 'No invited world is active.' } );
 			const copyWorldIdentity = accountFolder.addButton( { label: 'Copy world sign-in ID', icon: 'copy', onClick: async () => {
 				try {
 					const identity = await account.getWorldIdentity( app.worldConnector?.worldId );
