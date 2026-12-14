@@ -293,15 +293,17 @@ the CDN validates the same invite capability or a destination-accepted portal
 grant before serving the immutable object. A URL, digest, provider record,
 signed manifest, or client-reported portal route does not grant access. The
 current client skips CDN delivery for invite launches; the protected shared
-CDN path remains roadmap work. Portal previews now obtain a short-lived,
-source-owner-signed grant from the visitor's active source presence before
-requesting destination content. The grant binds the visitor's browser-key
-fingerprint and exact reciprocal portal route. The destination accepts it only
-when its signed return route pins the source owner PeerID, then checks a fresh
-destination-scoped proof of the same key before issuing a content capability.
-Portal-only routes therefore need reciprocal portal IDs/sides, reciprocal
-scale ratios, and the source owner's PeerID in the destination return route's
-`destinationPeerId`. Missing pins fail closed.
+CDN path remains roadmap work (**15% done**; see the
+[shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors)).
+Portal previews now obtain a short-lived, source-owner-signed grant from the
+visitor's active source presence before requesting destination content. The
+grant binds the visitor's browser-key fingerprint and exact reciprocal portal
+route. The destination accepts it only when its signed return route pins the
+source owner PeerID, then checks a fresh destination-scoped proof of the same
+key before issuing a content capability. Portal-only routes therefore need
+reciprocal portal IDs/sides, reciprocal scale ratios, and the source owner's
+PeerID in the destination return route's `destinationPeerId`. Missing pins fail
+closed.
 
 When a host enables supervised `accountd`, `worldd` exposes only the broker's
 browser API paths through the same public HTTPS/WSS gateway and forwards them to

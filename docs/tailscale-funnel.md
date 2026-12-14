@@ -231,7 +231,8 @@ requests to the owning `worldd`; the worldd would remain the authority for
 admission, manifests, and assets. Relay operators would need capacity and
 bandwidth, so a no-cost deployment would require self-hosted or community-run
 relays and would not promise unlimited capacity. This relay service is a
-roadmap item, not an implemented Funnel substitute.
+roadmap item (**0% done**), not an implemented Funnel substitute; see the
+[implementation status](elsemesh-status.md) for its scope.
 
 Other existing options remain available: a public HTTPS gateway managed by
 the world owner, the configured resolver plus a signed public route, or a
