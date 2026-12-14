@@ -64,9 +64,9 @@ convenience for known overlay users and uses `worldResolver`; if that node
 advertises several worlds, provide a ThruHold ID too. The client verifies the
 same signed ThruHold manifest whichever route succeeds. Up to eight explicit
 candidates are accepted. Secure pages reject arbitrary HTTP/WS gateways; the
-separate ZeroTier gateway field accepts only private IP literals and is
-subject to browser Local Network Access rules. The browser never needs to join
-ZeroTier itself.
+separate ZeroTier gateway field accepts only IPv4 literals from the shared
+ElseMesh `172.22.0.0/16` range and is subject to browser Local Network Access
+rules. The browser never needs to join ZeroTier itself.
 
 When sharing a URL, include only providers that already serve the same world and have the necessary owner-signed host grant. A PeerID/gateway in a link does not grant content-cache or failover-authority permission. Each daemon must have its own persistent identity directory; do not copy a private node key from desktop to phone or friend. Issue/renew grants through the world's owner-authorized manifest workflow.
 
