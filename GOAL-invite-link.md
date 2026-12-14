@@ -30,3 +30,5 @@ For restrictive networks that cannot establish direct UDP, explain that the visi
 | Shared CDN for first-time visitors | **0%** | Roadmap/design only. Any implementation must preserve invite or portal admission before the browser receives package manifests or asset bytes. |
 
 These percentages track implementation, not verification confidence. The 2026-12-14 public-only Chromium test does not close the pending phone, provider-sign-in, or ZeroTier-origin end-to-end checks listed above.
+
+On 2026-12-14, a phone reported `invalid entry-region selection`. Investigation found its installed provider build omitted the selected `regionIds` added in the committed bridge source. The rebuilt provider now returns 11 valid selected IDs, and restarting `worldd` refreshed its pinned provider descriptor. Pi3, outside the tailnet, reaches the Funnel gateway (`/healthz` 200; protected manifest 401 without admission). An admitted browser retry after this repair and a human-visible scene capture remain unverified.
