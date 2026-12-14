@@ -2695,12 +2695,6 @@ body {
 	display: none;
 }
 
-.em-help-controller-hint {
-	margin: calc(4 * var(--em-u)) 0 0;
-	font-size: var(--em-fs-md);
-	color: var(--em-ink-3);
-}
-
 .em-help-grid {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2894,7 +2888,7 @@ body {
 		display: none;
 	}
 
-	.em-help-head p:not(.em-help-touch-hint):not(.em-help-controller-hint) {
+	.em-help-head p:not(.em-help-touch-hint) {
 		display: none;
 	}
 

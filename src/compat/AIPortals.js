@@ -63,7 +63,7 @@ function makePanel( root ) {
 	status.textContent = 'Choose a world to load it at the start of its camera path.';
 	const controls = document.createElement( 'p' );
 	controls.className = 'ai-portal-controls';
-	controls.textContent = 'Fly through the portal at the end of the path to enter another AI world. Xbox: left stick move · right stick look · triggers rise/fall · LB faster · A pause · B return. Keyboard: WASD move · mouse/arrows look · Space/Ctrl rise/fall · Shift faster · Esc return.';
+	controls.textContent = 'Fly through the portal at the end of the path to enter another AI world. Keyboard: WASD move · mouse/arrows look · Space/Ctrl rise/fall · Shift faster · Esc return.';
 	const actions = document.createElement( 'div' );
 	actions.className = 'ai-portal-actions';
 	const enter = document.createElement( 'button' );

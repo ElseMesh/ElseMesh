@@ -2243,7 +2243,6 @@ export class UI {
 						<h2 id="em-help-title">Controls</h2>
 						<p>Click the view to capture the mouse. Esc releases it.</p>
 						<p class="em-help-touch-hint">On a touch screen, use the left stick to move and the right stick to look. Tap an action prompt to interact.</p>
-						<p class="em-help-controller-hint">Xbox controller: left stick moves, right stick looks, A jumps, X interacts, and LB sprints.</p>
 					</div>
 					<button type="button" class="em-icon-btn em-help-close" aria-label="Close" data-tip="Close (F1)">${ icon( 'close' ) }</button>
 				</header>

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { AVATAR_STYLES, DEFAULT_APPEARANCE, loadWorldAppearance, saveAppearance } from '../src/player/AvatarAppearance.js';
 import { createWorldSource, validateWorldEntryPoints, validateWorldSource } from '../src/network/WorldSource.js';
 import { chooseWorldAdmission, selectedWorldAppearance } from '../src/ui/WorldEntryPointPicker.js';
