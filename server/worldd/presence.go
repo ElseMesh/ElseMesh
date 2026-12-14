@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"sort"
@@ -68,9 +69,11 @@ type playerPresence struct {
 	contentCapabilityExpiresAt time.Time `json:"-"`
 	inviteClaimKey             string    `json:"-"`
 	invitePlayerNumber         *uint16
-	visitorKeyFingerprint      string `json:"-"`
-	visitorSubject             string `json:"-"`
-	identityAuthenticated      bool   `json:"-"`
+	visitorKeyFingerprint      string            `json:"-"`
+	visitorSubject             string            `json:"-"`
+	identityAuthenticated      bool              `json:"-"`
+	regionSelection            map[string]string `json:"-"`
+	regionSelectionVersion     uint64            `json:"-"`
 }
 
 func newContentCapability() (string, string, error) {
@@ -564,6 +567,27 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 				}
 			}
 		}
+		selectedRegions := map[string]string(nil)
+		regionSelectionVersion := uint64(0)
+		if d.regionProvider != nil {
+			maxSpeed, err := d.presenceHorizontalSpeedLimit(request.Pose)
+			if err != nil {
+				return peerResponse{}, errors.New("region_selection_unavailable")
+			}
+			selectedRegions, err = d.regionProvider.selectRegions(request.Pose.Position, old.regionSelection, maxSpeed*2)
+			if err != nil {
+				return peerResponse{}, fmt.Errorf("region_selection_unavailable: %w", err)
+			}
+			if exists {
+				regionSelectionVersion = old.regionSelectionVersion
+			}
+			if !exists || !sameRegionImportanceMap(old.regionSelection, selectedRegions) {
+				regionSelectionVersion++
+				if regionSelectionVersion == 0 {
+					return peerResponse{}, errors.New("region_selection_version_exhausted")
+				}
+			}
+		}
 		if exists && now.Sub(old.updated) < 50*time.Millisecond {
 			return peerResponse{}, errors.New("presence_rate_limited")
 		}
@@ -607,7 +631,7 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 				contentCapabilityExpiresAt = old.contentCapabilityExpiresAt
 			}
 		}
-		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, contentCapabilityExpiresAt: contentCapabilityExpiresAt, inviteClaimKey: inviteClaimKey, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated}
+		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, contentCapabilityExpiresAt: contentCapabilityExpiresAt, inviteClaimKey: inviteClaimKey, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated, regionSelection: selectedRegions, regionSelectionVersion: regionSelectionVersion}
 	}
 	players := make([]playerPresence, 0, len(d.players))
 	for _, p := range d.players {
@@ -619,7 +643,14 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 	if !contentCapabilityExpiresAt.IsZero() && contentCapabilityExpiresAt.Before(responseCapabilityExpiresAt) {
 		responseCapabilityExpiresAt = contentCapabilityExpiresAt
 	}
-	return peerResponse{Type: "presence", WorldID: d.world.WorldID, RequestID: request.RequestID, PlayerID: request.presenceKey, Players: players, DoorStates: d.doorStateSnapshotLocked(), ContentCapability: contentCapability, ContentCapabilityExpiresAt: responseCapabilityExpiresAt.Unix()}, nil
+	response := peerResponse{Type: "presence", WorldID: d.world.WorldID, RequestID: request.RequestID, PlayerID: request.presenceKey, Players: players, DoorStates: d.doorStateSnapshotLocked(), ContentCapability: contentCapability, ContentCapabilityExpiresAt: responseCapabilityExpiresAt.Unix()}
+	if request.Type == "presence.update" && d.regionProvider != nil {
+		own := d.players[request.presenceKey]
+		if request.RegionSelectionVersion != own.regionSelectionVersion {
+			response.RegionSelection = regionSelectionSnapshotFor(own.regionSelectionVersion, own.regionSelection)
+		}
+	}
+	return response, nil
 }
 
 func (d *daemon) presenceSpawnFootPosition() []float64 {

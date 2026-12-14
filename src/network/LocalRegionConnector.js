@@ -243,6 +243,11 @@ export class LocalRegionConnector {
 		this.assetRangeBytes = 0;
 		this.assetRangeCacheBudgetBytes = memoryCacheBudgetBytes - this.assetCacheBudgetBytes;
 		this.regionAssets = new Map();
+		this.regionCatalogByID = new Map();
+		this.regionSelectionByID = new Map();
+		this.regionSelectionVersion = 0;
+		this.regionSelectionUpdateQueue = Promise.resolve();
+		this.regionCatalogURL = null;
 		this.assetPriorityRanks = new Map();
 		this.regionAssetsByCell = new Map();
 		this.forbiddenAssetRetry = new Map();
@@ -404,6 +409,8 @@ export class LocalRegionConnector {
 		const regions = [ region, ...layerLabels.map( label => catalog.regions.find( item => item.id === label || item.label === label ) ) ];
 		requireValue( regions.every( item => item && typeof item.id === 'string' && typeof item.asset === 'string' ) && new Set( regions.map( item => item.id ) ).size === regions.length, 'Local provider is missing or duplicates a preview layer' );
 		requireValue( regions.every( item => authorizedRegionIDs.has( item.id ) ), 'Local provider selected a region outside its authorized region scope' );
+		const includedRegionIDs = new Set( regions.map( item => item.id ) );
+		for ( const item of catalog.regions ) if ( ! includedRegionIDs.has( item.id ) ) regions.push( item );
 		this.cellSizeMeters = previewRegion.cellSizeMeters;
 		this.maxViewDistanceMeters = previewRegion.maxViewDistanceMeters;
 		const assetURL = new URL( region.asset, `${base}/` );
@@ -439,9 +446,13 @@ export class LocalRegionConnector {
 		};
 		for ( const asset of this.manifest.assets ) this.#setAssetPriorityRank( asset.id, LOCAL_REGION_CACHE_PRIORITY_RANK[ asset.priority ] ?? 4 );
 		this.baseURL = base;
+		this.regionCatalogURL = regionCatalogURL;
+		this.regionCatalogByID = new Map( catalogRegions.map( item => [ item.id, item ] ) );
+		this.regionSelectionByID = new Map( regionIDs.map( id => [ id, 'visible' ] ) );
+		this.initialRegionIDs = new Set( regionIDs );
 		this.previewRegion = previewRegion;
 		this.playerCapsule = playerCapsule;
-		this.sourceRegions = regions;
+		this.sourceRegions = regions.map( item => ( { ...item, importance: 'visible' } ) );
 		this.queriedCellsByRegion = new Map( regions.map( item => [ item.id, new Set() ] ) );
 		this.collisionSourceInventories = new Map();
 		this.knownCells = new Set();
@@ -463,6 +474,64 @@ export class LocalRegionConnector {
 		}
 		if ( ! this.presenceEnabled ) await this.ensureCellsForView( spawn.position, spawn.position );
 		return this.manifest;
+	}
+
+	updateRegionSelection( selection, { position, signal } = {} ) {
+		const previous = this.regionSelectionUpdateQueue;
+		const update = previous.then( () => this.#applyRegionSelection( selection, { position, signal } ) );
+		this.regionSelectionUpdateQueue = update.catch( () => {} );
+		return update;
+	}
+
+	async #applyRegionSelection( selection, { position, signal } = {} ) {
+		if ( ! this.presenceEnabled || ! this.manifest ) return;
+		requireValue( selection && Number.isSafeInteger( selection.version ) && selection.version > 0 && selection.version <= Number.MAX_SAFE_INTEGER && Array.isArray( selection.regions ) && selection.regions.length > 0 && selection.regions.length <= 10000, 'World sent an invalid region selection' );
+		if ( selection.version <= this.regionSelectionVersion ) return;
+		const nextImportance = new Map();
+		for ( const region of selection.regions ) {
+			requireValue( region && typeof region.id === 'string' && region.id.length > 0 && region.id.length <= 256 && /^[A-Za-z0-9_.-]+$/.test( region.id ) && [ 'visible', 'portal-preview', 'nearby', 'background' ].includes( region.importance ) && ! nextImportance.has( region.id ), 'World sent an invalid or duplicate selected region' );
+			nextImportance.set( region.id, region.importance );
+		}
+		for ( const id of this.initialRegionIDs ) requireValue( nextImportance.has( id ), 'World region selection omitted an entry region' );
+		const missing = [ ...nextImportance.keys() ].filter( id => ! this.regionCatalogByID.has( id ) );
+		const batches = [];
+		let batch = [];
+		for ( const id of missing ) {
+			const candidate = [ ...batch, id ];
+			const query = new URLSearchParams( candidate.map( value => [ 'id', value ] ) ).toString();
+			if ( batch.length && ( candidate.length > LOCAL_REGION_CATALOG_BATCH_LIMIT || query.length > LOCAL_REGION_CELL_QUERY_LIMIT ) ) {
+				batches.push( batch );
+				batch = [ id ];
+			} else batch = candidate;
+			requireValue( new URLSearchParams( [ [ 'id', id ] ] ).toString().length <= LOCAL_REGION_CELL_QUERY_LIMIT, 'Selected region ID exceeds the provider query limit' );
+		}
+		if ( batch.length ) batches.push( batch );
+		const additions = new Map();
+		for ( const ids of batches ) {
+			abortIfNeeded( signal );
+			const catalogURL = new URL( this.regionCatalogURL );
+			catalogURL.search = new URLSearchParams( ids.map( id => [ 'id', id ] ) ).toString();
+			const catalog = await fetchJSON( catalogURL, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
+			const requested = new Set( ids );
+			requireValue( Array.isArray( catalog.regions ) && catalog.regions.length === ids.length && catalog.regions.every( item => item && requested.delete( item.id ) && typeof item.label === 'string' && typeof item.asset === 'string' ), 'World returned an invalid selected-region catalog' );
+			requireValue( requested.size === 0, 'World omitted a selected region from its catalog' );
+			for ( const item of catalog.regions ) {
+				const assetURL = new URL( item.asset, `${this.baseURL}/` );
+				requireValue( assetURL.origin === this.localProvider && assetURL.pathname.startsWith( '/v1/regions/' ), 'World returned an unsafe selected-region asset URL' );
+				additions.set( item.id, item );
+			}
+		}
+		for ( const [ id, item ] of additions ) this.regionCatalogByID.set( id, item );
+		const nextRegions = [ ...nextImportance ].map( ( [ id, importance ] ) => {
+			const region = this.regionCatalogByID.get( id );
+			requireValue( region && typeof region.asset === 'string', 'World selected a region without authorized metadata' );
+			return { ...region, importance };
+		} );
+		this.regionSelectionByID = nextImportance;
+		this.sourceRegions = nextRegions;
+		for ( const region of nextRegions ) if ( ! this.queriedCellsByRegion.has( region.id ) ) this.queriedCellsByRegion.set( region.id, new Set() );
+		if ( Array.isArray( position ) && position.length === 3 && position.every( Number.isFinite ) ) await this.ensureCellsForView( position, position, { signal } );
+		this.regionSelectionVersion = selection.version;
 	}
 
 	async ensureCells( coordinates, { signal, purpose = 'view' } = {} ) {
@@ -551,7 +620,7 @@ export class LocalRegionConnector {
 		return this.manifest;
 	}
 
-	ensureCellsForView( from, to ) {
+	ensureCellsForView( from, to, { signal } = {} ) {
 		const cellSize = this.cellSizeMeters;
 		if ( ! cellSize || ! this.manifest ) return Promise.resolve( this.manifest );
 		const center = Array.isArray( from ) ? from : [ from.x, from.y, from.z ];
@@ -575,7 +644,7 @@ export class LocalRegionConnector {
 		candidates.sort( ( a, b ) => distanceSquared( a ) - distanceSquared( b ) );
 		const requested = new Set( frontier );
 		for ( const cell of candidates ) requested.add( cell.join( ',' ) );
-		return this.ensureCells( [ ...requested ].map( cell => cell.split( ',' ).map( Number ) ), { purpose: 'collision' } );
+		return this.ensureCells( [ ...requested ].map( cell => cell.split( ',' ).map( Number ) ), { purpose: 'collision', signal } );
 	}
 
 	ensureCellsForCamera( camera, { signal } = {} ) {
@@ -657,7 +726,9 @@ export class LocalRegionConnector {
 			const visualObjectId = `elsemesh-object:region-cell:${sourceRegion.id}:${previewRegion.cellSizeMeters}:${cellKey}:visual`;
 			const cellCoordinates = [ cell.x, cell.y, cell.z ];
 			const isStartupCell = startupCellKeys.has( cellKey );
-			const priority = isStartupCell || purpose === 'view' ? 'visible' : 'nearby';
+			const selectedImportance = sourceRegion.importance || this.regionSelectionByID.get( sourceRegion.id ) || 'nearby';
+			const priority = isStartupCell || purpose === 'view' || selectedImportance === 'visible' ? 'visible'
+				: selectedImportance === 'portal-preview' ? 'portal-preview' : selectedImportance;
 			const staticModelSets = localRegionStaticModelSets( cell.source, {
 				regionID: sourceRegion.id,
 				cellSizeMeters: previewRegion.cellSizeMeters,

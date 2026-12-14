@@ -16,6 +16,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -25,19 +27,45 @@ import (
 const maxRegionProviderDescriptorBytes = 1 << 20
 const maxWebRTCRegionResponseBytes = 1 << 20
 const maxWebRTCRegionRangeBytes = 512 << 10
+const maxPerVisitorRegionSelectionBytes = 48 << 10
 
 type dynamicRegionProviderDescriptor struct {
-	Schema         string                       `json:"schema"`
-	WorldID        string                       `json:"worldId"`
-	SourceRevision string                       `json:"sourceRevision"`
-	CacheRevision  string                       `json:"cacheRevision"`
-	ReadOnly       bool                         `json:"readOnly"`
-	EntrySelection regionProviderEntrySelection `json:"entrySelection"`
-	RegionScope    *regionProviderRegionScope   `json:"regionScope"`
+	Schema           string                        `json:"schema"`
+	WorldID          string                        `json:"worldId"`
+	SourceRevision   string                        `json:"sourceRevision"`
+	CacheRevision    string                        `json:"cacheRevision"`
+	ReadOnly         bool                          `json:"readOnly"`
+	EntrySelection   regionProviderEntrySelection  `json:"entrySelection"`
+	RegionScope      *regionProviderRegionScope    `json:"regionScope"`
+	SpatialSelection []regionProviderSelectionZone `json:"spatialSelection,omitempty"`
 }
 
 type regionProviderRegionScope struct {
 	RegionIDs []string `json:"regionIds"`
+}
+
+type regionProviderSelectionBounds struct {
+	Min vector3 `json:"min"`
+	Max vector3 `json:"max"`
+}
+
+type regionProviderSelectionZone struct {
+	RegionIDs              []string                       `json:"regionIds"`
+	Importance             string                         `json:"importance"`
+	AlwaysSelected         bool                           `json:"alwaysSelected,omitempty"`
+	Bounds                 *regionProviderSelectionBounds `json:"bounds,omitempty"`
+	PortalID               string                         `json:"portalId,omitempty"`
+	PrefetchDistanceMeters float64                        `json:"prefetchDistanceMeters,omitempty"`
+}
+
+type selectedRegion struct {
+	ID         string `json:"id"`
+	Importance string `json:"importance"`
+}
+
+type regionSelectionSnapshot struct {
+	Version uint64           `json:"version"`
+	Regions []selectedRegion `json:"regions"`
 }
 
 type regionProviderEntrySelection struct {
@@ -86,6 +114,8 @@ type regionProviderGateway struct {
 	previewRegion     *regionProviderPreviewRegion
 	regionIDs         map[string]struct{}
 	selectedRegionIDs map[string]struct{}
+	spatialSelection  []regionProviderSelectionZone
+	portalPositions   map[string]vector3
 	entrySelection    *dynamicRegionProviderDescriptor
 	allowedOrigins    map[string]struct{}
 	regionDiagnostics bool
@@ -341,8 +371,200 @@ func (gateway *regionProviderGateway) discoverWorldID() (string, error) {
 	gateway.previewRegion = descriptor.EntrySelection.PreviewRegion
 	gateway.regionIDs = regionIDs
 	gateway.selectedRegionIDs = selectedRegionIDs
+	gateway.spatialSelection, err = validateRegionProviderSelection(descriptor.SpatialSelection, regionIDs)
+	if err != nil {
+		return "", err
+	}
 	gateway.entrySelection = &descriptor
 	return descriptor.WorldID, nil
+}
+
+func validateRegionProviderSelection(zones []regionProviderSelectionZone, authorized map[string]struct{}) ([]regionProviderSelectionZone, error) {
+	if len(zones) > 2048 {
+		return nil, errors.New("descriptor has too many spatial selection zones")
+	}
+	validated := make([]regionProviderSelectionZone, len(zones))
+	for index, zone := range zones {
+		if len(zone.RegionIDs) == 0 || len(zone.RegionIDs) > 128 {
+			return nil, fmt.Errorf("spatial selection zone %d has an invalid region ID list", index)
+		}
+		if zone.Importance != "background" && zone.Importance != "nearby" && zone.Importance != "portal-preview" {
+			return nil, fmt.Errorf("spatial selection zone %d has an invalid importance", index)
+		}
+		if !finiteRegionNumber(zone.PrefetchDistanceMeters) || zone.PrefetchDistanceMeters < 0 || zone.PrefetchDistanceMeters > 10000 {
+			return nil, fmt.Errorf("spatial selection zone %d has an invalid prefetch distance", index)
+		}
+		if zone.AlwaysSelected {
+			if zone.Bounds != nil || zone.PortalID != "" || zone.PrefetchDistanceMeters != 0 || zone.Importance == "portal-preview" {
+				return nil, fmt.Errorf("always-selected zone %d cannot have bounds, a portal, a prefetch distance, or portal-preview importance", index)
+			}
+		} else if zone.PortalID != "" {
+			if !portalIDPattern.MatchString(zone.PortalID) || zone.Bounds != nil || zone.PrefetchDistanceMeters <= 0 || zone.Importance != "portal-preview" {
+				return nil, fmt.Errorf("portal selection zone %d must reference one portal and have a positive prefetch distance", index)
+			}
+		} else if zone.Bounds == nil || zone.PrefetchDistanceMeters <= 0 || zone.Importance == "portal-preview" {
+			return nil, fmt.Errorf("spatial selection zone %d requires bounds and a positive prefetch distance", index)
+		}
+		if zone.Bounds != nil {
+			for axis := 0; axis < 3; axis++ {
+				if !finiteRegionNumber(zone.Bounds.Min[axis]) || !finiteRegionNumber(zone.Bounds.Max[axis]) || math.Abs(zone.Bounds.Min[axis]) > 1e6 || math.Abs(zone.Bounds.Max[axis]) > 1e6 || zone.Bounds.Min[axis] > zone.Bounds.Max[axis] {
+					return nil, fmt.Errorf("spatial selection zone %d has invalid bounds", index)
+				}
+			}
+		}
+		seen := make(map[string]struct{}, len(zone.RegionIDs))
+		for _, id := range zone.RegionIDs {
+			if !validRegionProviderID(id) {
+				return nil, fmt.Errorf("spatial selection zone %d has an invalid region ID", index)
+			}
+			if _, ok := authorized[id]; !ok {
+				return nil, fmt.Errorf("spatial selection zone %d references a region outside the authorized scope", index)
+			}
+			if _, duplicate := seen[id]; duplicate {
+				return nil, fmt.Errorf("spatial selection zone %d has a duplicate region ID", index)
+			}
+			seen[id] = struct{}{}
+		}
+		validated[index] = zone
+		validated[index].RegionIDs = append([]string(nil), zone.RegionIDs...)
+	}
+	return validated, nil
+}
+
+func sameRegionProviderSelection(a, b []regionProviderSelectionZone) bool {
+	return reflect.DeepEqual(a, b)
+}
+
+func (gateway *regionProviderGateway) bindWorldPortals(portals []portal) error {
+	positions := make(map[string]vector3, len(portals))
+	for _, value := range portals {
+		if value.Enabled {
+			positions[value.ID] = value.Entry.Position
+		}
+	}
+	for _, zone := range gateway.spatialSelection {
+		if zone.PortalID != "" {
+			if _, ok := positions[zone.PortalID]; !ok {
+				return fmt.Errorf("spatial selection zone references missing or disabled portal %q", zone.PortalID)
+			}
+		}
+	}
+	gateway.portalPositions = positions
+	return nil
+}
+
+func (gateway *regionProviderGateway) selectRegions(position []float64, previous map[string]string, movementLookaheadMeters float64) (map[string]string, error) {
+	if len(position) != 3 || !finiteRegionNumber(movementLookaheadMeters) || movementLookaheadMeters < 0 || movementLookaheadMeters > 10000 {
+		return nil, errors.New("invalid region selection pose")
+	}
+	selected := make(map[string]string, len(gateway.selectedRegionIDs))
+	for id := range gateway.selectedRegionIDs {
+		selected[id] = "nearby"
+		if len(previous) == 0 {
+			selected[id] = "visible"
+		}
+	}
+	for _, zone := range gateway.spatialSelection {
+		active := zone.AlwaysSelected
+		distance := math.Inf(1)
+		if zone.PortalID != "" {
+			portalPosition, ok := gateway.portalPositions[zone.PortalID]
+			if !ok {
+				return nil, errors.New("region selection references an unbound portal")
+			}
+			dx, dy, dz := position[0]-portalPosition[0], position[1]-portalPosition[1], position[2]-portalPosition[2]
+			distance = math.Sqrt(dx*dx + dy*dy + dz*dz)
+		} else if zone.Bounds != nil {
+			distance = distanceToRegionSelectionBounds(position, zone.Bounds)
+		}
+		if !active {
+			threshold := zone.PrefetchDistanceMeters + movementLookaheadMeters
+			alreadySelected := false
+			for _, id := range zone.RegionIDs {
+				if previous[id] == zone.Importance {
+					alreadySelected = true
+					break
+				}
+			}
+			if alreadySelected {
+				threshold += math.Min(8, zone.PrefetchDistanceMeters*0.25)
+			}
+			active = distance <= threshold
+		}
+		if !active {
+			continue
+		}
+		for _, id := range zone.RegionIDs {
+			if importanceRank(zone.Importance) < importanceRank(selected[id]) {
+				selected[id] = zone.Importance
+			}
+		}
+	}
+	if len(selected) > 10000 {
+		return nil, errors.New("region selection exceeds the per-visitor limit")
+	}
+	selectionBytes := 32
+	for id, importance := range selected {
+		selectionBytes += len(id) + len(importance) + 24
+		if selectionBytes > maxPerVisitorRegionSelectionBytes {
+			return nil, errors.New("region selection exceeds the per-visitor response budget")
+		}
+	}
+	return selected, nil
+}
+
+func distanceToRegionSelectionBounds(position []float64, bounds *regionProviderSelectionBounds) float64 {
+	distanceSquared := 0.0
+	for axis := 0; axis < 3; axis++ {
+		delta := 0.0
+		if position[axis] < bounds.Min[axis] {
+			delta = bounds.Min[axis] - position[axis]
+		} else if position[axis] > bounds.Max[axis] {
+			delta = position[axis] - bounds.Max[axis]
+		}
+		distanceSquared += delta * delta
+	}
+	return math.Sqrt(distanceSquared)
+}
+
+func importanceRank(value string) int {
+	switch value {
+	case "portal-preview":
+		return 1
+	case "visible":
+		return 2
+	case "nearby":
+		return 3
+	case "background":
+		return 4
+	default:
+		return 5
+	}
+}
+
+func sameRegionImportanceMap(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, importance := range a {
+		if b[id] != importance {
+			return false
+		}
+	}
+	return true
+}
+
+func regionSelectionSnapshotFor(version uint64, selected map[string]string) *regionSelectionSnapshot {
+	ids := make([]string, 0, len(selected))
+	for id := range selected {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	regions := make([]selectedRegion, 0, len(ids))
+	for _, id := range ids {
+		regions = append(regions, selectedRegion{ID: id, Importance: selected[id]})
+	}
+	return &regionSelectionSnapshot{Version: version, Regions: regions}
 }
 
 func validateRegionProviderEntrySelection(selection regionProviderEntrySelection) error {
@@ -543,6 +765,13 @@ func (gateway *regionProviderGateway) validateProviderResponse(response *http.Re
 	if !sameRegionScope(regionIDs, gateway.regionIDs) {
 		return errors.New("provider region scope changed after worldd startup")
 	}
+	spatialSelection, err := validateRegionProviderSelection(descriptor.SpatialSelection, regionIDs)
+	if err != nil {
+		return err
+	}
+	if !sameRegionProviderSelection(spatialSelection, gateway.spatialSelection) {
+		return errors.New("provider spatial selection changed after worldd startup")
+	}
 	selectedRegionIDs, err := validateSelectedRegionIDs(descriptor.EntrySelection.PreviewRegion.RegionIDs, regionIDs)
 	if err != nil {
 		return err
@@ -657,6 +886,7 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 			return
 		}
 	}
+	var authorizedVisitor *playerPresence
 	if isRegionPresenceRequiredPath(r.URL.Path) && (gateway.authorizeContent != nil || hasRegionVisitorContext(r.Context())) {
 		const prefix = "Bearer "
 		visitor, authenticated := regionVisitorFromContext(r.Context())
@@ -671,6 +901,7 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 			http.Error(w, "an active world presence session is required for region content", http.StatusUnauthorized)
 			return
 		}
+		authorizedVisitor = &visitor
 		if strings.HasPrefix(r.URL.Path, "/v1/regions/") {
 			if gateway.maxMovementSpeed == nil {
 				http.Error(w, "region authorization is unavailable", http.StatusForbidden)
@@ -683,7 +914,15 @@ func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.R
 			}
 		}
 	}
-	if r.URL.Path == "/v1/regions" && !gateway.authorizeRegionCatalogRequest(r) {
+	if r.URL.Path == "/v1/regions" && authorizedVisitor == nil && gateway.authorizeContent != nil {
+		const prefix = "Bearer "
+		if authorization := r.Header.Get("Authorization"); strings.HasPrefix(authorization, prefix) {
+			if visitor, ok := gateway.authorizeContent(strings.TrimPrefix(authorization, prefix)); ok {
+				authorizedVisitor = &visitor
+			}
+		}
+	}
+	if r.URL.Path == "/v1/regions" && !gateway.authorizeRegionCatalogRequest(r, authorizedVisitor) {
 		http.Error(w, "requested region catalog is outside the authorized world scope", http.StatusForbidden)
 		return
 	}
@@ -859,9 +1098,21 @@ func isRegionPresenceRequiredPath(path string) bool {
 	return strings.HasPrefix(path, "/v1/regions/") || strings.HasPrefix(path, "/v1/leases/")
 }
 
-func (gateway *regionProviderGateway) authorizeRegionCatalogRequest(request *http.Request) bool {
+func (gateway *regionProviderGateway) authorizeRegionCatalogRequest(request *http.Request, visitor *playerPresence) bool {
 	if request.Method != http.MethodGet {
 		return false
+	}
+	allowedRegions := gateway.selectedRegionIDs
+	if visitor == nil {
+		if contextVisitor, authenticated := regionVisitorFromContext(request.Context()); authenticated {
+			visitor = &contextVisitor
+		}
+	}
+	if visitor != nil {
+		allowedRegions = make(map[string]struct{}, len(visitor.regionSelection))
+		for id := range visitor.regionSelection {
+			allowedRegions[id] = struct{}{}
+		}
 	}
 	query := request.URL.Query()
 	ids := query["id"]
@@ -877,7 +1128,10 @@ func (gateway *regionProviderGateway) authorizeRegionCatalogRequest(request *htt
 			return false
 		}
 		seen[id] = struct{}{}
-		if _, allowed := gateway.selectedRegionIDs[id]; !allowed {
+		if _, allowed := allowedRegions[id]; !allowed {
+			return false
+		}
+		if _, authorized := gateway.regionIDs[id]; !authorized {
 			return false
 		}
 	}
@@ -899,7 +1153,10 @@ func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPr
 	if pathParts[0] == "" || len(pathParts) > 2 || len(pathParts) == 2 && pathParts[1] != "cells" && pathParts[1] != "leases" {
 		return false
 	}
-	if _, allowed := gateway.selectedRegionIDs[pathParts[0]]; !allowed {
+	if _, allowed := visitor.regionSelection[pathParts[0]]; !allowed {
+		return false
+	}
+	if _, authorized := gateway.regionIDs[pathParts[0]]; !authorized {
 		return false
 	}
 	query := request.URL.Query()

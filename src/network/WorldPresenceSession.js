@@ -159,6 +159,10 @@ export class WorldPresenceSession {
   this.#observeDoorStates( snapshot.doorStates );
   const own = snapshot.players.find(value => value.id === snapshot.playerId);
   if (!own) throw new Error('World admission did not return the admitted visitor');
+  if (snapshot.regionSelection && this.regionConnector?.updateRegionSelection) {
+   await this.regionConnector.updateRegionSelection(snapshot.regionSelection, { position: own.position, signal: this.controller.signal });
+   this.connector.acknowledgeRegionSelection?.(snapshot.regionSelection.version);
+  }
   this.#rememberAcceptedPose(own);
   this.admitted = true;
   return own;
@@ -194,6 +198,11 @@ export class WorldPresenceSession {
     this.state.observe(snapshot,{requestId:snapshot.requestId, now:this.clock()});
     const own = snapshot.players.find(value => value.id === snapshot.playerId);
     if (own) this.#rememberAcceptedPose(own);
+    if (own && snapshot.regionSelection && this.regionConnector?.updateRegionSelection) {
+     this.regionConnector.updateRegionSelection(snapshot.regionSelection, { position: own.position, signal: this.controller.signal })
+      .then(() => this.connector.acknowledgeRegionSelection?.(snapshot.regionSelection.version))
+      .catch(error => { if (!this.disposed) this.onError(error); });
+    }
     if (player?.worldMovementAuthorityRequiresRelease) {
      // Keep local physics frozen while idle after rollback. A stopped pose may
      // be owner-approved above the client's current ground sample; resuming

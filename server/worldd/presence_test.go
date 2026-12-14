@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,6 +192,71 @@ func TestRegionContentCapabilityFollowsAcceptedPresenceLifetime(t *testing.T) {
 	}
 	if _, ok := d.regionContentVisitor(token); ok {
 		t.Fatal("content capability remained valid after explicit leave")
+	}
+}
+
+func TestPresencePublishesPerVisitorRegionSelectionOnlyWhenItChanges(t *testing.T) {
+	d := presenceTestDaemon(t)
+	d.world.WorldID = "elsemesh:0123456789abcdef"
+	var movementReady atomic.Bool
+	movementReady.Store(true)
+	_, gateway, _, _ := movementAuthorityFixture(t, &movementReady)
+	entryID, nearbyID := "entry", "next-area"
+	gateway.selectedRegionIDs = map[string]struct{}{entryID: {}}
+	gateway.regionIDs = map[string]struct{}{entryID: {}, nearbyID: {}}
+	gateway.spatialSelection = []regionProviderSelectionZone{{
+		RegionIDs: []string{nearbyID}, Importance: "nearby",
+		Bounds: &regionProviderSelectionBounds{Min: vector3{12.5, -10, 0}, Max: vector3{20, 10, 20}},
+	}}
+	d.regionProvider = gateway
+	now := time.Now()
+	pose := presenceTestPose()
+	pose.Position = []float64{0, 1.38, 8}
+	session, err := newPresenceSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := gatewayMessage{Type: "presence.update", WorldID: d.world.WorldID, Pose: pose, SpawnCandidates: [][]float64{{0, 1.38, 8}}}
+	bindPresenceRequest(&join, d.host.ID().String(), session)
+	presenceTestAuthorizeRequest(t, d, &join, d.host.ID().String(), now)
+	first, err := d.presenceRequest(join, now)
+	if err != nil {
+		t.Fatalf("initial admitted presence: %v", err)
+	}
+	if first.RegionSelection == nil || first.RegionSelection.Version != 1 || len(first.RegionSelection.Regions) != 1 || first.RegionSelection.Regions[0] != (selectedRegion{ID: entryID, Importance: "visible"}) {
+		t.Fatalf("initial selected regions = %+v, want only the entry region", first.RegionSelection)
+	}
+	playerJSON, err := json.Marshal(first.Players[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(playerJSON), "regionSelection") || strings.Contains(string(playerJSON), nearbyID) {
+		t.Fatalf("presence player record exposed private region-selection state: %s", playerJSON)
+	}
+
+	pose.Sequence++
+	pose.Position = []float64{0.2, 1.38, 8}
+	update := gatewayMessage{Type: "presence.update", WorldID: d.world.WorldID, Pose: pose, RegionSelectionVersion: first.RegionSelection.Version}
+	bindPresenceRequest(&update, d.host.ID().String(), session)
+	presenceTestAuthorizeRequest(t, d, &update, d.host.ID().String(), now.Add(100*time.Millisecond))
+	second, err := d.presenceRequest(update, now.Add(100*time.Millisecond))
+	if err != nil {
+		t.Fatalf("presence approaching the next zone: %v", err)
+	}
+	if second.RegionSelection == nil || second.RegionSelection.Version != 2 || len(second.RegionSelection.Regions) != 2 || second.RegionSelection.Regions[1] != (selectedRegion{ID: nearbyID, Importance: "nearby"}) {
+		t.Fatalf("movement did not expand the per-visitor selection: %+v", second.RegionSelection)
+	}
+
+	pose.Sequence++
+	unchanged := gatewayMessage{Type: "presence.update", WorldID: d.world.WorldID, Pose: pose, RegionSelectionVersion: second.RegionSelection.Version}
+	bindPresenceRequest(&unchanged, d.host.ID().String(), session)
+	presenceTestAuthorizeRequest(t, d, &unchanged, d.host.ID().String(), now.Add(200*time.Millisecond))
+	third, err := d.presenceRequest(unchanged, now.Add(200*time.Millisecond))
+	if err != nil {
+		t.Fatalf("steady presence: %v", err)
+	}
+	if third.RegionSelection != nil {
+		t.Fatalf("unchanged selection was resent: %+v", third.RegionSelection)
 	}
 }
 

@@ -83,18 +83,21 @@ complete region index are provider-side implementation details: they may be
 reported to `worldd` for operational use, but must not be sent to a browser or
 player. Do not expose counts, a world-wide ID list, or unrelated region
 metadata in the initial descriptor or invite response. `worldd` keeps the
-provider's authorization scope server-side. Today it exposes the selected
-entry-region IDs fixed when `worldd` starts; it does not yet expand them as the
-visitor moves. The target design adds a world-owned spatial selection policy
-to the private provider descriptor. Each bounded zone names only region IDs already
-inside that provider's authorized scope and assigns an importance such as
-`nearby` or `portal-preview`. `worldd` validates and retains this policy, then
-evaluates it against the visitor's server-accepted pose, movement lookahead,
-and verified proximity to a signed portal. It sends only newly selected IDs
-and their importance to that visitor. The browser may fetch metadata and cells
-only for IDs in its current server-issued selection; it cannot broaden that
-selection or choose an arbitrary region. Do not send total counts, the full
-policy, or unrelated IDs to the browser. Small worlds can declare an
+provider's authorization scope server-side. The `worldd` runtime now supports
+a world-owned spatial selection policy in the private provider descriptor.
+Each bounded zone names only region IDs already inside that provider's
+authorized scope and assigns an importance such as `nearby` or
+`portal-preview`. `worldd` validates and pins this policy, then evaluates it
+against the visitor's server-accepted pose, a two-second movement envelope,
+and proximity to an enabled signed portal. It sends a versioned snapshot of
+only that visitor's currently selected IDs and their importance, and only
+when the selection changes. The current bridge provider does not yet emit
+spatial zones, so its live behavior still uses its fixed entry-region set.
+The browser may fetch metadata and cells only for IDs in its current
+server-issued selection; it cannot broaden that selection or choose an
+arbitrary region. `worldd` checks catalog and content requests against the
+same per-visitor selection. Do not send total counts, the full policy, or
+unrelated IDs to the browser. Small worlds can declare an
 always-selected zone only when its verified content fits the browser's
 available cache budget without displacing equal- or higher-importance data.
 Browser cache hints may refine content priority but must not authorize access.

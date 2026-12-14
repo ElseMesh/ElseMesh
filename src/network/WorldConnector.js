@@ -271,6 +271,7 @@ export class WorldConnector {
 		this.manifest = null;
 		this.contentCapability = contentCapability;
 		this.contentCapabilityExpiresAt = contentCapabilityExpiresAt;
+		this.regionSelectionVersion = 0;
 		this.inviteIdentityAuthenticated = inviteIdentityAuthenticated;
 		this.assets = new Map();
 		this.assetDownloads = new Map();
@@ -417,8 +418,11 @@ export class WorldConnector {
 		validatePresencePose( pose );
 		if ( spawnCandidates !== undefined && ( ! Array.isArray( spawnCandidates ) || spawnCandidates.length < 1 || spawnCandidates.length > 1024 || spawnCandidates.some( ( position ) => ! Array.isArray( position ) || position.length !== 3 || ! position.every( ( value ) => Number.isFinite( value ) && Math.abs( value ) <= 100000 ) ) ) ) throw new Error( 'Invalid world spawn candidates' );
 		await this.#ensureInviteAuthorization( signal );
-		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ) }, { signal } );
+		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ), ...( this.regionSelectionVersion ? { regionSelectionVersion: this.regionSelectionVersion } : {} ) }, { signal } );
 		invariant( reply.type === 'presence' && reply.worldId === this.worldId && typeof reply.playerId === 'string' && Array.isArray( reply.players ), 'Invalid player presence response' );
+		if ( reply.regionSelection !== undefined ) {
+			invariant( reply.regionSelection && Number.isSafeInteger( reply.regionSelection.version ) && reply.regionSelection.version > 0 && Array.isArray( reply.regionSelection.regions ), 'Invalid world region selection snapshot' );
+		}
 		this.pendingInviteTicket = '';
 		this.inviteIdentityBindingPending = false;
 		if ( reply.contentCapability !== undefined ) {
@@ -427,6 +431,12 @@ export class WorldConnector {
 		}
 		if ( Number.isFinite( reply.contentCapabilityExpiresAt ) ) this.contentCapabilityExpiresAt = reply.contentCapabilityExpiresAt * 1000;
 		return reply;
+	}
+
+	acknowledgeRegionSelection( version ) {
+		invariant( Number.isSafeInteger( version ) && version >= 0, 'Invalid acknowledged region selection version' );
+		if ( version <= this.regionSelectionVersion ) return;
+		this.regionSelectionVersion = version;
 	}
 
 	async #ensureInviteAuthorization( signal ) {

@@ -478,6 +478,12 @@ try {
 	assert.ok( authenticatedCellRequestOrigins.some( request => request.origin === 'http://127.0.0.1:4190' && request.authorization === `Bearer ${'c'.repeat( 64)}` && request.scope === 'view' ), 'post-admission visible-cell metadata is routed through worldd with its presence capability and view scope' );
 	await hostedRegionConnector.ensureCells( [ [ 998, 0, 998 ] ], { purpose: 'collision' } );
 	assert.ok( authenticatedCellRequestOrigins.some( request => request.scope === 'collision' ), 'collision-frontier cell metadata uses its separate request scope' );
+	const catalogRequestsBeforeExpansion = regionCatalogRequests.length;
+	await hostedRegionConnector.updateRegionSelection( { version: 1, regions: [
+		{ id: 'region-one', importance: 'visible' }, { id: 'region-next', importance: 'nearby' },
+	] } );
+	assert.deepEqual( hostedRegionConnector.sourceRegions.map( region => [ region.id, region.importance ] ), [ [ 'region-one', 'visible' ], [ 'region-next', 'nearby' ] ], 'server selection adds only the newly selected region and carries its importance' );
+	assert.deepEqual( regionCatalogRequests.slice( catalogRequestsBeforeExpansion ), [ [ 'region-next' ] ], 'browser fetches metadata only for the newly selected region' );
 	hostedRegionConnector.close();
 	const mismatchedSignedContract = { ...signedEntryContract, spawn: { ...signedEntryContract.spawn, position: [ 2, 8.62, 9 ] } };
 	const mismatchedRegionConnector = new LocalRegionConnector( { ...link, worldId: descriptorWorldId, gateway: 'http://127.0.0.1:4190', createWorldConnector: () => ( { getManifest: async () => mismatchedSignedContract, close() {} } ) } );

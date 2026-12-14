@@ -50,6 +50,82 @@ func TestValidateSelectedProviderRegionIDsStayWithinAuthorizedScope(t *testing.T
 	}
 }
 
+func TestRegionProviderSelectionZonesAreScopedAndLocationBased(t *testing.T) {
+	authorized := map[string]struct{}{"entry": {}, "nearby": {}, "portal": {}, "small-world": {}}
+	portalID := "elsemesh-portal:north-gate"
+	zones := []regionProviderSelectionZone{
+		{RegionIDs: []string{"nearby"}, Importance: "nearby", Bounds: &regionProviderSelectionBounds{Min: vector3{10, -1, -1}, Max: vector3{20, 1, 1}}, PrefetchDistanceMeters: 4},
+		{RegionIDs: []string{"portal", "entry"}, Importance: "portal-preview", PortalID: portalID, PrefetchDistanceMeters: 10},
+		{RegionIDs: []string{"small-world"}, Importance: "background", AlwaysSelected: true},
+	}
+	validated, err := validateRegionProviderSelection(zones, authorized)
+	if err != nil {
+		t.Fatalf("valid selection zones rejected: %v", err)
+	}
+	gateway := &regionProviderGateway{
+		selectedRegionIDs: map[string]struct{}{"entry": {}},
+		spatialSelection:  validated,
+	}
+	if err := gateway.bindWorldPortals([]portal{{ID: portalID, Enabled: true, Entry: transform{Position: vector3{100, 0, 0}}}}); err != nil {
+		t.Fatalf("bind signed portal routes: %v", err)
+	}
+	selected, err := gateway.selectRegions([]float64{0, 0, 0}, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameRegionImportanceMap(selected, map[string]string{"entry": "visible", "small-world": "background"}) {
+		t.Fatalf("far selection = %v, want entry and always-selected only", selected)
+	}
+	selected, err = gateway.selectRegions([]float64{4, 0, 0}, nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected["nearby"] != "nearby" {
+		t.Fatalf("movement lookahead did not select nearby zone: %v", selected)
+	}
+	selected, err = gateway.selectRegions([]float64{95, 0, 0}, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected["portal"] != "portal-preview" || selected["entry"] != "portal-preview" {
+		t.Fatalf("signed portal proximity did not select preview zone: %v", selected)
+	}
+	if _, err := validateRegionProviderSelection([]regionProviderSelectionZone{{RegionIDs: []string{"unlisted"}, Importance: "nearby", Bounds: &regionProviderSelectionBounds{}, PrefetchDistanceMeters: 1}}, authorized); err == nil {
+		t.Fatal("zone referencing a region outside the authorized provider scope was accepted")
+	}
+	if err := gateway.bindWorldPortals([]portal{{ID: portalID, Enabled: false, Entry: transform{Position: vector3{100, 0, 0}}}}); err == nil {
+		t.Fatal("portal zone bound to a disabled portal")
+	}
+}
+
+func TestRegionCatalogAndContentAuthorizationUseVisitorSelection(t *testing.T) {
+	gateway := &regionProviderGateway{
+		selectedRegionIDs: map[string]struct{}{"entry": {}},
+		regionIDs:         map[string]struct{}{"entry": {}, "next": {}},
+		previewRegion:     &regionProviderPreviewRegion{CellSizeMeters: 16, MaxViewDistanceMeters: 32},
+		playerCapsule:     &playerCapsule{RadiusMeters: 0.3, HeightMeters: 1.75},
+	}
+	visitor := playerPresence{
+		playerPose:      playerPose{Position: []float64{0, 0, 0}, Yaw: 0, Pitch: 0},
+		regionSelection: map[string]string{"entry": "visible", "next": "nearby"},
+	}
+	catalogRequest := httptest.NewRequest(http.MethodGet, "/v1/regions?id=next", nil)
+	if !gateway.authorizeRegionCatalogRequest(catalogRequest, &visitor) {
+		t.Fatal("catalog metadata for the visitor's selected region was denied")
+	}
+	if gateway.authorizeRegionCatalogRequest(catalogRequest, nil) {
+		t.Fatal("region outside startup entry selection was authorized without visitor selection")
+	}
+	cellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=1", nil)
+	if !gateway.authorizeRequestedContent(visitor, cellRequest, 6.2) {
+		t.Fatal("cell request for a visitor-selected region was denied")
+	}
+	delete(visitor.regionSelection, "next")
+	if gateway.authorizeRegionCatalogRequest(catalogRequest, &visitor) || gateway.authorizeRequestedContent(visitor, cellRequest, 6.2) {
+		t.Fatal("region remained authorized after it left the visitor's selection")
+	}
+}
+
 func makeRegionIDs(count int) []string {
 	regionIDs := make([]string, count)
 	for index := range regionIDs {
@@ -161,7 +237,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	gateway.playerCapsule = &playerCapsule{RadiusMeters: 0.3, HeightMeters: 1.75}
 	gateway.regionIDs = map[string]struct{}{"region-alpha": {}}
 	gateway.selectedRegionIDs = map[string]struct{}{"region-alpha": {}}
-	visitor := playerPresence{playerPose: playerPose{Position: []float64{0, 0, 0}, Yaw: 0, Pitch: 0}}
+	visitor := playerPresence{playerPose: playerPose{Position: []float64{0, 0, 0}, Yaw: 0, Pitch: 0}, regionSelection: map[string]string{"region-alpha": "visible"}}
 	gateway.authorizeContent = func(token string) (playerPresence, bool) {
 		return visitor, token == "accepted-presence-capability"
 	}
@@ -268,7 +344,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		Position: []float64{-0.6640636558730705, 7, 103.70598454468201},
 		Yaw:      math.Pi,
 		Pitch:    -0.1,
-	}}
+	}, regionSelection: map[string]string{"region-alpha": "visible"}}
 	request = httptest.NewRequest(http.MethodGet,
 		"/v1/regions/region-alpha?cell=-3,2,13,8&payload=visual&mesh=%2FGame%2FWalls%2FBlankDoor&lod=0&lease="+strings.Repeat("b", 32), nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
@@ -285,6 +361,24 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	gateway.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 5 {
 		t.Fatalf("behind-camera overlapping-cell visual asset request status=%d upstream=%d", response.Code, upstreamRequests.Load())
+	}
+
+	gateway.regionIDs["region-beta"] = struct{}{}
+	visitor.regionSelection["region-beta"] = "nearby"
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-beta", nil)
+	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
+	response = httptest.NewRecorder()
+	gateway.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || upstreamRequests.Load() != 6 {
+		t.Fatalf("catalog metadata for a dynamically selected visitor region status=%d upstream=%d", response.Code, upstreamRequests.Load())
+	}
+	delete(visitor.regionSelection, "region-beta")
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-beta", nil)
+	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
+	response = httptest.NewRecorder()
+	gateway.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden || upstreamRequests.Load() != 6 {
+		t.Fatalf("catalog metadata remained authorized after selection removal status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
 	request = httptest.NewRequest(http.MethodOptions, "/v1/regions/region-alpha/cells", nil)
@@ -435,6 +529,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/descriptor":
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			descriptor := dynamicRegionProviderDescriptor{Schema: "elsemesh.dynamic-region-provider/1", WorldID: worldID, SourceRevision: sourceRevision, CacheRevision: cacheRevision, ReadOnly: true, RegionScope: &regionProviderRegionScope{RegionIDs: descriptorRegionIDs}}
+			descriptor.SpatialSelection = []regionProviderSelectionZone{{RegionIDs: []string{"region-gamma"}, Importance: "nearby", Bounds: &regionProviderSelectionBounds{Min: vector3{-8, -8, -8}, Max: vector3{8, 8, 8}}, PrefetchDistanceMeters: 12}}
 			descriptor.EntrySelection.PlayerCapsule = &playerCapsule{RadiusMeters: 0.42, HeightMeters: 1.76}
 			yaw, pitch := 3.141592653589793, -0.1
 			descriptor.EntrySelection.PreviewSpawn = &worldSpawn{Position: []float64{0, 8.62, 90}, Yaw: &yaw, Pitch: &pitch}
@@ -521,7 +616,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		if got := descriptor.EntrySelection.PreviewRegion.RegionIDs; len(got) != 1 || got[0] != "region-beta" {
 			t.Fatalf("browser-visible entry region IDs = %v, want [region-beta]", got)
 		}
-		for _, hidden := range []string{"regionScope", "hostIdentity", "limitations", "mapGraph", "candidateCount", "visualComponentPathExclusionsByMap", "rootMapPath"} {
+		for _, hidden := range []string{"regionScope", "spatialSelection", "hostIdentity", "limitations", "mapGraph", "candidateCount", "visualComponentPathExclusionsByMap", "rootMapPath"} {
 			if strings.Contains(response.Body.String(), hidden) {
 				t.Fatalf("descriptor exposed operator-only field %q: %s", hidden, response.Body.String())
 			}

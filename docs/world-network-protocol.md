@@ -429,30 +429,37 @@ selected for the initial view; it must not expose candidate totals, unrelated
 region IDs, or an unscoped catalog. The browser requests metadata only for
 those selected IDs. Spatial cell and lease requests require an active presence
 and are checked against that visitor's last admitted pose, owner-defined view
-distance, and bounded collision lookahead. As the visitor moves or approaches
-a portal, `worldd` should expand the selected region set according to location,
-portal proximity, and content importance. This incremental selection is still
-in progress; current provider selection covers the entry view. Cache admission
-must protect higher-priority current content from predicted-next-location
-prefetches.
+distance, and bounded collision lookahead. `worldd` now supports expanding the
+selected region set as a visitor moves or approaches an enabled signed portal.
+The provider supplies private, bounded zones; the daemon validates every
+referenced region against its authorized scope, evaluates them against the
+accepted pose and two-second movement envelope, and binds portal zones to
+enabled signed portal entry positions. The current bridge provider has not yet
+started emitting zones, so it still uses its fixed entry selection. Cache
+admission must protect higher-priority current content from
+predicted-next-location prefetches.
 
-The target expansion policy is world-authored and private to `worldd`:
+The selection policy is world-authored and private to `worldd`:
 bounded spatial zones map to IDs already present in the provider's authorized
 scope, with an importance such as `nearby` or `portal-preview`. A descriptor
 change after startup is rejected; the daemon pins and validates the policy
 with the provider source revision. On each accepted presence update, `worldd`
 evaluates the visitor's authoritative pose and movement envelope against those
-zones. It may include portal-preview zones only when the visitor is near the
-matching signed portal or has a valid destination-preview handoff. Its
-response carries only selected additions and their importance for that
-visitor, never the zone definitions, candidate totals, or full authorized
-inventory. The browser fetches metadata only for those IDs and ranks resulting
+zones. Portal-preview zones are bound to an enabled signed portal and activate
+only when the visitor is within the configured distance of its signed entry
+position. When the current selection changes, or the client has not
+acknowledged its version, the response carries a versioned snapshot of only
+that visitor's selected IDs and their importance, never the zone definitions,
+candidate totals, or full authorized inventory. The browser
+fetches metadata only for newly needed IDs and ranks resulting
 assets using the server-supplied importance together with more specific
 collision and visibility priorities. Region requests are authorized against
 the same per-visitor selection, so an ID once known by the browser is not
-permanently authorized after the visitor leaves its selection. A bounded
-browser cache hint may help choose between otherwise eligible data, but cannot
-select or authorize content on its own. Small worlds can declare an
+permanently authorized after the visitor leaves its selection. The browser
+acknowledges a selection version only after fetching the selected metadata;
+`worldd` resends a newer snapshot while the client is behind. A bounded browser
+cache hint may help choose between otherwise eligible data, but cannot select
+or authorize content on its own. Small worlds can declare an
 always-selected zone when its byte budget fits without evicting equal- or
 higher-importance content.
 

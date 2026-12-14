@@ -91,6 +91,28 @@ assert.equal(spawnAdmissionCandidates.length,1,'bootstrap admission submits only
 assert.ok(spawnAdmissionCandidates[0].every((value,index)=>Math.abs(value-[2,7,3][index])<1e-9),'bootstrap admission cannot choose an arbitrary client-provided spawn');
 assert.ok(admittedSpawn.position.every((value,index)=>Math.abs(value-[2,7,3][index])<1e-9));
 spawnAdmissionSession.dispose();
+const appliedRegionSelections = [], acknowledgedRegionSelections = [];
+const dynamicRegionConnector = {
+ ...connector, presenceEnabled: true,
+ async updateRegionSelection(selection, { position }) { appliedRegionSelections.push( { selection, position } ); },
+ setContentCapability() {},
+};
+const regionSelectionSession = new WorldPresenceSession( { connector: dynamicRegionConnector, parent: { add() {} },
+ createConnector() { return {
+  getManifest() { return Promise.resolve( connector.manifest ); },
+  updatePresence( pose, options ) { return Promise.resolve( { type: 'presence', worldId: connector.worldId, requestId: 'selection', playerId: own,
+   contentCapability: 'd'.repeat( 64 ), players: [ { ...pose, position: options.spawnCandidates[ 0 ], id: own, updatedAt: 700 } ],
+   regionSelection: { version: 1, regions: [ { id: 'entry-region', importance: 'visible' } ] },
+  } ); },
+  acknowledgeRegionSelection( version ) { acknowledgedRegionSelections.push( version ); },
+  close() {},
+ }; },
+} );
+await regionSelectionSession.admitAtSpawn( { position: [ 2, 8.62, 3 ] } );
+assert.deepEqual( appliedRegionSelections.map( value => value.selection ), [ { version: 1, regions: [ { id: 'entry-region', importance: 'visible' } ] } ], 'presence applies the owner selection for the admitted pose before acknowledging it' );
+assert.ok( appliedRegionSelections[ 0 ].position.every( ( value, index ) => Math.abs( value - [ 2, 7, 3 ][ index ] ) < 1e-9 ), 'selection uses the server-accepted player position' );
+assert.deepEqual( acknowledgedRegionSelections, [ 1 ], 'the owner selection version is acknowledged only after client-side application succeeds' );
+regionSelectionSession.dispose();
 const missingCapabilityRegion = { ...connector, presenceEnabled: true };
 const missingCapabilitySession = new WorldPresenceSession({ connector: missingCapabilityRegion, parent: { add() {} },
 	createConnector() { return { updatePresence(pose) { return Promise.resolve({ type: 'presence', worldId: connector.worldId, requestId: 'missing-capability', playerId: own, players: [{ ...pose, id: own, updatedAt: 700 }] }); }, close() {} }; },
