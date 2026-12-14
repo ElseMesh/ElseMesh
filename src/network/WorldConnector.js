@@ -209,7 +209,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
@@ -235,6 +235,8 @@ export class WorldConnector {
 		this.inviteIdentityBindingPending = inviteIdentityBindingPending;
 		this.visitorIdentity = visitorIdentity;
 		this.zeroTierGateway = zeroTierGateway ? new URL( zeroTierGateway ).origin : '';
+		this.requestLocalNetworkAccess = typeof requestLocalNetworkAccess === 'function' ? requestLocalNetworkAccess : null;
+		this.localNetworkAccessState = '';
 		this.inviteGateway = inviteGateway ? new URL( inviteGateway ).origin : '';
 		this.zeroTierNodeRecord = zeroTierNodeRecord;
 		this.nodeId = nodeId || '';
@@ -295,10 +297,14 @@ export class WorldConnector {
 				return null;
 			}
 		};
-		const attemptPrivateProvider = async ( nodeId, gateway ) => {
+		const attemptPrivateProvider = async ( nodeId, gateway, identityAlreadyChecked = false ) => {
 			if ( attempted.has( `${nodeId}\n${gateway}` ) ) return null;
 			const deadline = createTimeoutSignal( signal, ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS, 'Optional ZeroTier private route timed out' );
 			try {
+				if ( ! identityAlreadyChecked ) {
+					const direct = await this.#discoverDirectZeroTierProvider( deadline.signal, gateway );
+					if ( ! direct || direct.nodeId !== nodeId ) return null;
+				}
 				const manifest = await attemptProvider( nodeId, gateway, deadline.signal );
 				if ( ! manifest && ! signal?.aborted ) console.info( 'ZeroTier private route unavailable; continuing with signed HTTPS/WSS provider routes.' );
 				return manifest;
@@ -309,8 +315,10 @@ export class WorldConnector {
 		if ( this.zeroTierGateway ) {
 			try {
 				const direct = await this.#discoverDirectZeroTierProvider( signal );
-				const manifest = await attemptPrivateProvider( direct.nodeId, this.zeroTierGateway );
-				if ( manifest ) return manifest;
+				if ( direct ) {
+					const manifest = await attemptPrivateProvider( direct.nodeId, this.zeroTierGateway, true );
+					if ( manifest ) return manifest;
+				}
 			} catch ( error ) {
 				if ( signal?.aborted ) throw signal.reason || error;
 				lastError = error;
@@ -552,18 +560,53 @@ export class WorldConnector {
 		return providers;
 	}
 
-	async #discoverDirectZeroTierProvider( signal ) {
+	async #discoverDirectZeroTierProvider( signal, gateway = this.zeroTierGateway ) {
 		throwIfAborted( signal );
 		// Fetch only signed route metadata before admission. This lets the client
 		// verify the private endpoint and owner pin before sending the bearer
 		// ticket; manifest and asset requests remain capability-gated.
-		const response = await fetch( new URL( '/.well-known/elsemesh/node', this.zeroTierGateway ), { credentials: 'omit', cache: 'no-store', signal } );
+		let permissionState = 'unsupported';
+		if ( globalThis.navigator?.permissions?.query ) {
+			try {
+				const status = await globalThis.navigator.permissions.query( { name: 'local-network' } );
+				if ( [ 'granted', 'denied', 'prompt' ].includes( status.state ) ) permissionState = status.state;
+			} catch {}
+		}
+		this.localNetworkAccessState = permissionState;
+		if ( permissionState === 'denied' || permissionState === 'unsupported' ) return null;
+		const fetchNodeRecord = async () => {
+			const deadline = createTimeoutSignal( signal, ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS, 'Optional ZeroTier private identity lookup timed out' );
+			try {
+				return await fetch( new URL( '/.well-known/elsemesh/node', gateway ), {
+					credentials: 'omit', cache: 'no-store', signal: deadline.signal, targetAddressSpace: 'local',
+				} );
+			} finally { deadline.dispose(); }
+		};
+		let response;
+		try {
+			if ( permissionState === 'prompt' ) {
+				if ( ! this.requestLocalNetworkAccess ) return null;
+				response = await this.requestLocalNetworkAccess( fetchNodeRecord );
+				if ( ! response ) {
+					this.localNetworkAccessState = 'declined';
+					return null;
+				}
+			} else response = await fetchNodeRecord();
+		} catch ( error ) {
+			try {
+				const status = await globalThis.navigator?.permissions?.query?.( { name: 'local-network' } );
+				this.localNetworkAccessState = status?.state === 'denied' ? 'denied' : 'unavailable';
+			} catch { this.localNetworkAccessState = 'unavailable'; }
+			if ( signal?.aborted ) throw signal.reason || error;
+			return null;
+		}
+		if ( ! response ) return null;
 		if ( ! response.ok ) throw new Error( `Direct ZeroTier node record lookup failed (${response.status})` );
 		const document = await response.json();
 		await verifySignedDocument( document, 'elsemesh.node/1' );
 		throwIfAborted( signal );
 		const node = document.payload;
-		invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === this.zeroTierGateway && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Direct ZeroTier node record does not match the invited world and owner identity' );
+		invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === gateway && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Direct ZeroTier node record does not match the invited world and owner identity' );
 		return { nodeId: node.nodeId };
 	}
 

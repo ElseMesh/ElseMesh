@@ -3,6 +3,14 @@ import { webcrypto } from 'node:crypto';
 import { createWorldInviteURL, WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
 
 globalThis.crypto ||= webcrypto;
+let localNetworkPermission = 'granted';
+Object.defineProperty( globalThis, 'navigator', {
+	configurable: true,
+	value: { permissions: { query: async ( descriptor ) => {
+		assert.equal( descriptor.name, 'local-network', 'the browser asks only for the granular local-network permission' );
+		return { state: localNetworkPermission };
+	} } },
+} );
 
 function canonical( value ) {
 	if ( Array.isArray( value ) ) return `[${value.map( canonical ).join( ',' )}]`;
@@ -89,9 +97,13 @@ let directoryProviders = providers;
 let zeroTierLookups = 0;
 let directNodeRecordRequests = 0;
 const directGatewayAttempts = [];
-globalThis.fetch = async ( input ) => {
+globalThis.fetch = async ( input, init = {} ) => {
 	const url = new URL( input );
-	if ( url.pathname === '/.well-known/elsemesh/node' ) { directNodeRecordRequests ++; return { ok: true, json: async () => zeroTierProvider }; }
+	if ( url.pathname === '/.well-known/elsemesh/node' ) {
+		assert.equal( init.targetAddressSpace, 'local', 'private route probes declare their local address space for browser permission checks' );
+		directNodeRecordRequests ++;
+		return { ok: true, json: async () => zeroTierProvider };
+	}
 	if ( url.pathname === '/v1/zerotier/e3918db4832a3056/3af4fd5d50' ) {
 		zeroTierLookups ++;
 		return { ok: true, json: async () => ( { networkId: 'e3918db4832a3056', nodeId: '3af4fd5d50', worldIds: [ 'elsemesh:directory-test' ], providers: [ zeroTierProvider ] } ) };
@@ -170,7 +182,53 @@ try {
 	assert.equal( zeroTierConnector.nodeId, second.peerId, 'ZeroTier lookup selects the signed provider gateway and verifies the world manifest' );
 	assert.equal( zeroTierConnector.gateway, 'http://10.147.20.4:43127', 'after Worker lookup, the browser tries the signed private gateway before the public gateway' );
 	zeroTierConnector.close();
+	localNetworkPermission = 'denied';
+	const deniedPrivate = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
+		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+	} );
+	const privateProbesBeforeDenied = directNodeRecordRequests;
+	await deniedPrivate.getManifest();
+	assert.equal( deniedPrivate.localNetworkAccessState, 'denied', 'denied browser permission is recorded for actionable connection help' );
+	assert.equal( directNodeRecordRequests, privateProbesBeforeDenied, 'a denied local-network permission prevents even the private identity probe' );
+	assert.equal( deniedPrivate.gateway, 'https://online.example', 'permission denial falls back to the signed public provider' );
+	deniedPrivate.close();
+	localNetworkPermission = 'unsupported';
+	const privateProbesBeforeUnsupported = directNodeRecordRequests;
+	const unsupportedPrivate = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
+		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+	} );
+	await unsupportedPrivate.getManifest();
+	assert.equal( unsupportedPrivate.localNetworkAccessState, 'unsupported', 'browsers without Local Network Access support are identified' );
+	assert.equal( directNodeRecordRequests, privateProbesBeforeUnsupported, 'unsupported browsers skip the mixed-content private probe' );
+	assert.equal( unsupportedPrivate.gateway, 'https://online.example', 'unsupported browsers retain the public provider fallback' );
+	unsupportedPrivate.close();
+	localNetworkPermission = 'prompt';
+	const privateProbesBeforeDecline = directNodeRecordRequests;
+	const declinedPrivate = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
+		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		requestLocalNetworkAccess: () => null,
+	} );
+	await declinedPrivate.getManifest();
+	assert.equal( declinedPrivate.localNetworkAccessState, 'declined', 'choosing the public route is recorded' );
+	assert.equal( directNodeRecordRequests, privateProbesBeforeDecline, 'choosing the public route sends no private request' );
+	assert.equal( declinedPrivate.gateway, 'https://online.example', 'declining the private route continues via the signed public provider' );
+	declinedPrivate.close();
+	let permissionGestureUsed = false;
+	const promptedPrivate = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
+		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		requestLocalNetworkAccess: attempt => { permissionGestureUsed = true; return attempt(); },
+	} );
+	await promptedPrivate.getManifest();
+	assert.equal( permissionGestureUsed, true, 'the private identity probe is deferred to the explicit local-network permission action' );
+	assert.equal( promptedPrivate.gateway, 'http://10.147.20.4:43127', 'granting local-network permission allows the signed private gateway to be used first' );
+	promptedPrivate.close();
+	localNetworkPermission = 'granted';
 	const zeroTierLookupsBeforeInvite = zeroTierLookups;
+	const directNodeRecordRequestsBeforeInvite = directNodeRecordRequests;
 	const resolverInviteURL = createWorldInviteURL( {
 		pageURL: 'https://elsemesh.org/', worldId: 'elsemesh:directory-test',
 		directory: 'https://thruhold.org',
@@ -184,7 +242,7 @@ try {
 	assert.equal( resolverInviteConnector.nodeId, second.peerId, 'WorldID resolver discovery finds the signed provider for the invite' );
 	assert.equal( resolverInviteConnector.gateway, 'https://online.example' );
 	assert.equal( zeroTierLookups, zeroTierLookupsBeforeInvite, 'WorldID invite resolution does not require the ZeroTier HostID endpoint' );
-	assert.equal( directNodeRecordRequests, 0, 'the invite carries no embedded signed node record' );
+	assert.equal( directNodeRecordRequests, directNodeRecordRequestsBeforeInvite, 'the invite carries no embedded signed node record' );
 	resolverInviteConnector.close();
 	assert.throws( () => new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',

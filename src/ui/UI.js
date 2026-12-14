@@ -3487,6 +3487,53 @@ export class UI {
 
 	}
 
+	requestLocalNetworkAccess( attempt ) {
+
+		const panel = document.querySelector( '#loader .loader-connection-help' );
+		if ( ! panel || typeof attempt !== 'function' ) return Promise.resolve( null );
+		panel.replaceChildren();
+		panel.hidden = false;
+		const heading = document.createElement( 'h2' );
+		heading.textContent = 'Try the private ZeroTier route?';
+		const explanation = document.createElement( 'p' );
+		explanation.textContent = 'Your browser may ask whether elsemesh.org can access your local network. Allowing it lets ElseMesh check the private address in this invite before sending the invite credential. You can continue over the public internet route instead.';
+		const tryButton = document.createElement( 'button' );
+		tryButton.type = 'button';
+		tryButton.textContent = 'Try private route';
+		const continueButton = document.createElement( 'button' );
+		continueButton.type = 'button';
+		continueButton.textContent = 'Continue over the internet';
+		panel.append( heading, explanation, tryButton, continueButton );
+
+		return new Promise( ( resolve, reject ) => {
+			const finish = ( value ) => {
+				panel.hidden = true;
+				panel.replaceChildren();
+				resolve( value );
+			};
+			tryButton.addEventListener( 'click', () => {
+				tryButton.disabled = true;
+				continueButton.disabled = true;
+				tryButton.textContent = 'Checking private route…';
+				let result;
+				try { result = attempt(); }
+				catch ( error ) {
+					panel.hidden = true;
+					panel.replaceChildren();
+					reject( error );
+					return;
+				}
+				Promise.resolve( result ).then( finish, ( error ) => {
+					panel.hidden = true;
+					panel.replaceChildren();
+					reject( error );
+				} );
+			}, { once: true } );
+			continueButton.addEventListener( 'click', () => finish( null ), { once: true } );
+		} );
+
+	}
+
 	setLoadingError( message, connectionHelp = null ) {
 
 		const L = document.getElementById( 'loader' );
@@ -3504,9 +3551,15 @@ export class UI {
 			const networkId = connectionHelp?.zeroTierNetworkId;
 			if ( /^[0-9a-f]{16}$/.test( networkId || '' ) ) {
 				const heading = document.createElement( 'h2' );
-				heading.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'Could not establish a direct connection';
+				heading.textContent = connectionHelp.localNetworkAccessState === 'denied' ? 'Local network access is blocked' : connectionHelp.localNetworkAccessState === 'unsupported' ? 'This browser cannot try the private route' : connectionHelp.localNetworkAccessState === 'declined' ? 'The private route was skipped' : connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'Could not establish a direct connection';
 				const explanation = document.createElement( 'p' );
-				explanation.textContent = connectionHelp.reason === 'WEBRTC_UNSUPPORTED'
+				explanation.textContent = connectionHelp.localNetworkAccessState === 'denied'
+					? 'The browser blocked ElseMesh from reaching the private address in this invite. Allow local network access for elsemesh.org in the browser’s site settings, then reopen the invite. You can also use a network that permits direct UDP or the public route.'
+					: connectionHelp.localNetworkAccessState === 'unsupported'
+						? 'This browser cannot grant a secure webpage permission to reach the private ZeroTier address. Try a current Chromium browser with Local Network Access support, or use a network that permits direct UDP or the public route.'
+						: connectionHelp.localNetworkAccessState === 'declined'
+							? 'You chose the public route, but this network could not establish direct UDP. Reopen the invite and choose “Try private route” to connect over ZeroTier, or use a network that permits direct UDP.'
+					: connectionHelp.reason === 'WEBRTC_UNSUPPORTED'
 					? 'This connection requires WebRTC, which this browser does not provide. Try a current version of Chrome, Firefox, or Edge.'
 					: connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE'
 						? 'The browser could not reach this world over its public route. The host may be offline, or the route may be blocked. The resolver also advertised a private ZeroTier gateway; joining ElseMesh’s shared network may provide another path.'

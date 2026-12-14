@@ -76,7 +76,7 @@ assert.equal( accountInviteLink.inviteTicket, null );
 assert.throws( () => createWorldInviteURL( { pageURL, inviteTicket: ticketFields, identityRequired: true } ), /separate invite methods/ );
 assert.throws( () => createWorldInviteURL( { pageURL, worldId: 'elsemesh:cave', identityRequired: true } ), /pin the intended owner PeerID/ );
 assert.throws( () => parseWorldInviteURL( 'https://app.example/tidewater/?invite=bad!', pageURL ), /route code is invalid/ );
-assert.throws( () => parseWorldInviteURL( `${pageURL}&worldId=elsemesh:cave&invite=${compactInviteURL.searchParams.get( 'invite' )}`, pageURL ), /cannot be combined/ );
+assert.throws( () => parseWorldInviteURL( `${pageURL}&worldId=elsemesh:cave&invite=${compactInviteURL.searchParams.get( 'invite' )}`, pageURL ), /conflicting route parameters/ );
 assert.equal( parseWorldInviteURL( 'elsemesh:0123456789abcdef', pageURL ), 'https://app.example/tidewater/?worldId=elsemesh%3A0123456789abcdef&directory=https%3A%2F%2Fresolver.example', 'a bare canonical WorldID becomes a resolver-backed world link' );
 assert.throws( () => parseWorldInviteURL( '3AF4FD5D50', pageURL ), /ZeroTier NodeID is not a WorldID/, 'a ZeroTier NodeID is not accepted as a world identifier' );
 assert.throws( () => worldLinkFromLocation( { search: '?worldId=elsemesh%3A0123456789abcdef&ztNodeId=3af4fd5d50', origin: 'https://app.example' } ), /must not contain ZeroTier IDs/, 'browser invite routes reject an outer ZeroTier NodeID' );

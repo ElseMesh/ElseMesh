@@ -381,19 +381,24 @@ Still open:
 - **10% done — Cross-NAT WebRTC:** verify direct data transport between peers
   behind independent restrictive NATs. The direct WebRTC code and local POC
   exist, but public cross-NAT behavior is unverified.
-- **0% done — Quota-independent invite signaling:** make invited-browser
+- **45% done — Quota-independent invite signaling:** make invited-browser
   setup work without a hard dependency on the signaling Worker's Durable Object
   free-tier request budget, or reduce setup, retry, and keepalive traffic enough
   to stay within the intended daily allowance. On 2026-12-06, the deployed
   signaling endpoint returned Cloudflare's `Exceeded allowed volume of
   requests in Durable Objects free tier` error before the browser reached
-  `worldd`. Evaluate a direct signed WSS gateway, including the existing tunnel
-  approach, while keeping route lookup separate from the world-data path.
-  Measure per-session setup messages and retry behavior. Acceptance requires a
-  valid invite to connect from both a public-only browser and a browser on the
-  shared ZeroTier network, tested from independent networks with the selected
-  ICE path recorded, without TURN or recurring service costs.
-- **60% done — Compact route-first invite tickets:** `worldd` creates an `i3-`
+  `worldd`. Invited browsers now use a direct signed WSS gateway for the world
+  session; a stale link gateway failed, the browser resolved the current signed
+  provider by WorldID, and the resolver was not used for signaling or content.
+  From pi3 on a separate Internet connection, the browser completed the signed
+  world challenge, bearer admission, and manifest request. This removes the
+  signaling Worker's Durable Object from this tested session, though the
+  resolver Worker was needed once for route lookup. Dynamic world content still
+  requires direct WebRTC; pi3 could not establish direct UDP and correctly
+  displayed the ZeroTier guidance. Test the same admission path on the shared
+  ZeroTier network and measure session message/retry counts before closing this
+  item.
+- **75% done — Compact route-first invite tickets:** `worldd` creates an `i3-`
   bearer ticket with an 8-byte persistent WorldID, optional 4-byte
   `172.22.0.0/16` address-plus-port locator, 16-bit player number, 16-byte
   owner PeerID fingerprint, and 16-byte secret. The ticket contains neither a
@@ -404,25 +409,24 @@ Still open:
   expiry, and the resolver route is published only after the first invite. Local `directoryd`
   and the Worker can resolve an invite-only route by its known WorldID without
   returning a manifest or asset; private worlds are omitted from ZeroTier
-  NodeID lookup results. The selected live profile has a legacy WorldID that
-  does not satisfy the required 8-byte format, so `worldd` correctly refused
-  to mint a ticket. Assign and persist a canonical WorldID in the world-owned
-  source, rebuild its signed manifest, then run an explicit-gateway ticket
-  through the deployed browser bundle and complete bearer redemption from
-  independent public-only and shared-ZeroTier browsers. The normal
+  NodeID lookup results. A canonical WorldID and signed manifest are now
+  installed; a public-only pi3 browser verified the signed provider, redeemed
+  a bearer ticket, and received the manifest through the direct world gateway.
+  A separate test invite carries the private IPv4-plus-port locator. Chromium
+  92 on pi3 blocks the HTTPS-to-private-HTTP probe as mixed content; the client
+  now checks Local Network Access permission and starts that probe only from a
+  visitor click in supporting Chromium. Verify that permission flow on a
+  current browser and complete private-route asset/gameplay loading. The normal
   **Share world invite** route remains a separate identity-required link for a
   pre-registered provider identity.
 - **75% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific
   invite gateway links, signed owner verification before bearer disclosure,
-  and security/limitation guidance are implemented or documented. Release
-  `3add3ae5` is deployed behind Funnel, which forwards only to the loopback
-  `worldd` listener. From `pi3`, which has no Tailscale client, the public
-  health endpoint returned 200, unauthenticated account and manifest requests
-  returned 401, ordinary DNS resolution succeeded, and the browser WebSocket
-  upgrade returned 101. A fresh invite could not yet be issued because the
-  live profile's legacy WorldID is not in the required 8-byte format. After
-  assigning that persistent ID, redeem an invite from an independent standard
-  browser without a Tailscale client.
+  and security/limitation guidance are implemented or documented. The active
+  friend-invite service currently uses its supervised Cloudflare Quick Tunnel,
+  not Funnel. A public-only pi3 browser reached the signed route through the
+  direct WSS gateway after resolving a stale endpoint. Verify the documented
+  Funnel setup from an independent browser, then measure its limits and compare
+  its uptime/cost tradeoffs with the HTTPS relay alternative.
 - **0% done — Optional ElseMesh relay gateway:** document the architecture for
   a stable HTTPS/WSS ingress that forwards to `worldd` over an authenticated
   outbound connection, while leaving admission and content authority with
@@ -492,7 +496,7 @@ they did not verify current client rendering or remote/NAT reachability.
 ### 6. Add optional account features without changing world ownership
 
 - **80% done — Optional account linking:** the account and role security contract is recorded in [account-roles.md](account-roles.md). The opt-in `accountd` broker verifies Google ID tokens, Meta/Facebook access tokens, and Telegram OIDC Authorization Code with PKCE, then binds provider identities to a browser-held Ed25519 account key; the UI has provider-specific sign-in controls. A service-supervisor option starts `accountd` as a separate child, waits for health, and restarts the service group if it exits. `worldd` proxies only the browser-facing account API paths through the world's HTTPS gateway, and the client can derive the broker URL from its connected provider. Google is published in Production with branding review pending. The Meta app and Telegram OIDC client are configured; Meta remains in Development pending business verification. The Telegram callback Worker is deployed at `elsemesh.org`. The supervised friend-invite gateway and accountd health are verified live, but end-to-end provider callbacks/sign-ins remain unverified; Meta's Development restriction also prevents general visitors from using Facebook sign-in.
-- **65% done — Returning invite recognition and key recovery:** a visitor can bind a verified world-scoped account identity to a live bearer claim, and the browser can link a non-extractable IndexedDB key to that identity with a fresh world-scoped challenge. Once linked, proof from that same key allows silent return; a key that was never linked to a verified identity cannot extend an anonymous bearer claim. A previously bound provider identity can authorize a replacement key after storage loss. Focused admission tests pass. The installed friend-invite service still runs an older immutable `worldd` release and invite-store format; the current source has not been rolled out there. Phone/browser end-to-end verification and clearer failure/recovery UX remain. Cookies are not required; account sessions stay in memory.
+- **70% done — Returning invite recognition and key recovery:** a visitor can bind a verified world-scoped account identity to a live bearer claim, and the browser can link a non-extractable IndexedDB key to that identity with a fresh world-scoped challenge. Once linked, proof from that same key allows silent return; a key that was never linked to a verified identity cannot extend an anonymous bearer claim. A previously bound provider identity can authorize a replacement key after storage loss. Focused admission and bearer-expiry tests pass, and the current worldd is running from a stable install path with the v6 invite store. The public-only browser verified bearer admission through manifest retrieval; provider end-to-end sign-in, phone/browser verification, and clearer failure/recovery UX remain. Cookies are not required; account sessions stay in memory.
 - **65% done — Identity-bound invites:** `accountd` returns world-scoped hashes of cryptographically verified provider claims; `worldd` can register exact identifiers from stdin, match multiple registered identifiers to one player, reject expired or ambiguous matches, and persist the stable account subject and linked browser key after admission. The existing authentication-required route carries no player number or bearer secret. Provider end-to-end tests, a world-owner registration UI, and recovery UX remain.
 - **80% done — Account-independent worlds and role tools:** keep worlds and node identities usable without a Google account. Owner-signed role and revocation validators plus `--sign-role-grant` and `--sign-role-revocations` commands are implemented. `worldd` accepts, persists, and serves owner-signed revocation state per node; configured `--role-state-from` peers synchronize newer signed states over libp2p while preserving increasing serials across restarts. The owner-only `POST /api/world/proposals` inbox consumes `world.content.edit` grants, requires fresh revocation state, and stores unsigned proposals privately for owner review. Local owner-only listing, patch export, and explicit reviewed-source publication are implemented. Remote manifest/asset writes, portal and role management UI, proposal review UI, durable rejection history, and automatic source-currentness checks remain unimplemented.
 

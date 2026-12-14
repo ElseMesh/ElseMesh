@@ -332,7 +332,10 @@ export class App {
 		this.loadingTitle = worldLink?.localProvider ? 'Connecting to ThruHold' : worldLink ? 'ThruHold' : 'Example Island';
 		globalThis.__ui?.setLoadingPresentation( this.loadingTitle, this.loadingExperience );
 		if ( worldLink ) {
-			this.worldConnector = worldLink.localProvider ? new LocalRegionConnector( { ...worldLink, visitorIdentity: this.accountClient } ) : new WorldConnector( { ...worldLink, visitorIdentity: this.accountClient, loadWorldProviders: this.loadWorldProviders } );
+			this.worldConnector = worldLink.localProvider ? new LocalRegionConnector( { ...worldLink, visitorIdentity: this.accountClient } ) : new WorldConnector( {
+				...worldLink, visitorIdentity: this.accountClient, loadWorldProviders: this.loadWorldProviders,
+				requestLocalNetworkAccess: globalThis.__ui?.requestLocalNetworkAccess?.bind( globalThis.__ui ),
+			} );
 			if ( this.worldConnector.inviteTicket && this.accountClient?.signedIn ) {
 				this.worldConnector.accountSessionToken = this.accountClient.sessionToken;
 				this.worldConnector.inviteIdentityBindingPending = true;
