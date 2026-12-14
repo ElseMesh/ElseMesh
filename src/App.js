@@ -398,9 +398,9 @@ export class App {
 		};
 		await progress( 0.01, 'Starting shared movement support…' );
 		const movementSupportKernel = await loadMovementSupportKernel();
-		if ( ! movementSupportKernel ) throw new Error( 'The required shared movement support module is unavailable' );
 		setMovementSupportKernel( movementSupportKernel );
-		console.info( 'Shared movement support module loaded' );
+		if ( movementSupportKernel ) console.info( 'Shared movement support module loaded' );
+		else console.warn( 'Shared movement WebAssembly is unavailable; using the JavaScript movement path' );
 		if ( worldLink?.localProvider ) {
 
 			await progress( 0.03, 'Starting the graphics backend…', undefined, 'gpu' );
