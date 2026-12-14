@@ -1,0 +1,8 @@
+:root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #101820; color: #e7eef2; }
+body { max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { color: #8ed8c2; }
+#status { padding: .8rem 1rem; border-left: 4px solid #e8bd63; background: #1b2a31; }
+#status[data-result="pass"] { border-color: #65d3a3; }
+#status[data-result="fail"] { border-color: #ff7777; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: #080e12; border-radius: .5rem; }
+button { font: inherit; padding: .55rem .9rem; }
