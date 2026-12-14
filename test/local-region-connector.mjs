@@ -293,7 +293,7 @@ try {
 		search: '?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Entry%20Lobby',
 		href: 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Entry%20Lobby',
 	} );
-	assert.deepEqual( link, { localProvider: 'http://127.0.0.1:4179', localMap: 'Region One', worldId: '', nodeId: '', gateway: '', directory: '', regionDiagnostics: false } );
+	assert.deepEqual( link, { localProvider: 'http://127.0.0.1:4179', localMap: 'Entry Lobby', worldId: '', nodeId: '', gateway: '', directory: '', regionDiagnostics: false } );
 	const localPage = 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Entry%20Lobby';
 	assert.equal( await discoverLocalWorldURL( { pageURL: localPage, fetchImpl: () => { throw new Error( 'must not query the default world for a local bridge link' ); } } ), null );
 	assert.equal( defaultHomeWorldURL( { pageURL: localPage, storage: { getItem: () => '{"worldId":"elsemesh:example-island"}' } } ), null );
