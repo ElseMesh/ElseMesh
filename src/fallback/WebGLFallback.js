@@ -51,7 +51,7 @@ import { SHORE_BEACH_SLOPE, SHORE_SWASH_UP, SHORE_SWASH_DOWN, SHORE_SWASH_OVERSH
 import { mulberry32 } from '../util/Noise.js';
 import { HeightfieldTerrainData } from '../world/HeightfieldTerrainData.js';
 import { worldComponentRuntimeRecord, worldEntryPointPose, worldSpawnPose } from '../network/WorldSource.js';
-import { isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldObjectsForConnectorView, transformBoundsCenter } from '../network/WorldStreaming.js';
+import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldObjectsForConnectorView, transformBoundsCenter } from '../network/WorldStreaming.js';
 import { collisionLookaheadDistance } from '../network/CollisionFrontier.js';
 import { selectLocalRegionEntryObjects, selectLocalRegionStartupObjects } from '../network/LocalRegionStartup.js';
 import { registerWorldPackageCollisionPayload, replaceWorldSourceCollisions } from '../network/WorldPackage.js';
@@ -2476,6 +2476,14 @@ export class WebGLFallback {
 		while ( connector === this.connector && ! connector.closed && ! this.hostedCoarseCoverageReady ) {
 			this._updateHostedCoarseCoverage();
 			updateWorldComponentRuntimes( this.hostedComponentRuntimes?.values?.(), 0, this.camera, this.player, 0 );
+			const visibleComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
+				nearbyDistance: 0,
+				maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,
+				maxPriority: 'background',
+			} ).filter( component => worldComponentAssetIDs( component ).length
+				&& ( this.app.vegetationEnabled || ! isVegetationWorldComponent( component ) )
+				&& ( worldComponentBackendAdapter( this.engine.backend, component.type ) || worldComponentBackendBatchAdapter( this.engine.backend, component.type ) ) );
+			if ( hasEntryWorldCoarseCoverage( visibleComponents, this.hostedInstalledComponentIDs || new Set(), this.hostedComponentRuntimes || new Map() ) ) return;
 			const visibleStaticComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
 				nearbyDistance: 0,
 				maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,

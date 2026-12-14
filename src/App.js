@@ -78,7 +78,7 @@ import { worldSpawnCandidates, worldSpawnCollisionObjectIDs } from './network/Wo
 import { updateWorldPackageLOD, appendWorldPackageAssets, createWorldPackageRoot, disposeWorldPackage, loadWorldPackage, projectedBoundsScreenFraction, registerWorldPackageCollisions, replaceWorldSourceCollisions, setWorldPackageProgressiveAsset, unloadWorldPackageComponents, unloadWorldPackageObjects, unregisterWorldPackageCollisions } from './network/WorldPackage.js';
 import { createBundledWorldAssetConnector, loadWorldComponentAssets } from './network/WorldComponentAssets.js';
 import { createWorldBehaviorExtensions, dispatchLatestWorldBehaviorExtensionEvent, dispatchWorldBehaviorExtensionEvent, dispatchWorldInputExtensionEvent, dispatchWorldBehaviorHooks, resolveWorldAmbientAudioGains, WORLD_EXTENSION_EVENT_ACTIVATED, WORLD_EXTENSION_EVENT_FRAME } from './network/WorldBehaviorRegistry.js';
-import { isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldObjectsForConnectorView, selectWorldObjectsForView, transformBoundsCenter } from './network/WorldStreaming.js';
+import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldObjectsForConnectorView, selectWorldObjectsForView, transformBoundsCenter } from './network/WorldStreaming.js';
 import { portalRouteFromPosition, crossedPortalPlane, mapPortalPlayerState, mapPortalVehicleState, mapPortalPosition } from './network/PortalHandoff.js';
 import { portalAudioProximityGain } from './network/PortalAudio.js';
 import { matchingPortalAgreement } from './network/PortalAgreement.js';
@@ -1629,6 +1629,22 @@ export class App {
 		} );
 	}
 
+	hasEntryWorldCoarseCoverage( connector, root ) {
+		const worldPackage = root.userData.worldPackage;
+		if ( ! worldPackage ) return false;
+		const maxDistance = connector.dynamicRegions ? connector.maxViewDistanceMeters : 500;
+		const loaded = worldPackage.loadedObjects || new Set();
+		const visibleObjects = selectWorldObjectsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxDistance, maxPriority: 'background' } );
+		if ( visibleObjects.some( object => ! object.collisionPayload && object.assetId && ! loaded.has( object.id ) ) ) return false;
+		const visibleComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxDistance, maxPriority: 'background' } );
+		const relevantComponents = visibleComponents.filter( component => component.streamingBounds && componentAssetIDs( component ).length && ( this.vegetationEnabled || ! isVegetationWorldComponent( component ) ) );
+		return hasEntryWorldCoarseCoverage(
+			relevantComponents,
+			root.userData.installedWorldComponentIDs || new Set(),
+			root.userData.worldComponentRuntimes || new Map(),
+		);
+	}
+
 	async waitForWorldCoarseCoverage( connector, root, reportProgress = false ) {
 		const worldPackage = root.userData.worldPackage;
 		while ( this.linkedWorldRoot === root && ! worldPackage?.disposed ) {
@@ -1648,6 +1664,7 @@ export class App {
 				worldPackage.coarseCoverageReady = true;
 				return;
 			}
+			if ( this.hasEntryWorldCoarseCoverage( connector, root ) ) return;
 			await new Promise( resolve => requestAnimationFrame( resolve ) );
 		}
 		throw new DOMException( 'World changed before visible coarse coverage was ready', 'AbortError' );

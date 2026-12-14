@@ -80,6 +80,27 @@ export function selectWorldComponentsForConnectorView( connector, manifest, came
 	return connector?.filterRegionCellContentForCamera?.( selected, camera ) ?? selected;
 }
 
+// Let a player enter once the entry view has at least one coarse static model.
+// The remaining visible models continue loading by view priority after entry;
+// collision coverage and the full coarse-coverage gate remain separate.
+export function hasWorldEntryCoarseCoverage( components, installedIDs, runtimes, minimumModels = 1 ) {
+	if ( ! Array.isArray( components ) || ! ( installedIDs instanceof Set ) || ! ( runtimes instanceof Map ) || ! Number.isInteger( minimumModels ) || minimumModels < 1 ) return false;
+	let done = 0, total = 0;
+	for ( const component of components ) {
+		const runtime = runtimes.get( component.id );
+		if ( component.type === 'elsemesh.static-model-instance-set/1' ) {
+			if ( ! installedIDs.has( component.id ) ) return false;
+			const progress = runtime?.coarseViewProgress?.();
+			if ( ! progress || ! Number.isInteger( progress.done ) || ! Number.isInteger( progress.total ) || progress.done < 0 || progress.total < progress.done || progress.done > progress.total ) return false;
+			done += progress.done;
+			total += progress.total;
+			continue;
+		}
+		if ( ! installedIDs.has( component.id ) || runtime?.isCoarseReadyForView?.() === false ) return false;
+	}
+	return total === 0 || done >= Math.min( minimumModels, total );
+}
+
 function worldComponentPriority( component, assets ) {
 	if ( component.priority ) return component.priority;
 	for ( const reference of component.assets || [] ) {
