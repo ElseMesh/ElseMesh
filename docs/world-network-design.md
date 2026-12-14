@@ -83,18 +83,29 @@ complete region index are provider-side implementation details: they may be
 reported to `worldd` for operational use, but must not be sent to a browser or
 player. Do not expose counts, a world-wide ID list, or unrelated region
 metadata in the initial descriptor or invite response. `worldd` keeps the
-provider's authorization scope server-side, selects the small set of regions
-needed around the player's admitted position and movement lookahead, and
-returns only the selected region metadata and content URLs. It serves spatial
-cell data only when those cells are eligible. Region selection is a server
-decision; the browser may request data for its current view but cannot broaden
-the selection or choose an arbitrary region. Per-world map IDs, entry pose,
-preview layers, and presentation belong in configuration owned by that
-world's repository; the world provider reads that configuration and publishes
-the validated descriptor consumed by `worldd`. Do not put world map IDs or
-titles into shared runtime source. It must not pretend that transiently
-converted game data is the same as an authored static package. Game-specific
-implementation details belong with the owning world repository.
+provider's authorization scope server-side. Today it exposes the selected
+entry-region IDs fixed when `worldd` starts; it does not yet expand them as the
+visitor moves. The target design adds a world-owned spatial selection policy
+to the private provider descriptor. Each bounded zone names only region IDs already
+inside that provider's authorized scope and assigns an importance such as
+`nearby` or `portal-preview`. `worldd` validates and retains this policy, then
+evaluates it against the visitor's server-accepted pose, movement lookahead,
+and verified proximity to a signed portal. It sends only newly selected IDs
+and their importance to that visitor. The browser may fetch metadata and cells
+only for IDs in its current server-issued selection; it cannot broaden that
+selection or choose an arbitrary region. Do not send total counts, the full
+policy, or unrelated IDs to the browser. Small worlds can declare an
+always-selected zone only when its verified content fits the browser's
+available cache budget without displacing equal- or higher-importance data.
+Browser cache hints may refine content priority but must not authorize access.
+
+Per-world map IDs, entry pose, preview layers, spatial selection zones, and
+presentation belong in configuration owned by that world's repository; the
+world provider reads that configuration and publishes the validated descriptor
+consumed by `worldd`. Do not put world map IDs or titles into shared runtime
+source. It must not pretend that transiently converted game data is the same
+as an authored static package. Game-specific implementation details belong
+with the owning world repository.
 
 ### Static asset delivery and CDN caching
 

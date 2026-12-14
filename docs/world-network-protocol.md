@@ -436,6 +436,26 @@ in progress; current provider selection covers the entry view. Cache admission
 must protect higher-priority current content from predicted-next-location
 prefetches.
 
+The target expansion policy is world-authored and private to `worldd`:
+bounded spatial zones map to IDs already present in the provider's authorized
+scope, with an importance such as `nearby` or `portal-preview`. A descriptor
+change after startup is rejected; the daemon pins and validates the policy
+with the provider source revision. On each accepted presence update, `worldd`
+evaluates the visitor's authoritative pose and movement envelope against those
+zones. It may include portal-preview zones only when the visitor is near the
+matching signed portal or has a valid destination-preview handoff. Its
+response carries only selected additions and their importance for that
+visitor, never the zone definitions, candidate totals, or full authorized
+inventory. The browser fetches metadata only for those IDs and ranks resulting
+assets using the server-supplied importance together with more specific
+collision and visibility priorities. Region requests are authorized against
+the same per-visitor selection, so an ID once known by the browser is not
+permanently authorized after the visitor leaves its selection. A bounded
+browser cache hint may help choose between otherwise eligible data, but cannot
+select or authorize content on its own. Small worlds can declare an
+always-selected zone when its byte budget fits without evicting equal- or
+higher-importance content.
+
 ### ZeroTier browser transport and invites
 
 Direct browser access to a ZeroTier IP requires the browser's device to be a
