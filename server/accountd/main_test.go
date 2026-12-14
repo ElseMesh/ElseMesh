@@ -191,6 +191,85 @@ func TestProviderConfigExposesOnlyConfiguredPublicClientIDs(t *testing.T) {
 	}
 }
 
+func TestFacebookSessionHashesVerifiedAppScopedIDPerWorld(t *testing.T) {
+	const facebookAppID = "facebook-test-app"
+	const facebookUserID = "app-scoped-user-123"
+	const facebookAccessToken = "facebook-access-token"
+	const facebookAppSecret = "facebook-test-secret"
+	now := time.Now().UTC()
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/debug_token" || r.Method != http.MethodGet ||
+			r.URL.Query().Get("input_token") != facebookAccessToken ||
+			r.URL.Query().Get("access_token") != facebookAppID+"|"+facebookAppSecret {
+			t.Errorf("unexpected Facebook token inspection request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "invalid test request", http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+			"app_id": facebookAppID, "user_id": facebookUserID, "is_valid": true,
+			"expires_at": now.Add(time.Hour).Unix(), "scopes": []string{"public_profile"},
+		}})
+	}))
+	defer graph.Close()
+	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newBroker("", map[string]bool{"https://elsemesh.org": true}, nil, store)
+	b.now = func() time.Time { return now }
+	b.facebookAppID = facebookAppID
+	b.facebookVerifier = graphFacebookTokenVerifier{
+		appID: facebookAppID, appSecret: facebookAppSecret, client: graph.Client(), endpoint: graph.URL + "/debug_token",
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/challenge", b.handleChallenge)
+	mux.HandleFunc("POST /api/session/facebook", b.handleFacebookSession)
+	mux.HandleFunc("GET /api/world-identity", b.handleWorldIdentity)
+	server := httptest.NewServer(b.cors(mux))
+	defer server.Close()
+
+	challengeResult := getChallenge(t, server.URL, "https://elsemesh.org")
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proofMessage := []byte(proofDomain + challengeResult.ChallengeID + "\n" + challengeResult.Nonce + "\nhttps://elsemesh.org")
+	request := facebookSessionRequest{
+		AccessToken: facebookAccessToken, ChallengeID: challengeResult.ChallengeID,
+		PublicKey: base64.RawURLEncoding.EncodeToString(publicKey),
+		Proof:     base64.RawURLEncoding.EncodeToString(ed25519.Sign(privateKey, proofMessage)),
+	}
+	response := postJSON(t, server.URL+"/api/session/facebook", "https://elsemesh.org", "", request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("Facebook sign-in status=%d body=%s", response.Code, response.Body.String())
+	}
+	var sessionResult sessionResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &sessionResult); err != nil || sessionResult.SessionToken == "" {
+		t.Fatalf("invalid Facebook session response %+v err=%v", sessionResult, err)
+	}
+	if keys := store.keys(accountIDForProviderSubject("facebook", facebookUserID)); len(keys) != 1 || keys[0] != sessionResult.AccountKeyFingerprint {
+		t.Fatalf("Facebook account key was not bound to the verified app-scoped ID: %v", keys)
+	}
+	worldID := "elsemesh:facebook-identity-test"
+	identityResponse := doRequest(
+		t,
+		server.URL+"/api/world-identity?worldId="+url.QueryEscape(worldID),
+		http.MethodGet,
+		"https://elsemesh.org",
+		"Bearer "+sessionResult.SessionToken,
+		nil,
+	)
+	var identity worldIdentityResponse
+	wantHash, err := worldidentity.Hash(worldID, worldidentity.Identifier{Provider: "facebook", Kind: "id", Value: facebookUserID})
+	if err != nil || identityResponse.Code != http.StatusOK || json.Unmarshal(identityResponse.Body.Bytes(), &identity) != nil ||
+		identity.WorldID != worldID || !slices.Contains(identity.Identifiers, wantHash) {
+		t.Fatalf("Facebook ID was not returned as a world-scoped hash: status=%d identity=%+v err=%v", identityResponse.Code, identity, err)
+	}
+	if strings.Contains(identityResponse.Body.String(), facebookUserID) {
+		t.Fatal("Facebook response exposed the raw app-scoped user ID")
+	}
+}
+
 func TestBrokerRejectsWrongOriginAndGoogleNonce(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	store, err := openAccountStore(filepath.Join(t.TempDir(), "accounts.json"))
