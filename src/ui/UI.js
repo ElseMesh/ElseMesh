@@ -3511,6 +3511,8 @@ export class UI {
 		panel.append( heading, explanation, tryButton, continueButton );
 
 		return new Promise( ( resolve, reject ) => {
+			const attemptController = new AbortController();
+			let attemptStarted = false, settled = false;
 			const keyboard = event => {
 				if ( event.key === 'Escape' ) {
 					event.preventDefault();
@@ -3535,19 +3537,24 @@ export class UI {
 				panel.replaceChildren();
 			};
 			const finish = ( value ) => {
+				if ( settled ) return;
+				settled = true;
+				if ( value === null && attemptStarted ) attemptController.abort( new DOMException( 'Private route skipped', 'AbortError' ) );
 				reset();
 				resolve( value );
 			};
 			const fail = error => {
+				if ( settled ) return;
+				settled = true;
 				reset();
 				reject( error );
 			};
 			tryButton.addEventListener( 'click', () => {
 				tryButton.disabled = true;
-				continueButton.disabled = true;
-				tryButton.textContent = 'Checking private route…';
+				attemptStarted = true;
+				tryButton.textContent = 'Waiting for browser permission…';
 				let result;
-				try { result = attempt(); }
+				try { result = attempt( attemptController.signal ); }
 				catch ( error ) {
 					fail( error );
 					return;

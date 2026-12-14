@@ -26,6 +26,9 @@ export const DEFAULT_ZEROTIER_NETWORK_ID = 'e3918db4832a3056';
 // ordinary browser visitors wait for the general 20-second gateway timeout.
 // Tune this from observed Local Network Access and private-route timings.
 const ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS = 2500;
+// Let visitors answer the browser's Local Network Access prompt before the
+// shorter connection timeout begins.
+const LOCAL_NETWORK_PERMISSION_TIMEOUT_MS = 60_000;
 
 function invariant( value, message ) { if ( ! value ) throw new Error( message ); }
 
@@ -59,6 +62,24 @@ function createTimeoutSignal( parentSignal, timeoutMs, message ) {
 			clearTimeout( timeout );
 			parentSignal?.removeEventListener( 'abort', abort );
 		},
+	};
+}
+
+function combineAbortSignals( ...signals ) {
+	const controller = new AbortController();
+	const listeners = [];
+	for ( const signal of signals.filter( Boolean ) ) {
+		const abort = () => controller.abort( signal.reason || new DOMException( 'Aborted', 'AbortError' ) );
+		if ( signal.aborted ) {
+			abort();
+			break;
+		}
+		signal.addEventListener( 'abort', abort, { once: true } );
+		listeners.push( [ signal, abort ] );
+	}
+	return {
+		signal: controller.signal,
+		dispose() { for ( const [ signal, abort ] of listeners ) signal.removeEventListener( 'abort', abort ); },
 	};
 }
 
@@ -566,21 +587,42 @@ export class WorldConnector {
 		// verify the private endpoint and owner pin before sending the bearer
 		// ticket; manifest and asset requests remain capability-gated.
 		let permissionState = 'unsupported';
+		let permissionStatus = null;
 		if ( globalThis.navigator?.permissions?.query ) {
 			try {
-				const status = await globalThis.navigator.permissions.query( { name: 'local-network' } );
-				if ( [ 'granted', 'denied', 'prompt' ].includes( status.state ) ) permissionState = status.state;
+				permissionStatus = await globalThis.navigator.permissions.query( { name: 'local-network' } );
+				if ( [ 'granted', 'denied', 'prompt' ].includes( permissionStatus.state ) ) permissionState = permissionStatus.state;
 			} catch {}
 		}
 		this.localNetworkAccessState = permissionState;
 		if ( permissionState === 'denied' || permissionState === 'unsupported' ) return null;
-		const fetchNodeRecord = async () => {
-			const deadline = createTimeoutSignal( signal, ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS, 'Optional ZeroTier private identity lookup timed out' );
+		const fetchNodeRecord = async ( permissionSignal = null ) => {
+			const requestController = new AbortController();
+			const combined = combineAbortSignals( signal, permissionSignal, requestController.signal );
+			let permissionTimeout = null, lookupTimeout = null;
+			const startLookupTimeout = () => {
+				if ( permissionTimeout !== null ) clearTimeout( permissionTimeout );
+				lookupTimeout = setTimeout( () => requestController.abort( new Error( 'Optional ZeroTier private identity lookup timed out' ) ), ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS );
+			};
+			const permissionChanged = () => {
+				if ( permissionStatus?.state === 'granted' ) startLookupTimeout();
+				else if ( permissionStatus?.state === 'denied' ) requestController.abort( new DOMException( 'Local network permission denied', 'NotAllowedError' ) );
+			};
+			if ( permissionState === 'prompt' ) {
+				permissionTimeout = setTimeout( () => requestController.abort( new Error( 'Local network permission prompt timed out' ) ), LOCAL_NETWORK_PERMISSION_TIMEOUT_MS );
+				permissionStatus?.addEventListener?.( 'change', permissionChanged );
+				if ( permissionStatus?.state === 'granted' ) startLookupTimeout();
+			} else startLookupTimeout();
 			try {
 				return await fetch( new URL( '/.well-known/elsemesh/node', gateway ), {
-					credentials: 'omit', cache: 'no-store', signal: deadline.signal, targetAddressSpace: 'local',
+					credentials: 'omit', cache: 'no-store', signal: combined.signal, targetAddressSpace: 'local',
 				} );
-			} finally { deadline.dispose(); }
+			} finally {
+				clearTimeout( permissionTimeout );
+				clearTimeout( lookupTimeout );
+				permissionStatus?.removeEventListener?.( 'change', permissionChanged );
+				combined.dispose();
+			}
 		};
 		let response;
 		try {

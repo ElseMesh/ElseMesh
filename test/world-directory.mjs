@@ -4,11 +4,14 @@ import { createWorldInviteURL, WorldConnector, worldLinkFromLocation } from '../
 
 globalThis.crypto ||= webcrypto;
 let localNetworkPermission = 'granted';
+let localNetworkPermissionWaitMs = 0;
+const localNetworkPermissionStatus = new EventTarget();
+Object.defineProperty( localNetworkPermissionStatus, 'state', { get: () => localNetworkPermission } );
 Object.defineProperty( globalThis, 'navigator', {
 	configurable: true,
 	value: { permissions: { query: async ( descriptor ) => {
 		assert.equal( descriptor.name, 'local-network', 'the browser asks only for the granular local-network permission' );
-		return { state: localNetworkPermission };
+		return localNetworkPermissionStatus;
 	} } },
 } );
 
@@ -102,6 +105,12 @@ globalThis.fetch = async ( input, init = {} ) => {
 	if ( url.pathname === '/.well-known/elsemesh/node' ) {
 		assert.equal( init.targetAddressSpace, 'local', 'private route probes declare their local address space for browser permission checks' );
 		directNodeRecordRequests ++;
+		if ( localNetworkPermissionWaitMs > 0 ) {
+			await new Promise( resolve => setTimeout( resolve, localNetworkPermissionWaitMs ) );
+			localNetworkPermissionWaitMs = 0;
+			localNetworkPermission = 'granted';
+			localNetworkPermissionStatus.dispatchEvent( new Event( 'change' ) );
+		}
 		return { ok: true, json: async () => zeroTierProvider };
 	}
 	if ( url.pathname === '/v1/zerotier/e3918db4832a3056/3af4fd5d50' ) {
@@ -205,6 +214,7 @@ try {
 	assert.equal( unsupportedPrivate.gateway, 'https://online.example', 'unsupported browsers retain the public provider fallback' );
 	unsupportedPrivate.close();
 	localNetworkPermission = 'prompt';
+	localNetworkPermissionWaitMs = 3000;
 	const privateProbesBeforeDecline = directNodeRecordRequests;
 	const declinedPrivate = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
