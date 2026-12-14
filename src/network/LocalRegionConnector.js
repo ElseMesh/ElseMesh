@@ -39,6 +39,7 @@ const LOCAL_REGION_CELL_QUERY_LIMIT = 4096;
 const LOCAL_REGION_CELL_BATCH_LIMIT = 32;
 const LOCAL_REGION_CATALOG_BATCH_LIMIT = 128;
 const MAX_LOCAL_REGION_PREVIEW_LAYERS = 16;
+const LOCAL_REGION_CACHE_PRIORITY_RANK = Object.freeze( { 'portal-preview': 1, visible: 2, nearby: 3, background: 4 } );
 const EMPTY_GLB = createEmptyGlb();
 const EXTERNAL_TEXTURE_ID = /^(?:sha256:[0-9a-f]{64}|source:[A-Za-z0-9_-]{1,2040})$/;
 const LOCAL_REGION_ETAG = /^\"(?:sha256-[0-9a-f]{64}|source:[A-Za-z0-9_-]{1,2040})\"$/;
@@ -242,6 +243,7 @@ export class LocalRegionConnector {
 		this.assetRangeBytes = 0;
 		this.assetRangeCacheBudgetBytes = memoryCacheBudgetBytes - this.assetCacheBudgetBytes;
 		this.regionAssets = new Map();
+		this.assetPriorityRanks = new Map();
 		this.regionAssetsByCell = new Map();
 		this.forbiddenAssetRetry = new Map();
 		this.initialRegionCellObjectIDs = new Set();
@@ -435,6 +437,7 @@ export class LocalRegionConnector {
 			entryPoints: ownerManifest?.entryPoints || selection.choices.map( choice => ( { id: choice.id, label: choice.label, ...( choice.uniform ? { uniform: choice.uniform } : {} ), ...( choice.avatarOptionId ? { avatarOptionId: choice.avatarOptionId } : {} ) } ) ),
 			entryPointPrompt: selection.entryPointPrompt, sourceRevision: this.sourceRevision,
 		};
+		for ( const asset of this.manifest.assets ) this.#setAssetPriorityRank( asset.id, LOCAL_REGION_CACHE_PRIORITY_RANK[ asset.priority ] ?? 4 );
 		this.baseURL = base;
 		this.previewRegion = previewRegion;
 		this.playerCapsule = playerCapsule;
@@ -538,7 +541,7 @@ export class LocalRegionConnector {
 					// hashing these potentially large JSON bodies; scope and key identify them.
 					this.#persistDiskEntries( [ { assetId: cacheKey, bytes: responseBytes, digest: null } ], 'cell index' );
 				}
-				this.#installCellIndex( sourceRegion, cellIndex );
+				this.#installCellIndex( sourceRegion, cellIndex, { purpose } );
 				for ( const cell of batch ) queried.add( cell );
 				offset += batch.length;
 			}
@@ -610,7 +613,7 @@ export class LocalRegionConnector {
 		} );
 	}
 
-	#installCellIndex( sourceRegion, cellIndex ) {
+	#installCellIndex( sourceRegion, cellIndex, { purpose = 'view' } = {} ) {
 		const { baseURL: base, previewRegion } = this;
 		const sourceURL = new URL( sourceRegion.asset, `${base}/` );
 		const startupCellKeys = new Set( this.initialStartupCellKeys );
@@ -654,7 +657,7 @@ export class LocalRegionConnector {
 			const visualObjectId = `elsemesh-object:region-cell:${sourceRegion.id}:${previewRegion.cellSizeMeters}:${cellKey}:visual`;
 			const cellCoordinates = [ cell.x, cell.y, cell.z ];
 			const isStartupCell = startupCellKeys.has( cellKey );
-			const priority = isStartupCell ? 'visible' : 'background';
+			const priority = isStartupCell || purpose === 'view' ? 'visible' : 'nearby';
 			const staticModelSets = localRegionStaticModelSets( cell.source, {
 				regionID: sourceRegion.id,
 				cellSizeMeters: previewRegion.cellSizeMeters,
@@ -681,6 +684,7 @@ export class LocalRegionConnector {
 			this.manifest.assets.push(
 				{ id: collisionAssetId, bytes: 0, kind: 'model/gltf-binary', priority },
 			);
+			this.#setAssetPriorityRank( collisionAssetId, 0 );
 			this.manifest.objects.push( {
 				id: collisionObjectId, label: `${sourceRegion.label} collision cell ${cellKey}`, kind: 'asset-instance', assetId: collisionAssetId,
 				transform: { position: [ 0, 0, 0 ], yaw: 0 }, scale: [ 1, 1, 1 ], priority,
@@ -694,6 +698,8 @@ export class LocalRegionConnector {
 					component.sourceRegionCell = { regionID: sourceRegion.id, coordinates: cellCoordinates };
 					this.manifest.components.push( component );
 					this.manifest.assets.push( { id: set.descriptorAssetID, bytes: 0, kind: STATIC_MODEL_INSTANCE_SET_ASSET_KIND, priority } );
+					this.#setAssetPriorityRank( set.descriptorAssetID, LOCAL_REGION_CACHE_PRIORITY_RANK[ priority ] ?? 4 );
+					for ( const assetID of worldComponentAssetIDs( component ) ) this.#setAssetPriorityRank( assetID, LOCAL_REGION_CACHE_PRIORITY_RANK[ priority ] ?? 4 );
 					this.syntheticAssetLoaders.set( set.descriptorAssetID, async signal => {
 						const descriptorURL = new URL( `${sourceURL.pathname}/cells`, this.#providerOrigin() );
 						descriptorURL.searchParams.set( 'size', String( previewRegion.cellSizeMeters ) );
@@ -731,6 +737,7 @@ export class LocalRegionConnector {
 			} else {
 				this.regionAssets.set( visualAssetId, visualURL.href );
 				this.manifest.assets.push( { id: visualAssetId, bytes: 0, kind: 'model/gltf-binary', priority } );
+				this.#setAssetPriorityRank( visualAssetId, LOCAL_REGION_CACHE_PRIORITY_RANK[ priority ] ?? 4 );
 				this.manifest.objects.push( {
 					id: visualObjectId, label: `${sourceRegion.label} visual cell ${cellKey}`, kind: 'asset-instance', assetId: visualAssetId,
 					transform: { position: [ 0, 0, 0 ], yaw: 0 }, scale: [ 1, 1, 1 ], priority,
@@ -771,6 +778,15 @@ export class LocalRegionConnector {
 		return objectIDs;
 	}
 
+	#setAssetPriorityRank( assetId, rank ) {
+		const previous = this.assetPriorityRanks.get( assetId );
+		this.assetPriorityRanks.set( assetId, Math.min( previous ?? 4, rank ) );
+	}
+
+	#assetCachePriorityRank( assetId ) {
+		return this.collisionAssetIDs.has( assetId ) ? 0 : this.assetPriorityRanks.get( assetId ) ?? 4;
+	}
+
 	#persistDiskEntries( entries, label ) {
 		if ( ! this.diskCache || entries.length === 0 ) return;
 		const queuedBytes = entries.reduce( ( total, entry ) => total + entry.bytes.byteLength, 0 );
@@ -780,7 +796,9 @@ export class LocalRegionConnector {
 		}
 		this.pendingDiskWriteBytes += queuedBytes;
 		const queuedAt = performance.now();
-		for ( const entry of entries ) this.pendingDiskWriteEntries.push( { ...entry, label, queuedAt } );
+		for ( const entry of entries ) this.pendingDiskWriteEntries.push( {
+			...entry, priorityRank: entry.priorityRank ?? this.assetPriorityRanks.get( entry.assetId ) ?? 4, label, queuedAt,
+		} );
 		if ( this.diskWriteFlushTimer === null ) {
 			// A short provisional batching window collects sibling range writes without delaying delivery to the renderer.
 			this.diskWriteFlushTimer = setTimeout( () => {
@@ -799,6 +817,7 @@ export class LocalRegionConnector {
 					assetId: entry.assetId,
 					bytes: entry.bytes,
 					digest: typeof entry.digest === 'function' ? await entry.digest() : await entry.digest,
+					priorityRank: entry.priorityRank,
 				} ) ) );
 				const stored = await this.diskCache.putMany( prepared );
 				if ( this.regionDiagnostics ) console.info( 'ElseMesh local-region disk cache batch:', JSON.stringify( {
@@ -815,11 +834,12 @@ export class LocalRegionConnector {
 
 	async getAsset( assetId, { signal } = {} ) {
 		abortIfNeeded( signal );
+		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
 		if ( this.assets.has( assetId ) ) {
 			const bytes = this.assets.get( assetId );
 			this.assets.delete( assetId );
 			this.assets.set( assetId, bytes );
-			void this.diskCache?.touch( assetId );
+			await this.diskCache?.touch( assetId, cachePriorityRank );
 			return bytes;
 		}
 		const assetURL = this.regionAssets.get( assetId );
@@ -829,7 +849,7 @@ export class LocalRegionConnector {
 		const phaseMs = {};
 		let phaseStartedAt = performance.now();
 		let diskBytes = null;
-		try { diskBytes = await this.diskCache?.get( assetId ) || null; } catch ( error ) {
+		try { diskBytes = await this.diskCache?.get( assetId, cachePriorityRank ) || null; } catch ( error ) {
 			if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region disk cache read failed:', error );
 		}
 		phaseMs.browserDiskCacheRead = performance.now() - phaseStartedAt;
@@ -854,7 +874,7 @@ export class LocalRegionConnector {
 		if ( syntheticAssetLoader ) {
 			const bytes = await syntheticAssetLoader( signal );
 			requireValue( bytes instanceof Uint8Array && bytes.byteLength > 0 && bytes.byteLength <= MAX_STATIC_MODEL_INSTANCE_SET_BYTES, 'Generated local static-model descriptor exceeds its size limit' );
-			this.#persistDiskEntries( [ { assetId, bytes, digest: null } ], 'local static-model descriptor' );
+			this.#persistDiskEntries( [ { assetId, bytes, digest: null, priorityRank: cachePriorityRank } ], 'local static-model descriptor' );
 			if ( this.regionDiagnostics ) console.info( 'ElseMesh local static-model descriptor generated:', JSON.stringify( { assetId, bytes: bytes.byteLength, elapsedMs: performance.now() - startedAt } ) );
 			return this.#cacheAsset( assetId, bytes );
 		}
@@ -892,7 +912,7 @@ export class LocalRegionConnector {
 			phaseStartedAt = performance.now();
 			this.#updateCollisionCoverage( assetId, bytes );
 			phaseMs.collisionCoverage = performance.now() - phaseStartedAt;
-			this.#persistDiskEntries( [ { assetId, bytes, digest: digestHex } ], 'local-region asset' );
+			this.#persistDiskEntries( [ { assetId, bytes, digest: digestHex, priorityRank: cachePriorityRank } ], 'local-region asset' );
 			return this.#cacheAsset( assetId, bytes );
 		}, phaseMs ).catch( error => {
 			if ( this.regionDiagnostics ) {
@@ -917,6 +937,7 @@ export class LocalRegionConnector {
 		const textureURL = new URL( `${sourceURL.pathname}${sourceURL.search}`, this.#providerOrigin() );
 		textureURL.searchParams.set( 'texture', textureAssetId );
 		this.regionAssets.set( textureAssetId, textureURL.href );
+		this.#setAssetPriorityRank( textureAssetId, this.#assetCachePriorityRank( parentAssetId ) );
 	}
 
 	#registerExternalTextureAssets( parentAssetId, bytes ) {
@@ -926,6 +947,7 @@ export class LocalRegionConnector {
 
 	async getAssetRange( assetId, { start, end, etag, sha256, totalLength, signal } = {} ) {
 		abortIfNeeded( signal );
+		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
 		requireValue( this.manifest && this.regionAssets.has( assetId ), 'Local region asset was not declared by the provider' );
 		requireValue( Number.isSafeInteger( start ) && start >= 0 && Number.isSafeInteger( end ) && end >= start && end - start + 1 <= MAX_LOCAL_REGION_BYTES, 'Local region byte range is invalid' );
 		if ( etag !== undefined ) requireValue( LOCAL_REGION_ETAG.test( etag ), 'Local region range ETag is invalid' );
@@ -936,7 +958,7 @@ export class LocalRegionConnector {
 		if ( cached ) {
 			this.assetRanges.delete( rangeKey );
 			this.assetRanges.set( rangeKey, cached );
-			if ( etag && totalLength !== undefined ) void this.diskCache?.touch( `${assetId}\0range\0${etag}\0${start}-${end}` );
+			if ( etag && totalLength !== undefined ) await this.diskCache?.touch( `${assetId}\0range\0${etag}\0${start}-${end}`, cachePriorityRank );
 			if ( sha256 ) requireValue( await this.#matchesSHA256( cached.bytes, sha256 ), 'Cached local region range does not match its digest' );
 			return cached;
 		}
@@ -944,7 +966,7 @@ export class LocalRegionConnector {
 		if ( diskKey && totalLength !== undefined && this.diskCache ) {
 			try {
 				const diskReadStartedAt = performance.now();
-				const bytes = await this.diskCache.get( diskKey );
+				const bytes = await this.diskCache.get( diskKey, cachePriorityRank );
 				if ( bytes && bytes.byteLength === end - start + 1 && ( ! sha256 || await this.#matchesSHA256( bytes, sha256 ) ) ) {
 					const result = { bytes, etag, start, end, totalLength };
 					this.#cacheAssetRange( rangeKey, result, assetId );
@@ -959,7 +981,7 @@ export class LocalRegionConnector {
 		if ( fullAsset ) {
 			this.assets.delete( assetId );
 			this.assets.set( assetId, fullAsset );
-			void this.diskCache?.touch( assetId );
+			await this.diskCache?.touch( assetId, cachePriorityRank );
 			let fullETag = textureAssetETag( assetId );
 			if ( ! fullETag ) {
 				const digest = new Uint8Array( await crypto.subtle.digest( 'SHA-256', fullAsset ) );
@@ -972,7 +994,7 @@ export class LocalRegionConnector {
 			if ( sha256 ) requireValue( await this.#matchesSHA256( result.bytes, sha256 ), 'Cached local region range does not match its digest' );
 			this.#cacheAssetRange( rangeKey, result, assetId );
 			if ( diskKey && totalLength !== undefined && rangeEnd === end ) {
-				this.#persistDiskEntries( [ { assetId: diskKey, bytes: result.bytes, digest: () => this.#rangeCacheDigest( assetId, result.bytes ) } ], 'local-region range' );
+				this.#persistDiskEntries( [ { assetId: diskKey, bytes: result.bytes, digest: () => this.#rangeCacheDigest( assetId, result.bytes ), priorityRank: cachePriorityRank } ], 'local-region range' );
 			}
 			return result;
 		}
@@ -994,7 +1016,7 @@ export class LocalRegionConnector {
 			const result = { bytes, etag: returnedETag, start: rangeStart, end: rangeEnd, totalLength: returnedTotalLength };
 			this.#cacheAssetRange( rangeKey, result, assetId );
 			if ( diskKey && rangeStart === start && rangeEnd === end ) {
-				this.#persistDiskEntries( [ { assetId: diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ) } ], 'local-region range' );
+				this.#persistDiskEntries( [ { assetId: diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ), priorityRank: cachePriorityRank } ], 'local-region range' );
 			}
 			return result;
 		}, {}, { Range: `bytes=${start}-${end}` } );
@@ -1002,6 +1024,7 @@ export class LocalRegionConnector {
 
 	async getAssetRanges( assetId, ranges, { etag, totalLength, signal } = {} ) {
 		abortIfNeeded( signal );
+		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
 		requireValue( this.manifest && this.regionAssets.has( assetId ), 'Local region asset was not declared by the provider' );
 		requireValue( Array.isArray( ranges ) && ranges.length >= 1 && ranges.length <= 64 && ranges.every( range => Number.isSafeInteger( range?.start ) && range.start >= 0 && Number.isSafeInteger( range?.end ) && range.end >= range.start && range.end - range.start + 1 <= MAX_LOCAL_REGION_BYTES ), 'Local region byte-range set is invalid' );
 		if ( etag !== undefined ) requireValue( LOCAL_REGION_ETAG.test( etag ), 'Local region range ETag is invalid' );
@@ -1017,7 +1040,7 @@ export class LocalRegionConnector {
 			if ( cached ) {
 				this.assetRanges.delete( key );
 				this.assetRanges.set( key, cached );
-				if ( etag && totalLength !== undefined ) void this.diskCache?.touch( `${assetId}\0range\0${etag}\0${range.start}-${range.end}` );
+				if ( etag && totalLength !== undefined ) await this.diskCache?.touch( `${assetId}\0range\0${etag}\0${range.start}-${range.end}`, cachePriorityRank );
 				results[ range.index ] = cached;
 				continue;
 			}
@@ -1039,7 +1062,7 @@ export class LocalRegionConnector {
 			const batch = diskCandidates.slice( offset, offset + batchLength );
 			const reads = await Promise.all( batch.map( async range => {
 				const startedAt = performance.now();
-				try { return { range, bytes: await this.diskCache.get( range.diskKey ), elapsedMs: performance.now() - startedAt }; }
+				try { return { range, bytes: await this.diskCache.get( range.diskKey, cachePriorityRank ), elapsedMs: performance.now() - startedAt }; }
 				catch ( error ) { return { range, error }; }
 			} ) );
 			for ( const { range, bytes, elapsedMs, error } of reads ) {
@@ -1088,7 +1111,7 @@ export class LocalRegionConnector {
 				this.#cacheAssetRange( range.key, value, assetId );
 				results[ range.index ] = value;
 				if ( range.diskKey ) {
-					diskEntries.push( { assetId: range.diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ) } );
+					diskEntries.push( { assetId: range.diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ), priorityRank: cachePriorityRank } );
 				}
 			}
 			this.#persistDiskEntries( diskEntries, 'local-region range batch' );
@@ -1255,6 +1278,10 @@ export class LocalRegionConnector {
 		if ( this.regionDiagnostics && selected.length !== requested.length ) console.info( 'ElseMesh local-region forbidden assets deferred:', JSON.stringify( { count: requested.length - selected.length } ) );
 		const selectedSet = new Set( selected );
 		const assetKinds = new Map( this.manifest.assets.map( asset => [ asset.id, asset.kind ] ) );
+		for ( const assetId of selected ) {
+			const authoredRank = this.assetPriorityRanks.get( assetId ) ?? 4;
+			this.#setAssetPriorityRank( assetId, this.collisionAssetIDs.has( assetId ) ? 0 : viewPriorityByAsset.has( assetId ) ? 2 : authoredRank );
+		}
 		const originalOrder = new Map( selected.map( ( assetId, index ) => [ assetId, index ] ) );
 		const distanceByAsset = new Map();
 		if ( position !== undefined ) {

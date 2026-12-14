@@ -12,6 +12,8 @@ const INDEX_WRITE_INTERVAL_MS = 30 * 1000;
 const MAX_INDEX_BYTES = 64 * 1024 * 1024;
 const MAX_INDEX_ENTRIES = 1_000_000;
 const RECENCY_WRITE_INTERVAL_MS = 30 * 1000;
+const DEFAULT_PRIORITY_RANK = 4;
+const MAX_PRIORITY_RANK = 4;
 const CACHE_SCHEMA = 2;
 const INDEX_FILE_NAME = 'index.json';
 const INDEX_SCHEMA = 1;
@@ -19,7 +21,15 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const CACHE_ID = /^[0-9a-f]{64}$/;
 
 function validMetadata( metadata, id ) {
-	return metadata?.schema === CACHE_SCHEMA && metadata.id === id && CACHE_ID.test( id || '' ) && Number.isSafeInteger( metadata.bytes ) && metadata.bytes >= 0 && ( metadata.digest === null || DIGEST.test( metadata.digest || '' ) ) && Number.isFinite( metadata.lastUsed ) && Number.isFinite( metadata.cachedAt );
+	return metadata?.schema === CACHE_SCHEMA && metadata.id === id && CACHE_ID.test( id || '' ) && Number.isSafeInteger( metadata.bytes ) && metadata.bytes >= 0 && ( metadata.digest === null || DIGEST.test( metadata.digest || '' ) ) && Number.isFinite( metadata.lastUsed ) && Number.isFinite( metadata.cachedAt ) && ( metadata.priorityRank === undefined || validPriorityRank( metadata.priorityRank ) );
+}
+
+function validPriorityRank( rank ) {
+	return Number.isSafeInteger( rank ) && rank >= 0 && rank <= MAX_PRIORITY_RANK;
+}
+
+function metadataPriorityRank( metadata ) {
+	return validPriorityRank( metadata?.priorityRank ) ? metadata.priorityRank : DEFAULT_PRIORITY_RANK;
 }
 
 function expired( metadata, now = Date.now() ) {
@@ -224,7 +234,8 @@ export class LocalRegionDiskCache {
 		return this.entries.get( id )?.bytes ?? null;
 	}
 
-	async get( assetId ) {
+	async get( assetId, priorityRank ) {
+		if ( priorityRank !== undefined && ! validPriorityRank( priorityRank ) ) throw new RangeError( 'Local region cache priority rank is invalid' );
 		await this.ready;
 		const id = await this.#idFor( assetId );
 		let metadata = this.entries.get( id );
@@ -260,7 +271,9 @@ export class LocalRegionDiskCache {
 			const indexedLastUsed = indexed?.lastUsed || 0;
 			const previousLastUsed = Math.max( metadata.lastUsed, indexedLastUsed );
 			const persistRecency = Date.now() - previousLastUsed >= RECENCY_WRITE_INTERVAL_MS;
+			const priorityChanged = priorityRank !== undefined && priorityRank < metadataPriorityRank( metadata );
 			metadata.lastUsed = persistRecency ? this.#nextLastUsed( previousLastUsed ) : previousLastUsed;
+			if ( priorityChanged ) metadata.priorityRank = priorityRank;
 			if ( indexed ) {
 				if ( indexed.lastUsed !== metadata.lastUsed ) {
 					indexed.lastUsed = metadata.lastUsed;
@@ -271,7 +284,13 @@ export class LocalRegionDiskCache {
 				this.cachedBytes += metadata.bytes;
 				this.indexDirty = true;
 			}
-			if ( persistRecency || this.indexDirty ) void this.#exclusive( async () => {
+			if ( priorityChanged ) {
+				this.indexDirty = true;
+				await this.#exclusive( async () => {
+					await this.#writeMetadata( metadata );
+					this.#scheduleIndexWrite();
+				} );
+			} else if ( persistRecency || this.indexDirty ) void this.#exclusive( async () => {
 				if ( persistRecency ) await this.#writeMetadata( metadata );
 				this.#scheduleIndexWrite();
 			} ).catch( error => this.onError( error ) );
@@ -284,7 +303,8 @@ export class LocalRegionDiskCache {
 		}
 	}
 
-	async touch( assetId ) {
+	async touch( assetId, priorityRank ) {
+		if ( priorityRank !== undefined && ! validPriorityRank( priorityRank ) ) return false;
 		try {
 			await this.ready;
 			return await this.#exclusive( async () => {
@@ -293,12 +313,14 @@ export class LocalRegionDiskCache {
 				if ( ! metadata ) return false;
 				// RAM hits also count as demand for the disk LRU. Persist at most once
 				// per 30 seconds per entry to avoid turning hot reads into OPFS writes.
-				if ( Date.now() - metadata.lastUsed < 30000 ) return true;
+				const priorityChanged = priorityRank !== undefined && priorityRank < metadataPriorityRank( metadata );
+				if ( Date.now() - metadata.lastUsed < RECENCY_WRITE_INTERVAL_MS && ! priorityChanged ) return true;
 				try {
 					const handle = await this.directory.getFileHandle( `${id}.meta` );
 					metadata = JSON.parse( await ( await handle.getFile() ).text() );
 					if ( ! validMetadata( metadata, id ) ) throw new Error( 'Invalid local region cache metadata' );
-					metadata.lastUsed = this.#nextLastUsed( metadata.lastUsed );
+					metadata.lastUsed = Date.now() - metadata.lastUsed >= RECENCY_WRITE_INTERVAL_MS ? this.#nextLastUsed( metadata.lastUsed ) : metadata.lastUsed;
+					if ( priorityRank !== undefined ) metadata.priorityRank = Math.min( metadataPriorityRank( metadata ), priorityRank );
 					await this.#writeMetadata( metadata );
 					this.entries.set( id, metadata );
 					this.indexDirty = true;
@@ -317,15 +339,15 @@ export class LocalRegionDiskCache {
 		}
 	}
 
-	async put( assetId, bytes, digest ) {
-		return this.putMany( [ { assetId, bytes, digest } ] );
+	async put( assetId, bytes, digest, priorityRank = DEFAULT_PRIORITY_RANK ) {
+		return this.putMany( [ { assetId, bytes, digest, priorityRank } ] );
 	}
 
 	async putMany( entries ) {
 		if ( ! Array.isArray( entries ) || entries.length === 0 ) return true;
 		const totalBytes = entries.reduce( ( total, entry ) => total + ( entry?.bytes?.byteLength || 0 ), 0 );
 		if ( ! Number.isSafeInteger( totalBytes ) || totalBytes > MAX_PENDING_WRITE_BYTES || this.pendingWriteBytes + totalBytes > MAX_PENDING_WRITE_BYTES
-			|| entries.some( entry => typeof entry?.assetId !== 'string' || !( entry.bytes instanceof Uint8Array ) || !( entry.digest === null || DIGEST.test( entry.digest || '' ) ) ) ) return false;
+			|| entries.some( entry => typeof entry?.assetId !== 'string' || !( entry.bytes instanceof Uint8Array ) || !( entry.digest === null || DIGEST.test( entry.digest || '' ) ) || entry.priorityRank !== undefined && ! validPriorityRank( entry.priorityRank ) ) ) return false;
 		this.pendingWriteBytes += totalBytes;
 		try {
 			await this.ready;
@@ -333,7 +355,7 @@ export class LocalRegionDiskCache {
 				if ( Date.now() >= this.nextIndexAt ) await this.#indexExistingEntries();
 				await this.#refreshBudget();
 				let storedAll = true;
-				for ( const { assetId, bytes, digest } of entries ) {
+				for ( const { assetId, bytes, digest, priorityRank = DEFAULT_PRIORITY_RANK } of entries ) {
 					if ( bytes.byteLength > MAX_CACHE_BYTES || bytes.byteLength > this.budgetBytes ) {
 						storedAll = false;
 						continue;
@@ -341,7 +363,7 @@ export class LocalRegionDiskCache {
 					const id = await this.#idFor( assetId );
 					const existing = this.entries.get( id );
 					const targetBytes = Math.max( 0, this.budgetBytes - bytes.byteLength + ( existing?.bytes || 0 ) );
-					await this.#evictTo( targetBytes, id );
+					await this.#evictTo( targetBytes, id, priorityRank );
 					if ( this.cachedBytes > targetBytes ) {
 						storedAll = false;
 						continue;
@@ -350,7 +372,7 @@ export class LocalRegionDiskCache {
 					for ( let attempts = 0; attempts < 3 && ! stored; attempts ++ ) {
 						try {
 							await writeFile( this.directory, `${id}.bin`, bytes );
-							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, cachedAt: existing?.cachedAt || Date.now(), lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ) };
+							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, cachedAt: existing?.cachedAt || Date.now(), lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ), priorityRank: Math.min( metadataPriorityRank( existing ), priorityRank ) };
 							await this.#writeMetadata( metadata );
 							this.entries.set( id, metadata );
 							this.cachedBytes = this.cachedBytes - ( existing?.bytes || 0 ) + bytes.byteLength;
@@ -359,7 +381,7 @@ export class LocalRegionDiskCache {
 						} catch ( error ) {
 							this.onError( error );
 							await this.#removeEntry( id );
-							if ( ! await this.#evictOldest( id ) ) break;
+							if ( ! await this.#evictOldest( id, priorityRank ) ) break;
 							await this.#refreshBudget( true );
 						}
 					}
@@ -440,17 +462,19 @@ export class LocalRegionDiskCache {
 		return this.lastUsed;
 	}
 
-	async #evictTo( targetBytes, preserveId = '' ) {
+	async #evictTo( targetBytes, preserveId = '', incomingPriorityRank = DEFAULT_PRIORITY_RANK ) {
 		while ( this.cachedBytes > targetBytes ) {
-			if ( ! await this.#evictOldest( preserveId ) ) break;
+			if ( ! await this.#evictOldest( preserveId, incomingPriorityRank ) ) break;
 		}
 	}
 
-	async #evictOldest( preserveId = '' ) {
+	async #evictOldest( preserveId = '', incomingPriorityRank = DEFAULT_PRIORITY_RANK ) {
 		const minimumAgeCutoff = Date.now() - MIN_CACHE_AGE_MS;
+		// A cache write can evict equal- or lower-importance entries, never a
+		// more important one. Within a priority band, fall back to LRU.
 		const oldest = [ ...this.entries.entries() ]
-			.filter( ( [ id, metadata ] ) => id !== preserveId && metadata.cachedAt <= minimumAgeCutoff )
-			.sort( ( a, b ) => a[ 1 ].lastUsed - b[ 1 ].lastUsed )[ 0 ];
+			.filter( ( [ id, metadata ] ) => id !== preserveId && metadata.cachedAt <= minimumAgeCutoff && metadataPriorityRank( metadata ) >= incomingPriorityRank )
+			.sort( ( a, b ) => metadataPriorityRank( b[ 1 ] ) - metadataPriorityRank( a[ 1 ] ) || a[ 1 ].lastUsed - b[ 1 ].lastUsed )[ 0 ];
 		if ( ! oldest ) return false;
 		await this.#removeEntry( oldest[ 0 ] );
 		return true;

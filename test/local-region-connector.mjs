@@ -631,7 +631,7 @@ try {
 	assert.equal( cellFetches, providerFetchesBeforeDiskCache + 1, 'demotion to disk avoids another provider request' );
 	let memoryHitDiskTouches = 0;
 	const touchDiskCache = diskCacheConnector.diskCache.touch.bind( diskCacheConnector.diskCache );
-	diskCacheConnector.diskCache.touch = async assetID => { memoryHitDiskTouches ++; return touchDiskCache( assetID ); };
+	diskCacheConnector.diskCache.touch = async ( assetID, priorityRank ) => { memoryHitDiskTouches ++; return touchDiskCache( assetID, priorityRank ); };
 	await diskCacheConnector.getAsset( visualAssetID );
 	assert.equal( memoryHitDiskTouches, 1, 'a browser RAM hit refreshes the matching disk LRU recency' );
 	diskCacheConnector.close();

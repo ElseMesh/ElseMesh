@@ -142,6 +142,43 @@ try {
 	assert.deepEqual( await cache.get( 'source:fixture-texture' ), sourceTexture, 'source-identified texture ranges can be cached without a payload digest' );
 	const sourceTextureID = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0source:fixture-texture' ) ) ).toString( 'hex' );
 	assert.equal( JSON.parse( new TextDecoder().decode( files.get( `${sourceTextureID}.meta` ) ) ).digest, null, 'opaque texture cache entries omit payload digest metadata' );
+
+	for ( const openedCache of openedCaches ) {
+		if ( openedCache?.indexWriteTimer !== null ) clearTimeout( openedCache.indexWriteTimer );
+		if ( openedCache ) openedCache.indexWriteTimer = null;
+	}
+	files.clear();
+	const priorityCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'priority-test' } );
+	openedCaches.push( priorityCache );
+	await priorityCache.ready;
+	quota = 1024 ** 3;
+	baseUsage = quota - 512 * 1024 ** 2 - 8;
+	priorityCache.nextEstimateAt = 0;
+	const priorityBytes = new TextEncoder().encode( '1234' );
+	const priorityDigest = Buffer.from( await crypto.subtle.digest( 'SHA-256', priorityBytes ) ).toString( 'hex' );
+	assert.equal( await priorityCache.put( 'current-visible', priorityBytes, priorityDigest, 2 ), true );
+	assert.equal( await priorityCache.put( 'background-prefetch', priorityBytes, priorityDigest, 4 ), true );
+	const priorityIDs = new Map( [ 'current-visible', 'background-prefetch', 'background-next' ].map( assetId => [ assetId, '' ] ) );
+	for ( const assetId of priorityIDs.keys() ) priorityIDs.set( assetId, Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( `elsemesh:private-content\0priority-test\0${assetId}` ) ) ).toString( 'hex' ) );
+	const evictableAt = Date.now() - 25 * 60 * 60 * 1000;
+	for ( const assetId of [ 'current-visible', 'background-prefetch' ] ) {
+		const id = priorityIDs.get( assetId );
+		const metadata = priorityCache.entries.get( id );
+		metadata.cachedAt = evictableAt;
+		files.set( `${id}.meta`, new TextEncoder().encode( JSON.stringify( metadata ) ) );
+	}
+	assert.equal( await priorityCache.put( 'background-next', priorityBytes, priorityDigest, 4 ), true, 'background prefetches can replace equally low-priority cached data' );
+	assert.ok( files.has( `${priorityIDs.get( 'current-visible' )}.bin` ), 'a background prefetch cannot evict current visible content' );
+	assert.equal( files.has( `${priorityIDs.get( 'background-prefetch' )}.bin` ), false, 'lower-priority cached content is evicted first' );
+	const visibleMetadata = JSON.parse( new TextDecoder().decode( files.get( `${priorityIDs.get( 'current-visible' )}.meta` ) ) );
+	assert.equal( visibleMetadata.priorityRank, 2, 'cache importance is persisted with the asset' );
+	const nextID = priorityIDs.get( 'background-next' );
+	const nextMetadata = priorityCache.entries.get( nextID );
+	nextMetadata.cachedAt = evictableAt;
+	files.set( `${nextID}.meta`, new TextEncoder().encode( JSON.stringify( nextMetadata ) ) );
+	const tooLargeBackground = new TextEncoder().encode( '12345678' );
+	assert.equal( await priorityCache.put( 'oversized-background', tooLargeBackground, null, 4 ), false, 'low-priority data is declined when fitting it would require evicting more important content' );
+	assert.ok( files.has( `${priorityIDs.get( 'current-visible' )}.bin` ), 'higher-priority content survives rejected background admission' );
 	console.log( 'local region disk cache tests passed' );
 } finally {
 	for ( const cache of openedCaches ) if ( cache?.indexWriteTimer !== null ) clearTimeout( cache.indexWriteTimer );
