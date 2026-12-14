@@ -159,7 +159,7 @@ func TestBrowserWebTransportGatewayServesSignedManifest(t *testing.T) {
 			t.Fatal("could not fill test WebTransport connection limit")
 		}
 	}
-	_, limitedResponse, limitedErr := dialer.Dial(ctx, endpoint, nil)
+	limitedResponse, _, limitedErr := dialer.Dial(ctx, endpoint, nil)
 	if limitedErr == nil || limitedResponse == nil || limitedResponse.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("WebTransport handshake status=%v err=%v; want HTTP 429", limitedResponse, limitedErr)
 	}
