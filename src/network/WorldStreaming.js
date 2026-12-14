@@ -2,6 +2,7 @@ import { Frustum, Matrix4, Sphere, Vector3 } from '../engine/index.js';
 import { worldComponentDescriptor } from './WorldComponentRegistry.js';
 
 const VIEW_RANK = Object.freeze( { 'portal-preview': 0, visible: 1, nearby: 2, background: 3 } );
+export const MAX_ENTRY_STATIC_MODEL_COMPONENTS = 32;
 const _frustum = new Frustum();
 const _viewProjection = new Matrix4();
 const _center = new Vector3();
@@ -78,6 +79,28 @@ export function selectWorldObjectsForConnectorView( connector, manifest, camera,
 export function selectWorldComponentsForConnectorView( connector, manifest, camera, options ) {
 	const selected = selectWorldComponentsForView( manifest, camera, options );
 	return connector?.filterRegionCellContentForCamera?.( selected, camera ) ?? selected;
+}
+
+export function selectWorldEntryComponentsForConnectorView( connector, manifest, camera, { maxStaticModelComponents = MAX_ENTRY_STATIC_MODEL_COMPONENTS, ...viewOptions } = {} ) {
+	if ( ! Number.isInteger( maxStaticModelComponents ) || maxStaticModelComponents < 0 ) return [];
+	const selected = selectWorldComponentsForConnectorView( connector, manifest, camera, viewOptions );
+	const staticComponents = selected.filter( component => component.type === 'elsemesh.static-model-instance-set/1' );
+	if ( staticComponents.length <= maxStaticModelComponents ) return selected;
+	const assets = new Map( ( manifest.assets || [] ).map( asset => [ asset.id, asset.priority ] ) );
+	const unbounded = staticComponents.filter( component => ! component.streamingBounds );
+	const bounded = staticComponents.filter( component => component.streamingBounds ).map( component => {
+		const bounds = component.streamingBounds;
+		const dx = bounds.center[ 0 ] - camera.position.x, dy = bounds.center[ 1 ] - camera.position.y, dz = bounds.center[ 2 ] - camera.position.z;
+		const distance = Math.hypot( dx, dy, dz );
+		const radius = bounds.radius;
+		const screenBenefit = distance <= radius ? Infinity : radius * Math.abs( camera.projectionMatrix.elements[ 5 ] ) / Math.sqrt( distance * distance - radius * radius );
+		return { component, rank: VIEW_RANK[ worldComponentPriority( component, assets ) ] ?? VIEW_RANK.visible, distance, screenBenefit };
+	} );
+	bounded.sort( ( a, b ) => a.rank - b.rank
+		|| ( a.screenBenefit === b.screenBenefit ? 0 : a.screenBenefit > b.screenBenefit ? -1 : 1 )
+		|| a.distance - b.distance || a.component.id.localeCompare( b.component.id ) );
+	const selectedIDs = new Set( [ ...unbounded, ...bounded.slice( 0, Math.max( 0, maxStaticModelComponents - unbounded.length ) ).map( entry => entry.component ) ].map( component => component.id ) );
+	return selected.filter( component => component.type !== 'elsemesh.static-model-instance-set/1' || selectedIDs.has( component.id ) );
 }
 
 // Let a player enter once the entry view has at least one coarse static model.

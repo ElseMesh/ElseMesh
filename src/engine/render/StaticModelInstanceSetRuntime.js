@@ -265,7 +265,10 @@ export class StaticModelInstanceSetRuntime {
 		} );
 		for ( const { modelIndex, level, key, loaded, projectedRadius, distanceMeters, centerDistanceMeters } of candidates ) {
 			this.retryAfter.delete( key );
-			const pending = Promise.resolve().then( () => this.loadLOD( modelIndex, level, this.loadController.signal, { distanceMeters, centerDistanceMeters, screenBenefit: projectedRadius } ) ).then( () => {
+			const pending = Promise.resolve().then( () => this.loadLOD( modelIndex, level, this.loadController.signal, {
+				distanceMeters, centerDistanceMeters, screenBenefit: projectedRadius,
+				coarse: level === this.document.models[ modelIndex ].lods.length - 1,
+			} ) ).then( () => {
 				if ( ! this.disposed ) {
 					loaded.add( level );
 					this._plannerDirty = true;

@@ -78,7 +78,7 @@ import { worldSpawnCandidates, worldSpawnCollisionObjectIDs } from './network/Wo
 import { updateWorldPackageLOD, appendWorldPackageAssets, createWorldPackageRoot, disposeWorldPackage, loadWorldPackage, projectedBoundsScreenFraction, registerWorldPackageCollisions, replaceWorldSourceCollisions, setWorldPackageProgressiveAsset, unloadWorldPackageComponents, unloadWorldPackageObjects, unregisterWorldPackageCollisions } from './network/WorldPackage.js';
 import { createBundledWorldAssetConnector, loadWorldComponentAssets } from './network/WorldComponentAssets.js';
 import { createWorldBehaviorExtensions, dispatchLatestWorldBehaviorExtensionEvent, dispatchWorldBehaviorExtensionEvent, dispatchWorldInputExtensionEvent, dispatchWorldBehaviorHooks, resolveWorldAmbientAudioGains, WORLD_EXTENSION_EVENT_ACTIVATED, WORLD_EXTENSION_EVENT_FRAME } from './network/WorldBehaviorRegistry.js';
-import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldObjectsForConnectorView, selectWorldObjectsForView, transformBoundsCenter } from './network/WorldStreaming.js';
+import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldEntryComponentsForConnectorView, selectWorldObjectsForConnectorView, selectWorldObjectsForView, transformBoundsCenter } from './network/WorldStreaming.js';
 import { portalRouteFromPosition, crossedPortalPlane, mapPortalPlayerState, mapPortalVehicleState, mapPortalPosition } from './network/PortalHandoff.js';
 import { portalAudioProximityGain } from './network/PortalAudio.js';
 import { matchingPortalAgreement } from './network/PortalAgreement.js';
@@ -788,7 +788,11 @@ export class App {
 			const initialObjects = connector.dynamicRegions
 				? selectLocalRegionEntryObjects( connector, connector.manifest, selectedObjects, this.camera )
 				: selectedObjects;
-			const initialComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxPriority: 'background' } ).filter( ( component ) => this.vegetationEnabled || ! isVegetationWorldComponent( component ) );
+			const initialComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, {
+				nearbyDistance: 0,
+				maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
+				maxPriority: 'background',
+			} ).filter( ( component ) => this.vegetationEnabled || ! isVegetationWorldComponent( component ) );
 			const initialObjectIDs = new Set( initialObjects.map( ( object ) => object.id ) );
 			if ( ! connector.dynamicRegions ) for ( const objectID of connector.initialRegionCellObjectIDs || [] ) initialObjectIDs.add( objectID );
 			if ( ! connector.dynamicRegions ) {
@@ -1010,7 +1014,7 @@ export class App {
 			for ( const objectID of worldSpawnCollisionObjectIDs( connector.manifest, spawn, connector.manifest.rules.spawnRadius, connector.manifest.rules.playerCapsule ) ) initialObjectIDs.add( objectID );
 		}
 		const assetIDs = new Set( connector.manifest.objects.filter( object => initialObjectIDs.has( object.id ) && object.assetId ).map( object => object.assetId ) );
-		const initialComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
+		const initialComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, {
 			nearbyDistance: 0,
 			maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 			maxPriority: 'background',
@@ -1623,7 +1627,7 @@ export class App {
 		const loaded = worldPackage.loadedObjects || new Set();
 		const visibleObjects = selectWorldObjectsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxDistance, maxPriority: 'background' } );
 		if ( visibleObjects.some( object => ! object.collisionPayload && object.assetId && ! loaded.has( object.id ) ) ) return false;
-		const visibleComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxDistance, maxPriority: 'background' } );
+		const visibleComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxDistance, maxPriority: 'background' } );
 		const installed = root.userData.installedWorldComponentIDs || new Set();
 		const runtimes = root.userData.worldComponentRuntimes || new Map();
 		return ! visibleComponents.some( component => {
@@ -1655,7 +1659,7 @@ export class App {
 			this.updateWorldComponents( root, 0, this.camera );
 			if ( reportProgress ) {
 				const installed = root.userData.installedWorldComponentIDs || new Set();
-				const visibleStaticComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
+				const visibleStaticComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, {
 					nearbyDistance: 0,
 					maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 					maxPriority: 'background',

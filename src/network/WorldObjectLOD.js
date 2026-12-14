@@ -128,11 +128,14 @@ function normalizePriority(priority) {
   distanceMeters: Number.isFinite(priority.distanceMeters) ? Math.max(0, priority.distanceMeters) : Infinity,
   centerDistanceMeters: Number.isFinite(priority.centerDistanceMeters) ? Math.max(0, priority.centerDistanceMeters) : Infinity,
   screenBenefit: Number.isFinite(priority.screenBenefit) ? priority.screenBenefit : 0,
+  coarse: priority.coarse === true,
  };
- return { distanceMeters: Infinity, centerDistanceMeters: Infinity, screenBenefit: 0 };
+ return { distanceMeters: Infinity, centerDistanceMeters: Infinity, screenBenefit: 0, coarse: false };
 }
 
 function comparePriority(a,b) {
+ if ( a.coarse !== b.coarse ) return a.coarse ? -1 : 1;
+ if ( a.coarse && a.screenBenefit !== b.screenBenefit ) return b.screenBenefit > a.screenBenefit ? 1 : -1;
  if ( a.distanceMeters < b.distanceMeters ) return -1;
  if ( a.distanceMeters > b.distanceMeters ) return 1;
  if ( a.centerDistanceMeters < b.centerDistanceMeters ) return -1;

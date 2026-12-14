@@ -51,7 +51,7 @@ import { SHORE_BEACH_SLOPE, SHORE_SWASH_UP, SHORE_SWASH_DOWN, SHORE_SWASH_OVERSH
 import { mulberry32 } from '../util/Noise.js';
 import { HeightfieldTerrainData } from '../world/HeightfieldTerrainData.js';
 import { worldComponentRuntimeRecord, worldEntryPointPose, worldSpawnPose } from '../network/WorldSource.js';
-import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldObjectsForConnectorView, transformBoundsCenter } from '../network/WorldStreaming.js';
+import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldEntryComponentsForConnectorView, selectWorldObjectsForConnectorView, transformBoundsCenter } from '../network/WorldStreaming.js';
 import { collisionLookaheadDistance } from '../network/CollisionFrontier.js';
 import { localRegionStartupDistanceMeters, selectLocalRegionEntryObjects, selectLocalRegionStartupObjects } from '../network/LocalRegionStartup.js';
 import { registerWorldPackageCollisionPayload, replaceWorldSourceCollisions } from '../network/WorldPackage.js';
@@ -1660,7 +1660,7 @@ export class WebGLFallback {
 			await this.connector.ensureCellsForCamera?.( this.camera, { maxViewDistanceMeters: localRegionStartupDistanceMeters( this.connector ) } );
 			const selectedObjects = selectLocalRegionStartupObjects( this.connector, manifest, this.camera, localSpawn );
 			const initialObjects = selectLocalRegionEntryObjects( this.connector, manifest, selectedObjects, this.camera );
-			const initialComponents = selectWorldComponentsForConnectorView( this.connector, manifest, this.camera, {
+			const initialComponents = selectWorldEntryComponentsForConnectorView( this.connector, manifest, this.camera, {
 				nearbyDistance: 0,
 				maxDistance: localRegionStartupDistanceMeters( this.connector ),
 				maxPriority: 'background',
@@ -2476,7 +2476,7 @@ export class WebGLFallback {
 		while ( connector === this.connector && ! connector.closed && ! this.hostedCoarseCoverageReady ) {
 			this._updateHostedCoarseCoverage();
 			updateWorldComponentRuntimes( this.hostedComponentRuntimes?.values?.(), 0, this.camera, this.player, 0 );
-			const visibleComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
+			const visibleComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, {
 				nearbyDistance: 0,
 				maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 				maxPriority: 'background',
@@ -2484,7 +2484,7 @@ export class WebGLFallback {
 				&& ( this.app.vegetationEnabled || ! isVegetationWorldComponent( component ) )
 				&& ( worldComponentBackendAdapter( this.engine.backend, component.type ) || worldComponentBackendBatchAdapter( this.engine.backend, component.type ) ) );
 			if ( hasEntryWorldCoarseCoverage( visibleComponents, this.hostedInstalledComponentIDs || new Set(), this.hostedComponentRuntimes || new Map() ) ) return;
-			const visibleStaticComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
+			const visibleStaticComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, {
 				nearbyDistance: 0,
 				maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 				maxPriority: 'background',

@@ -209,3 +209,12 @@ const nearContainingBound = overlappingBoundsQueue.run( overlappingSignal.signal
 await Promise.all( [ farContainingBound, nearContainingBound ] );
 assert.deepEqual( overlappingOrder, [ 'near bench', 'far wall furniture' ], 'center distance breaks ties when overlapping coarse bounds both have zero surface distance' );
 console.log('LOD queue breaks clamped surface-distance ties by bound-center distance');
+
+const entryCoverageQueue = new LODLoadQueue( 1, { deferStart: true } ), entryCoverageOrder = [];
+const entryCoverageSignal = new AbortController();
+const nearSmallCoarse = entryCoverageQueue.run( entryCoverageSignal.signal, () => entryCoverageOrder.push( 'near small prop' ), { coarse: true, distanceMeters: 1, screenBenefit: 0.1 } );
+const farLargeCoarse = entryCoverageQueue.run( entryCoverageSignal.signal, () => entryCoverageOrder.push( 'large entry structure' ), { coarse: true, distanceMeters: 20, screenBenefit: 2 } );
+const nearbyRefinementAfterCoarse = entryCoverageQueue.run( entryCoverageSignal.signal, () => entryCoverageOrder.push( 'near detail' ), { distanceMeters: 0, screenBenefit: 10 } );
+await Promise.all( [ nearSmallCoarse, farLargeCoarse, nearbyRefinementAfterCoarse ] );
+assert.deepEqual( entryCoverageOrder, [ 'large entry structure', 'near small prop', 'near detail' ], 'coarse entry silhouettes load by screen benefit before refinements' );
+console.log( 'Coarse entry coverage prioritizes the largest screen-space models first' );
