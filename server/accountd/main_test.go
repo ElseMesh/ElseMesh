@@ -372,6 +372,7 @@ func TestTelegramOIDCFlowSuccessAndStateReplay(t *testing.T) {
 	mux.HandleFunc("GET /api/challenge", b.handleChallenge)
 	mux.HandleFunc("POST /api/auth/telegram/start", b.handleTelegramStart)
 	mux.HandleFunc("POST /api/auth/telegram/callback", b.handleTelegramCallback)
+	mux.HandleFunc("GET /api/world-identity", b.handleWorldIdentity)
 	server := httptest.NewServer(b.cors(mux))
 	defer server.Close()
 
@@ -417,7 +418,12 @@ func TestTelegramOIDCFlowSuccessAndStateReplay(t *testing.T) {
 	if params.Get("client_id") != "telegram-client" || params.Get("redirect_uri") != telegramRedirectURI || params.Get("response_type") != "code" || params.Get("code_challenge_method") != "S256" || codeChallenge != base64.RawURLEncoding.EncodeToString(digest[:]) || nonce == "" {
 		t.Fatalf("incorrect Telegram authorization URL: %s", authorizationURL)
 	}
-	idToken = signJWT(t, key, "tg-key", map[string]any{"iss": "https://oauth.telegram.org", "aud": "telegram-client", "sub": "stable-telegram-sub", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": nonce})
+	const telegramPhone = "+351912345678"
+	idToken = signJWT(t, key, "tg-key", map[string]any{
+		"iss": "https://oauth.telegram.org", "aud": "telegram-client", "sub": "stable-telegram-sub",
+		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": nonce,
+		"preferred_username": "Alice_123", "phone_number": telegramPhone, "phone_number_verified": true,
+	})
 	callbackBody := telegramCallbackRequest{Code: "one-time-code", State: state}
 	callback := postJSON(t, server.URL+"/api/auth/telegram/callback", "https://elsemesh.org", "", callbackBody)
 	if callback.Code != http.StatusOK {
@@ -429,6 +435,36 @@ func TestTelegramOIDCFlowSuccessAndStateReplay(t *testing.T) {
 	}
 	if got := store.keys(accountIDForProviderSubject("telegram", "stable-telegram-sub")); len(got) != 1 || got[0] != sessionResult.AccountKeyFingerprint {
 		t.Fatalf("Telegram account key not bound: %v", got)
+	}
+	worldID := "elsemesh:telegram-identity-test"
+	identityResponse := doRequest(
+		t,
+		server.URL+"/api/world-identity?worldId="+url.QueryEscape(worldID),
+		http.MethodGet,
+		"https://elsemesh.org",
+		"Bearer "+sessionResult.SessionToken,
+		nil,
+	)
+	var identity worldIdentityResponse
+	if identityResponse.Code != http.StatusOK || json.Unmarshal(identityResponse.Body.Bytes(), &identity) != nil ||
+		identity.WorldID != worldID {
+		t.Fatalf("Telegram world identity status=%d body=%s", identityResponse.Code, identityResponse.Body.String())
+	}
+	wantIdentifiers := []worldidentity.Identifier{
+		{Provider: "telegram", Kind: "sub", Value: "stable-telegram-sub"},
+		{Provider: "telegram", Kind: "username", Value: "alice_123"},
+		{Provider: "telegram", Kind: "phone", Value: telegramPhone},
+	}
+	for _, identifier := range wantIdentifiers {
+		wantHash, err := worldidentity.Hash(worldID, identifier)
+		if err != nil || !slices.Contains(identity.Identifiers, wantHash) {
+			t.Errorf("verified Telegram %s claim was not returned as a world-scoped hash: %+v err=%v", identifier.Kind, identity, err)
+		}
+	}
+	for _, rawIdentifier := range []string{"stable-telegram-sub", "alice_123", telegramPhone} {
+		if strings.Contains(identityResponse.Body.String(), rawIdentifier) {
+			t.Errorf("Telegram response exposed raw identifier %q instead of its world-scoped hash", rawIdentifier)
+		}
 	}
 	replay := postJSON(t, server.URL+"/api/auth/telegram/callback", "https://elsemesh.org", "", callbackBody)
 	if replay.Code != http.StatusUnauthorized {
