@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Euler, PerspectiveCamera } from '../src/engine/index.js';
 import { LocalRegionConnector } from '../src/network/LocalRegionConnector.js';
-import { selectLocalRegionStreamingObjects } from '../src/network/LocalRegionStartup.js';
+import { localRegionStartupDistanceMeters, selectLocalRegionStreamingObjects } from '../src/network/LocalRegionStartup.js';
 import { selectWorldComponentsForConnectorView } from '../src/network/WorldStreaming.js';
 
 const requestedCells = [];
@@ -11,7 +11,7 @@ const descriptor = {
 	entrySelection: {
 		entryPointActionLabel: 'Enter', entryPointPrompt: 'Enter the room?', choices: [ { id: 'start', label: 'Start' } ],
 		previewSpawn: { position: [ 0, 8.62, 90 ], yaw: 180, pitch: - 0.1 },
-		previewRegion: { cellSizeMeters: 8, maxViewDistanceMeters: 64 },
+		previewRegion: { regionIds: [ 'hall' ], cellSizeMeters: 8, maxViewDistanceMeters: 64 },
 	},
 };
 const collisionSourceInventory = {
@@ -46,8 +46,12 @@ try {
 	const camera = new PerspectiveCamera( 60, 1.8, 0.1, 1000 );
 	camera.position.set( 0, 8.62, 90 );
 	camera.quaternion.setFromEuler( new Euler( - 0.1, Math.PI, 0, 'YXZ' ) );
+	const entryDistance = localRegionStartupDistanceMeters( connector );
+	await connector.ensureCellsForCamera( camera, { maxViewDistanceMeters: entryDistance } );
+	const entryCellCount = requestedCells.length;
+	assert.ok( entryCellCount >= collisionLookaheadCellCount, 'near-entry camera discovery preserves spawn and movement-frontier cells' );
 	await connector.ensureCellsForCamera( camera );
-	assert.ok( requestedCells.length > collisionLookaheadCellCount, 'camera-frustum discovery indexes visible cells outside the collision lookahead' );
+	assert.ok( requestedCells.length > entryCellCount, 'full camera-frustum discovery can add farther cells after entry' );
 
 	const visibleManifest = {
 		assets: [],

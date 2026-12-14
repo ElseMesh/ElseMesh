@@ -53,7 +53,7 @@ import { HeightfieldTerrainData } from '../world/HeightfieldTerrainData.js';
 import { worldComponentRuntimeRecord, worldEntryPointPose, worldSpawnPose } from '../network/WorldSource.js';
 import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldObjectsForConnectorView, transformBoundsCenter } from '../network/WorldStreaming.js';
 import { collisionLookaheadDistance } from '../network/CollisionFrontier.js';
-import { selectLocalRegionEntryObjects, selectLocalRegionStartupObjects } from '../network/LocalRegionStartup.js';
+import { localRegionStartupDistanceMeters, selectLocalRegionEntryObjects, selectLocalRegionStartupObjects } from '../network/LocalRegionStartup.js';
 import { registerWorldPackageCollisionPayload, replaceWorldSourceCollisions } from '../network/WorldPackage.js';
 import { chooseWorldAdmission, selectedWorldAppearance } from '../ui/WorldEntryPointPicker.js';
 import { worldSpawnCandidates } from '../network/WorldSpawn.js';
@@ -1657,12 +1657,12 @@ export class WebGLFallback {
 				const walkFrontier = spawnFoot.clone().addScaledVector( forward, lookahead );
 				await this.connector.ensureCellsForView?.( spawnFoot, walkFrontier );
 			}
-			await this.connector.ensureCellsForCamera?.( this.camera );
+			await this.connector.ensureCellsForCamera?.( this.camera, { maxViewDistanceMeters: localRegionStartupDistanceMeters( this.connector ) } );
 			const selectedObjects = selectLocalRegionStartupObjects( this.connector, manifest, this.camera, localSpawn );
 			const initialObjects = selectLocalRegionEntryObjects( this.connector, manifest, selectedObjects, this.camera );
 			const initialComponents = selectWorldComponentsForConnectorView( this.connector, manifest, this.camera, {
 				nearbyDistance: 0,
-				maxDistance: this.connector.maxViewDistanceMeters,
+				maxDistance: localRegionStartupDistanceMeters( this.connector ),
 				maxPriority: 'background',
 			} ).filter( component => this.app.vegetationEnabled || ! isVegetationWorldComponent( component ) );
 			const initialComponentIDs = new Set( initialComponents.map( component => component.id ) );
@@ -2478,7 +2478,7 @@ export class WebGLFallback {
 			updateWorldComponentRuntimes( this.hostedComponentRuntimes?.values?.(), 0, this.camera, this.player, 0 );
 			const visibleComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
 				nearbyDistance: 0,
-				maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,
+				maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 				maxPriority: 'background',
 			} ).filter( component => worldComponentAssetIDs( component ).length
 				&& ( this.app.vegetationEnabled || ! isVegetationWorldComponent( component ) )
@@ -2486,7 +2486,7 @@ export class WebGLFallback {
 			if ( hasEntryWorldCoarseCoverage( visibleComponents, this.hostedInstalledComponentIDs || new Set(), this.hostedComponentRuntimes || new Map() ) ) return;
 			const visibleStaticComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
 				nearbyDistance: 0,
-				maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,
+				maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 				maxPriority: 'background',
 			} ).filter( component => component.type === 'elsemesh.static-model-instance-set/1'
 				&& component.streamingBounds && worldComponentAssetIDs( component ).length

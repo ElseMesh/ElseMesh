@@ -647,16 +647,17 @@ export class LocalRegionConnector {
 		return this.ensureCells( [ ...requested ].map( cell => cell.split( ',' ).map( Number ) ), { purpose: 'collision', signal } );
 	}
 
-	ensureCellsForCamera( camera, { signal } = {} ) {
+	ensureCellsForCamera( camera, { signal, maxViewDistanceMeters = this.maxViewDistanceMeters } = {} ) {
 		if ( ! this.cellSizeMeters || ! this.manifest ) return Promise.resolve( this.manifest );
-		const cells = worldViewCellCoordinates( camera, this.cellSizeMeters, this.maxViewDistanceMeters );
+		requireValue( Number.isFinite( maxViewDistanceMeters ) && maxViewDistanceMeters > 0 && maxViewDistanceMeters <= this.maxViewDistanceMeters, 'Local region camera distance is invalid' );
+		const cells = worldViewCellCoordinates( camera, this.cellSizeMeters, maxViewDistanceMeters );
 		if ( cells.length === 0 ) return Promise.resolve( this.manifest );
 		const previousKnownCells = this.knownCells.size;
 		return this.ensureCells( cells, { signal, purpose: 'view' } ).then( manifest => {
 			const indexedCells = this.knownCells.size - previousKnownCells;
 			if ( indexedCells > 0 && this.regionDiagnostics ) console.info( 'ElseMesh local-region camera cells indexed:', JSON.stringify( {
 				frustumCells: cells.length, newlyIndexedCells: indexedCells,
-				cellSizeMeters: this.cellSizeMeters, maxViewDistanceMeters: this.maxViewDistanceMeters,
+				cellSizeMeters: this.cellSizeMeters, maxViewDistanceMeters,
 			} ) );
 			return manifest;
 		} );

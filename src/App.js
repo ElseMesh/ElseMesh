@@ -67,7 +67,7 @@ import { Group } from './engine/scene/Group.js';
 import { WorldConnector, worldLinkFromLocation } from './network/WorldConnector.js';
 import { loadWorldPackageProviders } from './network/WorldProviderLoader.js';
 import { LocalRegionConnector } from './network/LocalRegionConnector.js';
-import { selectLocalRegionEntryObjects, selectLocalRegionStartupObjects, selectLocalRegionStreamingObjects } from './network/LocalRegionStartup.js';
+import { localRegionStartupDistanceMeters, selectLocalRegionEntryObjects, selectLocalRegionStartupObjects, selectLocalRegionStreamingObjects } from './network/LocalRegionStartup.js';
 import { collisionLookaheadDistance } from './network/CollisionFrontier.js';
 import { rememberWorldVisit } from './network/WorldLauncher.js';
 import { avatarPolicy, movementProfileSelection, worldHasWater, worldSeaLevel } from './network/WorldRules.js';
@@ -994,7 +994,7 @@ export class App {
 		}
 		if ( connector.dynamicRegions ) {
 			await connector.ensureCellsForView?.( this.player.position, this.player.position );
-			await connector.ensureCellsForCamera?.( this.camera );
+			await connector.ensureCellsForCamera?.( this.camera, { maxViewDistanceMeters: localRegionStartupDistanceMeters( connector ) } );
 		}
 
 		await progress( 0.34, 'Loading visible world assets…', 0.58, 'world' );
@@ -1010,7 +1010,11 @@ export class App {
 			for ( const objectID of worldSpawnCollisionObjectIDs( connector.manifest, spawn, connector.manifest.rules.spawnRadius, connector.manifest.rules.playerCapsule ) ) initialObjectIDs.add( objectID );
 		}
 		const assetIDs = new Set( connector.manifest.objects.filter( object => initialObjectIDs.has( object.id ) && object.assetId ).map( object => object.assetId ) );
-		const initialComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxPriority: 'background' } );
+		const initialComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
+			nearbyDistance: 0,
+			maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
+			maxPriority: 'background',
+		} );
 		const initialComponentIDs = new Set( initialComponents.map( component => component.id ) );
 		const retainAssetIDs = new Set();
 		for ( const component of initialComponents ) {
@@ -1632,7 +1636,7 @@ export class App {
 	hasEntryWorldCoarseCoverage( connector, root ) {
 		const worldPackage = root.userData.worldPackage;
 		if ( ! worldPackage ) return false;
-		const maxDistance = connector.dynamicRegions ? connector.maxViewDistanceMeters : 500;
+		const maxDistance = connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500;
 		const loaded = worldPackage.loadedObjects || new Set();
 		const visibleObjects = selectWorldObjectsForConnectorView( connector, connector.manifest, this.camera, { nearbyDistance: 0, maxDistance, maxPriority: 'background' } );
 		if ( visibleObjects.some( object => ! object.collisionPayload && object.assetId && ! loaded.has( object.id ) ) ) return false;
@@ -1653,7 +1657,7 @@ export class App {
 				const installed = root.userData.installedWorldComponentIDs || new Set();
 				const visibleStaticComponents = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera, {
 					nearbyDistance: 0,
-				maxDistance: connector.dynamicRegions ? connector.maxViewDistanceMeters : 500,
+					maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 					maxPriority: 'background',
 				} ).filter( component => component.type === 'elsemesh.static-model-instance-set/1'
 					&& component.streamingBounds && componentAssetIDs( component ).length && installed.has( component.id ) );
