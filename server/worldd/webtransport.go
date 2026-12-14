@@ -17,6 +17,14 @@ const maxGatewayMessageBytes = 64 << 10
 var errInvalidGatewayMessage = errors.New("invalid gateway message")
 
 func (d *daemon) handleBrowserWebTransport(w http.ResponseWriter, r *http.Request, server *webtransport.Server) {
+	client := requestClientKey(r)
+	limits := d.gatewayLimitState()
+	if !limits.reserveConnection(client, time.Now()) {
+		http.Error(w, "world gateway is busy", http.StatusTooManyRequests)
+		return
+	}
+	defer limits.releaseConnection(client)
+
 	session, err := server.Upgrade(w, r)
 	if err != nil {
 		return
@@ -55,14 +63,23 @@ func (d *daemon) handleBrowserWebTransport(w http.ResponseWriter, r *http.Reques
 	// ghost and expiry processing; explicit presence.leave still removes it.
 	var requests sync.WaitGroup
 	defer requests.Wait()
+	requestSlots := make(chan struct{}, 3)
 	for {
 		stream, err := session.AcceptStream(session.Context())
 		if err != nil {
 			return
 		}
+		select {
+		case requestSlots <- struct{}{}:
+		default:
+			_ = json.NewEncoder(stream).Encode(map[string]string{"type": "error", "code": "server_busy"})
+			_ = stream.Close()
+			continue
+		}
 		requests.Add(1)
 		go func() {
 			defer requests.Done()
+			defer func() { <-requestSlots }()
 			d.handleBrowserWebTransportRequest(session.Context(), stream, first.WorldID, first.TargetPeerID, presenceSession)
 		}()
 	}

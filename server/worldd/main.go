@@ -1570,10 +1570,9 @@ func zeroTierGatewayURL(addresses []net.IP, port int) string {
 
 func privateZeroTierAddress(address net.IP) bool {
 	if ipv4 := address.To4(); ipv4 != nil {
-		return ipv4[0] == 10 || ipv4[0] == 192 && ipv4[1] == 168 || ipv4[0] == 172 && ipv4[1] >= 16 && ipv4[1] <= 31 || ipv4[0] == 100 && ipv4[1] >= 64 && ipv4[1] <= 127
+		return ipv4[0] == 172 && ipv4[1] == 22
 	}
-	ipv6 := address.To16()
-	return ipv6 != nil && ipv6[0]&0xfe == 0xfc
+	return false
 }
 
 func (d *daemon) publishDirectory() {

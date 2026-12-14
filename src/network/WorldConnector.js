@@ -1409,10 +1409,7 @@ export function validZeroTierGateway( value ) {
 		if ( gateway.protocol !== 'http:' || ! gateway.port || gateway.username || gateway.password || ! [ '', '/' ].includes( gateway.pathname ) || gateway.search || gateway.hash ) return false;
 		const hostname = gateway.hostname.replace( /^\[|\]$/g, '' ).toLowerCase();
 		const ipv4 = hostname.split( '.' ).map( Number );
-		if ( ipv4.length === 4 && ipv4.every( ( octet ) => Number.isInteger( octet ) && octet >= 0 && octet <= 255 ) ) {
-			return ipv4[ 0 ] === 10 || ipv4[ 0 ] === 192 && ipv4[ 1 ] === 168 || ipv4[ 0 ] === 172 && ipv4[ 1 ] >= 16 && ipv4[ 1 ] <= 31 || ipv4[ 0 ] === 100 && ipv4[ 1 ] >= 64 && ipv4[ 1 ] <= 127;
-		}
-		return /^f[cd][0-9a-f]{2}:/i.test( hostname );
+		return ipv4.length === 4 && ipv4.every( ( octet ) => Number.isInteger( octet ) && octet >= 0 && octet <= 255 ) && ipv4[ 0 ] === 172 && ipv4[ 1 ] === 22;
 	} catch {
 		return false;
 	}

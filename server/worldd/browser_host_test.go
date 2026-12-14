@@ -8,12 +8,29 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/libp2p/go-libp2p/core/peer"
 )
+
+func TestBrowserHostRejectsWhenSharedGatewayConnectionLimitIsFull(t *testing.T) {
+	d := &daemon{}
+	for i := 0; i < maxBrowserGatewayConnectionsPerIP; i++ {
+		if !d.gatewayLimitState().reserveConnection("127.0.0.1", time.Now()) {
+			t.Fatal("could not fill test connection limit")
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(d.handleBrowserHost))
+	defer server.Close()
+	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "/browser-host"
+	_, response, err := websocket.DefaultDialer.Dial(endpoint, nil)
+	if err == nil || response == nil || response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("browser-host handshake status=%v err=%v; want HTTP 429", response, err)
+	}
+}
 
 func TestVerifyBrowserHostRegistrationBindsFreshOwnerProof(t *testing.T) {
 	ownerKey := testKey(t)

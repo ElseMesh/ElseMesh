@@ -86,6 +86,14 @@ func verifyBrowserHostRegistration(frame browserHostFrame, nonce string, now tim
 }
 
 func (d *daemon) handleBrowserHost(w http.ResponseWriter, r *http.Request) {
+	client := requestClientKey(r)
+	limits := d.gatewayLimitState()
+	if !limits.reserveConnection(client, time.Now()) {
+		http.Error(w, "world gateway is busy", http.StatusTooManyRequests)
+		return
+	}
+	defer limits.releaseConnection(client)
+
 	upgrader := websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(request *http.Request) bool {
 		return browserGatewayOriginAllowed(request.Header.Get("Origin"), request.Host, request.TLS != nil, d.allowedBrowserOrigins)
 	}}

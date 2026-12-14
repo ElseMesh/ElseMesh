@@ -154,6 +154,15 @@ func TestBrowserWebTransportGatewayServesSignedManifest(t *testing.T) {
 	if left.Type != "presence" || len(left.Players) != 1 || left.Players[0].ID != snapshot.PlayerID {
 		t.Fatalf("WebTransport leave removed wrong player: %+v", left)
 	}
+	for i := 1; i < maxBrowserGatewayConnectionsPerIP; i++ {
+		if !d.gatewayLimitState().reserveConnection("127.0.0.1", time.Now()) {
+			t.Fatal("could not fill test WebTransport connection limit")
+		}
+	}
+	_, limitedResponse, limitedErr := dialer.Dial(ctx, endpoint, nil)
+	if limitedErr == nil || limitedResponse == nil || limitedResponse.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("WebTransport handshake status=%v err=%v; want HTTP 429", limitedResponse, limitedErr)
+	}
 
 }
 

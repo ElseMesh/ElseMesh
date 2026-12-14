@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { createWorldInviteURL, WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
+import { createWorldInviteURL, validZeroTierGateway, WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
 
 globalThis.crypto ||= webcrypto;
+assert.equal( validZeroTierGateway( 'http://172.22.20.4:43127' ), true, 'ElseMesh ZeroTier IPv4 gateways are accepted' );
+for ( const address of [ 'http://10.147.20.4:43127', 'http://172.23.20.4:43127', 'http://192.168.1.2:43127', 'http://[fd00::1]:43127' ] ) {
+	assert.equal( validZeroTierGateway( address ), false, `${address} is outside the configured ElseMesh ZeroTier range` );
+}
 let localNetworkPermission = 'granted';
 let localNetworkPermissionWaitMs = 0;
 const localNetworkPermissionStatus = new EventTarget();
@@ -69,7 +73,7 @@ for ( const [ id, gateway ] of [ [ first, 'https://offline.example' ], [ second,
 const zeroTierProvider = await signedDocument( 'elsemesh.node/1', {
 	protocol: 'elsemesh.node/1', nodeId: second.peerId, gateway: 'https://online.example',
 	worldIds: [ 'elsemesh:directory-test' ], zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-	zeroTierGateway: 'http://10.147.20.4:43127', issuedAt: now, expiresAt: now + 600,
+	zeroTierGateway: 'http://172.22.20.4:43127', issuedAt: now, expiresAt: now + 600,
 }, second );
 const assetBytes = new Map( [ [ 'mesh', new Uint8Array( [ 17, 29, 43, 61 ] ) ], [ 'texture', new Uint8Array( [ 5, 11, 23, 47, 89 ] ) ] ] );
 const assetIDs = new Map();
@@ -127,12 +131,12 @@ globalThis.WebSocket = class extends EventTarget {
 	constructor( url ) {
 		super();
 		this.url = String( url );
-		if ( this.url.includes( '10.147.20.' ) ) directGatewayAttempts.push( this.url );
+		if ( this.url.includes( '172.22.20.' ) ) directGatewayAttempts.push( this.url );
 		this.targetPeerId = '';
 		this.readyState = WebSocket.CONNECTING;
 		queueMicrotask( () => {
-			if ( this.url.includes( '10.147.20.4' ) && privateGatewayHangs ) return;
-			if ( this.url.includes( 'offline.example' ) && ! failoverProviderReachable || this.url.includes( '10.147.20.4' ) && ! privateGatewayReachable ) emit( this, 'error' );
+			if ( this.url.includes( '172.22.20.4' ) && privateGatewayHangs ) return;
+			if ( this.url.includes( 'offline.example' ) && ! failoverProviderReachable || this.url.includes( '172.22.20.4' ) && ! privateGatewayReachable ) emit( this, 'error' );
 			else { this.readyState = WebSocket.OPEN; emit( this, 'open' ); }
 		} );
 	}
@@ -140,7 +144,7 @@ globalThis.WebSocket = class extends EventTarget {
 		const request = JSON.parse( value );
 		if ( request.type === 'connect' ) {
 			this.targetPeerId = request.targetPeerId;
-			if ( this.url.includes( 'offline.example' ) && ! failoverProviderReachable || this.url.includes( '10.147.20.4' ) && ! privateGatewayReachable || request.targetPeerId === first.peerId && ! failoverProviderReachable ) emit( this, 'message', JSON.stringify( { type: 'error', error: 'world_unreachable' } ) );
+			if ( this.url.includes( 'offline.example' ) && ! failoverProviderReachable || this.url.includes( '172.22.20.4' ) && ! privateGatewayReachable || request.targetPeerId === first.peerId && ! failoverProviderReachable ) emit( this, 'message', JSON.stringify( { type: 'error', error: 'world_unreachable' } ) );
 			else emit( this, 'message', JSON.stringify( { type: 'connected', worldId: request.worldId } ) );
 		}
 		else if ( request.type === 'manifest.get' ) emit( this, 'message', JSON.stringify( { type: 'manifest', worldId: request.worldId, requestId: request.requestId, document: manifest, authorityLease } ) );
@@ -189,12 +193,12 @@ try {
 	const zeroTierManifest = await zeroTierConnector.getManifest();
 	assert.equal( zeroTierManifest.worldId, 'elsemesh:directory-test', 'a ZeroTier node locator resolves through its signed provider record to the canonical ThruHold ID' );
 	assert.equal( zeroTierConnector.nodeId, second.peerId, 'ZeroTier lookup selects the signed provider gateway and verifies the world manifest' );
-	assert.equal( zeroTierConnector.gateway, 'http://10.147.20.4:43127', 'after Worker lookup, the browser tries the signed private gateway before the public gateway' );
+	assert.equal( zeroTierConnector.gateway, 'http://172.22.20.4:43127', 'after Worker lookup, the browser tries the signed private gateway before the public gateway' );
 	zeroTierConnector.close();
 	localNetworkPermission = 'denied';
 	const deniedPrivate = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
 	} );
 	const privateProbesBeforeDenied = directNodeRecordRequests;
 	await deniedPrivate.getManifest();
@@ -206,7 +210,7 @@ try {
 	const privateProbesBeforeUnsupported = directNodeRecordRequests;
 	const unsupportedPrivate = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
 	} );
 	await unsupportedPrivate.getManifest();
 	assert.equal( unsupportedPrivate.localNetworkAccessState, 'unsupported', 'browsers without Local Network Access support are identified' );
@@ -218,7 +222,7 @@ try {
 	const privateProbesBeforeDecline = directNodeRecordRequests;
 	const declinedPrivate = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
 		requestLocalNetworkAccess: () => null,
 	} );
 	await declinedPrivate.getManifest();
@@ -229,12 +233,12 @@ try {
 	let permissionGestureUsed = false;
 	const promptedPrivate = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://10.147.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
 		requestLocalNetworkAccess: attempt => { permissionGestureUsed = true; return attempt(); },
 	} );
 	await promptedPrivate.getManifest();
 	assert.equal( permissionGestureUsed, true, 'the private identity probe is deferred to the explicit local-network permission action' );
-	assert.equal( promptedPrivate.gateway, 'http://10.147.20.4:43127', 'granting local-network permission allows the signed private gateway to be used first' );
+	assert.equal( promptedPrivate.gateway, 'http://172.22.20.4:43127', 'granting local-network permission allows the signed private gateway to be used first' );
 	promptedPrivate.close();
 	localNetworkPermission = 'granted';
 	const zeroTierLookupsBeforeInvite = zeroTierLookups;
@@ -256,17 +260,17 @@ try {
 	resolverInviteConnector.close();
 	assert.throws( () => new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://10.147.20.4:43127', directory: 'https://thruhold.org',
+		zeroTierGateway: 'http://172.22.20.4:43127', directory: 'https://thruhold.org',
 	} ), /signed node record/, 'direct gateway use requires a signed route record' );
-	const unsignedPrivateIPRecord = { ...zeroTierProvider, payload: { ...zeroTierProvider.payload, zeroTierGateway: 'http://10.147.20.99:43127' } };
+	const unsignedPrivateIPRecord = { ...zeroTierProvider, payload: { ...zeroTierProvider.payload, zeroTierGateway: 'http://172.22.20.99:43127' } };
 	const attemptsBeforeTamperedRecord = directGatewayAttempts.length;
 	const tamperedPrivateRoute = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://10.147.20.99:43127', zeroTierNodeRecord: unsignedPrivateIPRecord, directory: 'https://thruhold.org',
+		zeroTierGateway: 'http://172.22.20.99:43127', zeroTierNodeRecord: unsignedPrivateIPRecord, directory: 'https://thruhold.org',
 	} );
 	await tamperedPrivateRoute.getManifest();
-	assert.equal( tamperedPrivateRoute.gateway, 'http://10.147.20.4:43127', 'a tampered direct IP is discarded in favor of the signed Worker route' );
-	assert.equal( directGatewayAttempts.slice( attemptsBeforeTamperedRecord ).some( url => url.includes( '10.147.20.99' ) ), false, 'changing the private IP without updating its provider signature receives no WebSocket request' );
+	assert.equal( tamperedPrivateRoute.gateway, 'http://172.22.20.4:43127', 'a tampered direct IP is discarded in favor of the signed Worker route' );
+	assert.equal( directGatewayAttempts.slice( attemptsBeforeTamperedRecord ).some( url => url.includes( '172.22.20.99' ) ), false, 'changing the private IP without updating its provider signature receives no WebSocket request' );
 	tamperedPrivateRoute.close();
 	const lookupsBeforeWorkerFallback = zeroTierLookups;
 	const httpsGatewayFallback = new WorldConnector( {
@@ -274,7 +278,7 @@ try {
 		nodeId: second.peerId, gateway: 'https://world-host.example', directory: 'https://thruhold.org',
 	} );
 	await httpsGatewayFallback.getManifest();
-	assert.equal( httpsGatewayFallback.gateway, 'http://10.147.20.4:43127', 'the Worker HostID lookup and its signed private gateway take priority over a static invite gateway when the invite has no private gateway' );
+	assert.equal( httpsGatewayFallback.gateway, 'http://172.22.20.4:43127', 'the Worker HostID lookup and its signed private gateway take priority over a static invite gateway when the invite has no private gateway' );
 	assert.equal( zeroTierLookups, lookupsBeforeWorkerFallback + 1, 'the resolver is queried before trying a static invite gateway when the private route was not included in the invite' );
 	httpsGatewayFallback.close();
 	const directThenResolver = new WorldConnector( {
@@ -283,7 +287,7 @@ try {
 	} );
 	await directThenResolver.getManifest();
 	assert.equal( directThenResolver.nodeId, second.peerId, 'an unreachable invite gateway falls back to the signed ZeroTier HostID resolver result' );
-	assert.equal( directThenResolver.gateway, 'http://10.147.20.4:43127', 'a signed private gateway is attempted before the provider HTTPS gateway after lookup' );
+	assert.equal( directThenResolver.gateway, 'http://172.22.20.4:43127', 'a signed private gateway is attempted before the provider HTTPS gateway after lookup' );
 	assert.equal( zeroTierLookups, lookupsBeforeWorkerFallback + 2, 'the resolver is queried after the direct route fails' );
 	directThenResolver.close();
 	privateGatewayReachable = false;

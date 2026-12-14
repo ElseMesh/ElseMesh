@@ -4,4 +4,4 @@
 
 [submodule "cloudflare/world-resolver"]
 	path = cloudflare/world-resolver
-	url = https://github.com/rebroad/world-resolver.git
+	url = git@github.com:ElseMesh/world-resolver.git
