@@ -131,8 +131,11 @@ challenge signed by the browser key already linked to that identity; an
 unlinked key cannot make an anonymous bearer claim persistent. If that key is
 lost, the previously bound and freshly verified provider identity can
 authorize its replacement. Claims made without a verified provider identity
-expire with the bearer ticket. Invite clients fetch package bytes from worldd
-rather than a public CDN.
+expire with the bearer ticket: both the admission capability and any
+presence-scoped content capability are clamped to that ticket's original
+deadline, so refreshing presence cannot extend access. Linking an identity
+revokes existing bearer-only capabilities immediately. Invite clients fetch
+package bytes from worldd rather than a public CDN.
 Copyright-sensitive assets must not be published at a public CDN URL, since a
 static CDN cannot enforce worldd's identity checks. The account session token
 is sent directly to `worldd` over the existing world connection and is never

@@ -172,10 +172,13 @@ account; a bare world URL does not grant guest access.
 Every hosted world is private by default. `worldd` requires a valid
 24-hour invite content capability before returning the signed
 manifest, package chunks, role state, dynamic regions, or presence. During its
-24-hour window, the bearer ticket itself authorizes admission and package
-delivery. After expiry, `worldd` requires the account identity already bound
-to the claim, or a fresh browser-key proof whose fingerprint was linked to
-that verified identity. Invite clients use `worldd` for package bytes;
+validity window, bearer-issued content capabilities, including those attached
+to an active presence, expire at the ticket's original deadline; presence
+refreshes cannot extend bearer access. Linking a verified identity immediately
+revokes bearer-only capabilities. After ticket expiry, `worldd` requires the
+account identity already bound to the claim, or a fresh browser-key proof
+whose fingerprint was linked to that verified identity. Invite clients use
+`worldd` for package bytes;
 copyright-sensitive assets must not be published to a public CDN that
 cannot enforce the same authorization.
 
