@@ -82,21 +82,25 @@ its Telegram client secret from
 contain the OIDC Client Secret shown in BotFather's Login Widget settings, not
 the separate Bot API token issued when the bot was created. These are value-only
 files (no variable name or quotes), mode `0600`, under directories mode `0700`.
-Explicit `ELSEMESH_*_SECRET` environment variables take precedence. The
-Telegram callback relay is deployed, but the operator still needs to
-configure the Telegram OIDC client ID in `ELSEMESH_TELEGRAM_CLIENT_ID` and
-`public/elsemesh-config.js`. In BotFather, open the bot's **Login Widget** and
-add these two Allowed URLs exactly:
+Explicit `ELSEMESH_*_SECRET` environment variables take precedence. Configure
+the Telegram OIDC client ID as `ELSEMESH_TELEGRAM_CLIENT_ID` in the selected
+world's `accountd` environment. `accountd` returns provider client IDs through
+its public `/api/provider-config` route, and `worldd` proxies that route to the
+connected browser; do not put world-specific IDs in `public/elsemesh-config.js`.
+In BotFather, open the bot's **Login Widget** and add these two Allowed URLs
+exactly:
 
 - `https://elsemesh.org`
 - `https://elsemesh.org/api/auth/telegram/callback`
 
 The second URL is the OIDC redirect URI and is served by the deployed callback
 Worker. This flow uses Login Widget's Allowed URLs; the legacy `/setdomain`
-setting and bot group/privacy settings are not required. The client requests
-only `openid profile`, so no phone-number, messaging, or group permissions are
-needed. Use the Login Widget's Client ID and Client Secret, not the Bot API
-token. Current `worldd` source associates authenticated ZeroTier NodeIDs only
+setting and bot group/privacy settings are not required. The OIDC flow requests
+`openid profile phone` so `accountd` can match a pre-registered phone only when
+Telegram returns it with `phone_number_verified: true`; Telegram may ask the
+visitor to share their number. No messaging or group permissions are needed.
+Use the Login Widget's Client ID and Client Secret, not the Bot API token.
+Current `worldd` source associates authenticated ZeroTier NodeIDs only
 with accepted libzt TCP sockets; UDP/WebRTC paths do not receive this identity
 metadata. The client removes the ticket query
 from browser history after parsing it, and link-preview GETs do not redeem it.
