@@ -17,8 +17,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      ELSEMESH_DEFAULT_WORLD_MODULE: ${{ vars.ELSEMESH_DEFAULT_WORLD_MODULE }}
     steps:
       - uses: actions/checkout@v4
         with:

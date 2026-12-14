@@ -15,13 +15,16 @@ settings. The root client's Vite build stamp comes from the checked-out source
 revision.
 
 The client entry point consumes a virtual `defaultWorldPackage` binding so the
-engine entry does not import a particular world's source. By default no local
-world package is selected. To select one, set
+engine entry does not import a particular world's source. The public GitHub
+Pages build leaves this unset, so the root stays private and asks visitors for
+an invite instead of loading world content without admission. For a local or
+private preview only, set
 `ELSEMESH_DEFAULT_WORLD_DIR=worlds/<world-directory>` in the build environment.
 ElseMesh loads that repository's conventional `default-world-package.js` entry;
 configuration names only the world repository directory. The world choice is
 deployment configuration, and the engine does not name a particular world in
-its source.
+its source. Do not set this option for a public deployment, because the default
+package would be accessible without an invite.
 
 ## Selected ThruHolds
 
