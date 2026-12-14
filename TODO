@@ -1,1 +1,6 @@
-Make content downloadable P2P (i.e. from other visitors)
+**0% done — Browser peer-assisted asset delivery:** explore sharing immutable,
+content-addressed assets between consenting visitors to reduce `worldd` and
+gateway load. Verify each received asset by SHA-256 before use. Respect the
+world's admission policy and copyright cache window (default one month, minimum
+24 hours); do not publish copyright-sensitive content to a permanent public
+cache.
