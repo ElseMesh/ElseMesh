@@ -114,6 +114,7 @@ let leaseReleases = 0;
 const regionCatalogRequests = [];
 let descriptorWorldId = 'elsemesh:bridge-fixture';
 let descriptorRegionIDs = [ 'region-one' ];
+let descriptorSelectedRegionIDs = [ 'region-one' ];
 let descriptorPreviewLayers = [];
 let omitCacheRevision = false;
 const descriptorAvatarOptions = [ { id: 'short-hair', profileId: 'elsemesh.avatar.stock-male/1', label: 'Short hair' } ];
@@ -194,7 +195,7 @@ globalThis.fetch = async ( input, options = {} ) => {
 			movementProfiles: { avatars: { 'elsemesh.avatar.stock-male/1': { stepHeightMeters: 0.6 } } },
 			entryPointPrompt: 'Choose an entry point',
 			previewSpawn: { position: [ 1, 8.62, 9 ], yaw: 0, pitch: - 0.1, basis: 'world-authored camera reference' },
-			previewRegion: { cellSizeMeters: 16, maxViewDistanceMeters: 32, layers: descriptorPreviewLayers, visualComponentPathExclusionsByMap: previewVisualComponentPathExclusions },
+			previewRegion: { regionIds: descriptorSelectedRegionIDs, cellSizeMeters: 16, maxViewDistanceMeters: 32, layers: descriptorPreviewLayers, visualComponentPathExclusionsByMap: previewVisualComponentPathExclusions },
 			previewSupport: { status: 'provisional', position: [ 0, 6.75, 8 ], halfExtents: [ 2, 0.25, 3 ], basis: 'synthetic rendered floor bounds' },
 			choices: descriptorChoices,
 		},
@@ -337,27 +338,32 @@ try {
 		await assert.rejects( invalidIDConnector.getManifest(), /unsupported descriptor/, `dynamic world providers must reject ${worldId}` );
 	}
 	descriptorWorldId = 'elsemesh:bridge-fixture';
-	descriptorRegionIDs = [];
-	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid authorized region scope/, 'providers must declare at least one authorized region ID' );
+	descriptorSelectedRegionIDs = [];
+	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid entry-region selection/, 'providers must declare at least one entry region ID' );
 	descriptorRegionIDs = [ 'another-map' ];
+	descriptorSelectedRegionIDs = [ 'another-map' ];
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /No local map matches/, 'unscoped selected maps are absent from the returned region metadata' );
 	descriptorRegionIDs = [ 'region-one' ];
+	descriptorSelectedRegionIDs = [ 'region-one' ];
 	omitCacheRevision = true;
 	await assert.rejects( new LocalRegionConnector( link ).getManifest(), /invalid cache revision/, 'region providers must identify the converter-aware disk-cache revision' );
 	omitCacheRevision = false;
 	descriptorPreviewLayers = Array.from( { length: 10 }, ( _, index ) => `preview-layer-${index}` );
 	const longScopedRegionIDs = Array.from( { length: 40 }, ( _, index ) => `unused-${String( index ).padStart( 2, '0' )}-${'x'.repeat( 240 )}` );
 	descriptorRegionIDs = [ 'region-one', ...descriptorPreviewLayers, ...longScopedRegionIDs ];
+	descriptorSelectedRegionIDs = [ 'region-one', ...descriptorPreviewLayers ];
 	regionCatalogRequests.length = 0;
 	const multiLayerConnector = new LocalRegionConnector( link );
 	await multiLayerConnector.getManifest();
 	assert.equal( multiLayerConnector.sourceRegions.length, 11, 'the connector accepts all maps of an configured stream group' );
-	assert.ok( regionCatalogRequests.length > 1, 'large authorized catalogs are split into bounded provider requests' );
+	assert.equal( regionCatalogRequests.length, 1, 'the browser requests metadata only for the selected entry maps' );
 	assert.ok( regionCatalogRequests.every( ids => ids.length > 0 && ids.length <= 128 && new URLSearchParams( ids.map( id => [ 'id', id ] ) ).toString().length <= 4096 ), 'region catalog requests respect worldd query and ID-count limits' );
-	assert.deepEqual( regionCatalogRequests.flat(), descriptorRegionIDs, 'the browser asks only for region metadata in the descriptor authorized scope' );
+	assert.deepEqual( regionCatalogRequests.flat(), descriptorSelectedRegionIDs, 'the browser asks only for region metadata in the selected entry scope' );
+	assert.ok( !regionCatalogRequests.flat().some( id => longScopedRegionIDs.includes( id ) ), 'non-entry authorized regions stay out of browser metadata requests' );
 	multiLayerConnector.close();
 	descriptorPreviewLayers = [];
 	descriptorRegionIDs = [ 'region-one' ];
+	descriptorSelectedRegionIDs = [ 'region-one' ];
 	cellIndexRequests.length = 0;
 	cellIndexRequestQueryLengths.length = 0;
 	cellInventoryRequests.length = 0;

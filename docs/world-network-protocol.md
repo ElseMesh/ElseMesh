@@ -423,12 +423,18 @@ visitor.
 
 Dynamic-region descriptor and explicitly scoped catalog requests may happen
 after content admission but before the visitor's first presence update. They
-require the same content capability and return only the world-authored region
-scope; unscoped catalog enumeration is rejected. Spatial cell and lease
-requests require an active presence and are checked against that visitor's
-last admitted pose, owner-defined view distance, and bounded collision
-lookahead. This lets the client build the selected entry view without granting
-it spatial access before the owner admits its presence.
+require the same content capability. `worldd` keeps the provider's complete
+authorized region scope server-side and exposes only the entry-region IDs
+selected for the initial view; it must not expose candidate totals, unrelated
+region IDs, or an unscoped catalog. The browser requests metadata only for
+those selected IDs. Spatial cell and lease requests require an active presence
+and are checked against that visitor's last admitted pose, owner-defined view
+distance, and bounded collision lookahead. As the visitor moves or approaches
+a portal, `worldd` should expand the selected region set according to location,
+portal proximity, and content importance. This incremental selection is still
+in progress; current provider selection covers the entry view. Cache admission
+must protect higher-priority current content from predicted-next-location
+prefetches.
 
 ### ZeroTier browser transport and invites
 

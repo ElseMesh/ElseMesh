@@ -307,10 +307,10 @@ export class LocalRegionConnector {
 		const descriptor = await fetchJSON( `${base}/descriptor`, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
 		requireValue( descriptor.schema === 'elsemesh.dynamic-region-provider/1' && descriptor.readOnly === true && typeof descriptor.sourceRevision === 'string' && isWorldID( descriptor.worldId ) && ( descriptor.title === undefined || typeof descriptor.title === 'string' && descriptor.title.trim() && descriptor.title.length <= 160 ), 'Local provider returned an unsupported descriptor' );
 		requireValue( ! this.presenceEnabled || this.presenceWorldId === descriptor.worldId, 'Local region provider and worldd route identify different worlds' );
-		const regionIDs = descriptor.regionScope?.regionIds;
+		const regionIDs = descriptor.entrySelection?.previewRegion?.regionIds;
 		requireValue( Array.isArray( regionIDs ) && regionIDs.length > 0 && regionIDs.length <= 10000
 			&& regionIDs.every( id => typeof id === 'string' && id.length > 0 && id.length <= 256 && /^[A-Za-z0-9_.-]+$/.test( id ) )
-			&& new Set( regionIDs ).size === regionIDs.length, 'Local provider returned an invalid authorized region scope' );
+			&& new Set( regionIDs ).size === regionIDs.length, 'Local provider returned an invalid entry-region selection' );
 		const authorizedRegionIDs = new Set( regionIDs );
 		const cacheRevision = descriptor.cacheRevision;
 		requireValue( typeof cacheRevision === 'string' && cacheRevision.trim() && cacheRevision.length <= 512, 'Local provider returned an invalid cache revision' );

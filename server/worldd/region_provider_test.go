@@ -39,6 +39,17 @@ func TestValidateProviderRegionScope(t *testing.T) {
 	}
 }
 
+func TestValidateSelectedProviderRegionIDsStayWithinAuthorizedScope(t *testing.T) {
+	authorized := map[string]struct{}{"entry": {}, "future": {}}
+	selected, err := validateSelectedRegionIDs([]string{"entry"}, authorized)
+	if err != nil || !sameRegionScope(selected, map[string]struct{}{"entry": {}}) {
+		t.Fatalf("selected regions = %v, %v", selected, err)
+	}
+	if _, err := validateSelectedRegionIDs([]string{"future-region"}, authorized); err == nil {
+		t.Fatal("entry region outside authorized scope was accepted")
+	}
+}
+
 func makeRegionIDs(count int) []string {
 	regionIDs := make([]string, count)
 	for index := range regionIDs {
@@ -149,6 +160,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	gateway.previewRegion = &regionProviderPreviewRegion{CellSizeMeters: 16, MaxViewDistanceMeters: 32}
 	gateway.playerCapsule = &playerCapsule{RadiusMeters: 0.3, HeightMeters: 1.75}
 	gateway.regionIDs = map[string]struct{}{"region-alpha": {}}
+	gateway.selectedRegionIDs = map[string]struct{}{"region-alpha": {}}
 	visitor := playerPresence{playerPose: playerPose{Position: []float64{0, 0, 0}, Yaw: 0, Pitch: 0}}
 	gateway.authorizeContent = func(token string) (playerPresence, bool) {
 		return visitor, token == "accepted-presence-capability"
@@ -251,6 +263,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 	// bounding sphere intersects the supported view frustum even though the
 	// cell center sits just beyond the vertical cone plane.
 	gateway.previewRegion = &regionProviderPreviewRegion{CellSizeMeters: 8, MaxViewDistanceMeters: 64}
+	gateway.selectedRegionIDs = map[string]struct{}{"region-alpha": {}}
 	visitor = playerPresence{playerPose: playerPose{
 		Position: []float64{-0.6640636558730705, 7, 103.70598454468201},
 		Yaw:      math.Pi,
@@ -413,7 +426,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 	const worldID = "elsemesh:0123456789abcdef"
 	const sourceRevision = "container-fingerprint:installed-content"
 	const cacheRevision = sourceRevision + ":converter-1"
-	descriptorRegionIDs := []string{"region-beta"}
+	descriptorRegionIDs := []string{"region-beta", "region-gamma"}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-ElseMesh-World-ID", worldID)
 		w.Header().Set("X-ElseMesh-Source-Revision", sourceRevision)
@@ -425,8 +438,25 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 			descriptor.EntrySelection.PlayerCapsule = &playerCapsule{RadiusMeters: 0.42, HeightMeters: 1.76}
 			yaw, pitch := 3.141592653589793, -0.1
 			descriptor.EntrySelection.PreviewSpawn = &worldSpawn{Position: []float64{0, 8.62, 90}, Yaw: &yaw, Pitch: &pitch}
-			descriptor.EntrySelection.PreviewRegion = &regionProviderPreviewRegion{CellSizeMeters: 16, MaxViewDistanceMeters: 32}
-			_ = json.NewEncoder(w).Encode(descriptor)
+			descriptor.EntrySelection.PreviewRegion = &regionProviderPreviewRegion{RegionIDs: []string{"region-beta"}, CellSizeMeters: 16, MaxViewDistanceMeters: 32}
+			descriptorJSON, _ := json.Marshal(descriptor)
+			var publicFields map[string]json.RawMessage
+			_ = json.Unmarshal(descriptorJSON, &publicFields)
+			publicFields["hostIdentity"] = json.RawMessage(`{"node":"private"}`)
+			publicFields["limitations"] = json.RawMessage(`["operator-only detail"]`)
+			publicFields["mapGraph"] = json.RawMessage(`"/v1/map-graph"`)
+			var entrySelection map[string]json.RawMessage
+			_ = json.Unmarshal(publicFields["entrySelection"], &entrySelection)
+			entrySelection["rootMapPath"] = json.RawMessage(`"operator-only path"`)
+			var previewRegion map[string]json.RawMessage
+			_ = json.Unmarshal(entrySelection["previewRegion"], &previewRegion)
+			previewRegion["mapGraphTrace"] = json.RawMessage(`{"candidateCount":6830}`)
+			previewRegion["visualComponentPathExclusionsByMap"] = json.RawMessage(`{"internal":"config"}`)
+			entrySelection["previewRegion"], _ = json.Marshal(previewRegion)
+			publicFields["entrySelection"], _ = json.Marshal(entrySelection)
+			_ = json.NewEncoder(w).Encode(publicFields)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/map-graph":
+			_, _ = w.Write([]byte(`{"candidateCount":6830}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/regions":
 			if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
 				t.Errorf("credentials were forwarded: headers=%v", r.Header)
@@ -469,7 +499,42 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 	if gateway.playerCapsule == nil || gateway.playerCapsule.RadiusMeters != 0.42 || gateway.playerCapsule.HeightMeters != 1.76 {
 		t.Fatalf("provider player capsule = %+v, want radius 0.42 m and height 1.76 m", gateway.playerCapsule)
 	}
+	if !sameRegionScope(gateway.selectedRegionIDs, map[string]struct{}{"region-beta": {}}) {
+		t.Fatalf("selected provider regions = %v, want only the entry region", gateway.selectedRegionIDs)
+	}
 	gateway.worldID = gotWorldID
+
+	t.Run("descriptor exposes only entry region IDs", func(t *testing.T) {
+		request := httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
+		response := httptest.NewRecorder()
+		gateway.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("descriptor status = %d: %s", response.Code, response.Body.String())
+		}
+		var descriptor dynamicRegionProviderDescriptor
+		if err := json.Unmarshal(response.Body.Bytes(), &descriptor); err != nil {
+			t.Fatal(err)
+		}
+		if descriptor.RegionScope != nil {
+			t.Fatalf("browser received provider-wide region scope: %v", descriptor.RegionScope.RegionIDs)
+		}
+		if got := descriptor.EntrySelection.PreviewRegion.RegionIDs; len(got) != 1 || got[0] != "region-beta" {
+			t.Fatalf("browser-visible entry region IDs = %v, want [region-beta]", got)
+		}
+		for _, hidden := range []string{"regionScope", "hostIdentity", "limitations", "mapGraph", "candidateCount", "visualComponentPathExclusionsByMap", "rootMapPath"} {
+			if strings.Contains(response.Body.String(), hidden) {
+				t.Fatalf("descriptor exposed operator-only field %q: %s", hidden, response.Body.String())
+			}
+		}
+	})
+
+	t.Run("operator map graph is not exposed through worldd", func(t *testing.T) {
+		response := httptest.NewRecorder()
+		gateway.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/map-graph", nil))
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("map graph status = %d, want 404", response.Code)
+		}
+	})
 
 	t.Run("catalog streams and preserves approved origin", func(t *testing.T) {
 		request := httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-beta", nil)
@@ -487,6 +552,20 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		}
 		if response.Header().Get("ETag") != `"catalog"` {
 			t.Fatalf("ETag = %q", response.Header().Get("ETag"))
+		}
+	})
+
+	t.Run("unselected region IDs are not requestable", func(t *testing.T) {
+		request := httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-gamma", nil)
+		response := httptest.NewRecorder()
+		gateway.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("unselected catalog status = %d, want %d", response.Code, http.StatusForbidden)
+		}
+		request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-gamma?cell=0,0,0,16&payload=visual&lease="+strings.Repeat("d", 32), nil)
+		visitor := playerPresence{playerPose: playerPose{Position: []float64{0, 0, 0}}}
+		if gateway.authorizeRequestedContent(visitor, request, 6.2) {
+			t.Fatal("unselected region content was authorized")
 		}
 	})
 
@@ -712,7 +791,7 @@ func TestLoadWorldManifestUsesRegionProviderWorldContract(t *testing.T) {
 	provider := &dynamicRegionProviderDescriptor{WorldID: worldID}
 	provider.EntrySelection.PlayerCapsule = &playerCapsule{RadiusMeters: 0.42, HeightMeters: 1.76}
 	provider.EntrySelection.PreviewSpawn = &worldSpawn{Position: []float64{0, 8.62, 90}, Yaw: &yaw, Pitch: &pitch}
-	provider.EntrySelection.PreviewRegion = &regionProviderPreviewRegion{CellSizeMeters: 16, MaxViewDistanceMeters: 32}
+	provider.EntrySelection.PreviewRegion = &regionProviderPreviewRegion{RegionIDs: []string{"region-alpha"}, CellSizeMeters: 16, MaxViewDistanceMeters: 32}
 	provider.EntrySelection.MovementProfiles = &movementProfiles{Avatars: map[string]movementProfile{
 		"elsemesh.avatar.stock-male/1":   {StepHeightMeters: step, MaxWalkableSlopeDegrees: &slope},
 		"elsemesh.avatar.stock-female/1": {StepHeightMeters: step, MaxWalkableSlopeDegrees: &slope},

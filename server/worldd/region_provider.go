@@ -52,9 +52,10 @@ type regionProviderEntrySelection struct {
 }
 
 type regionProviderPreviewRegion struct {
-	MapPath               string  `json:"mapPath,omitempty"`
-	CellSizeMeters        int     `json:"cellSizeMeters"`
-	MaxViewDistanceMeters float64 `json:"maxViewDistanceMeters"`
+	MapPath               string   `json:"mapPath,omitempty"`
+	RegionIDs             []string `json:"regionIds"`
+	CellSizeMeters        int      `json:"cellSizeMeters"`
+	MaxViewDistanceMeters float64  `json:"maxViewDistanceMeters"`
 }
 
 type authoritativeMovementSweepRequest struct {
@@ -84,6 +85,7 @@ type regionProviderGateway struct {
 	playerCapsule     *playerCapsule
 	previewRegion     *regionProviderPreviewRegion
 	regionIDs         map[string]struct{}
+	selectedRegionIDs map[string]struct{}
 	entrySelection    *dynamicRegionProviderDescriptor
 	allowedOrigins    map[string]struct{}
 	regionDiagnostics bool
@@ -329,11 +331,16 @@ func (gateway *regionProviderGateway) discoverWorldID() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	selectedRegionIDs, err := validateSelectedRegionIDs(descriptor.EntrySelection.PreviewRegion.RegionIDs, regionIDs)
+	if err != nil {
+		return "", err
+	}
 	gateway.sourceRevision = descriptor.SourceRevision
 	gateway.cacheRevision = descriptor.CacheRevision
 	gateway.playerCapsule = descriptor.EntrySelection.PlayerCapsule
 	gateway.previewRegion = descriptor.EntrySelection.PreviewRegion
 	gateway.regionIDs = regionIDs
+	gateway.selectedRegionIDs = selectedRegionIDs
 	gateway.entrySelection = &descriptor
 	return descriptor.WorldID, nil
 }
@@ -360,6 +367,9 @@ func validateRegionProviderEntrySelection(selection regionProviderEntrySelection
 		previewRegion.MaxViewDistanceMeters <= 0 || previewRegion.MaxViewDistanceMeters > 10000 {
 		return errors.New("descriptor has invalid world-authored preview cell bounds")
 	}
+	if _, err := validateProviderRegionScope(&regionProviderRegionScope{RegionIDs: previewRegion.RegionIDs}); err != nil {
+		return fmt.Errorf("descriptor has invalid entry region IDs: %w", err)
+	}
 	if previewRegion.MapPath != "" && !validProviderMapPath(previewRegion.MapPath) {
 		return errors.New("descriptor has an invalid preview map path")
 	}
@@ -369,6 +379,34 @@ func validateRegionProviderEntrySelection(selection regionProviderEntrySelection
 		}
 	}
 	return nil
+}
+
+func validateSelectedRegionIDs(ids []string, authorized map[string]struct{}) (map[string]struct{}, error) {
+	selected, err := validateProviderRegionScope(&regionProviderRegionScope{RegionIDs: ids})
+	if err != nil {
+		return nil, fmt.Errorf("descriptor has invalid entry region IDs: %w", err)
+	}
+	for id := range selected {
+		if _, ok := authorized[id]; !ok {
+			return nil, fmt.Errorf("entry region %q is outside the provider's authorized scope", id)
+		}
+	}
+	return selected, nil
+}
+
+func samePreviewRegion(a, b *regionProviderPreviewRegion) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.MapPath != b.MapPath || a.CellSizeMeters != b.CellSizeMeters || a.MaxViewDistanceMeters != b.MaxViewDistanceMeters || len(a.RegionIDs) != len(b.RegionIDs) {
+		return false
+	}
+	for i := range a.RegionIDs {
+		if a.RegionIDs[i] != b.RegionIDs[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func validateProviderRegionScope(scope *regionProviderRegionScope) (map[string]struct{}, error) {
@@ -499,11 +537,64 @@ func (gateway *regionProviderGateway) validateProviderResponse(response *http.Re
 	if gateway.worldID != "" && !samePlayerCapsule(descriptor.EntrySelection.PlayerCapsule, gateway.playerCapsule) {
 		return errors.New("provider player capsule changed after worldd startup")
 	}
-	if gateway.previewRegion != nil && (descriptor.EntrySelection.PreviewRegion == nil || *descriptor.EntrySelection.PreviewRegion != *gateway.previewRegion) {
+	if !samePreviewRegion(descriptor.EntrySelection.PreviewRegion, gateway.previewRegion) {
 		return errors.New("provider preview region bounds changed after worldd startup")
 	}
 	if !sameRegionScope(regionIDs, gateway.regionIDs) {
 		return errors.New("provider region scope changed after worldd startup")
+	}
+	selectedRegionIDs, err := validateSelectedRegionIDs(descriptor.EntrySelection.PreviewRegion.RegionIDs, regionIDs)
+	if err != nil {
+		return err
+	}
+	if !sameRegionScope(selectedRegionIDs, gateway.selectedRegionIDs) {
+		return errors.New("provider entry region selection changed after worldd startup")
+	}
+	// The complete provider authorization scope is for worldd's internal checks.
+	// Browsers receive only the entry regions selected for their initial view.
+	var publicDescriptor map[string]json.RawMessage
+	if err := json.Unmarshal(data, &publicDescriptor); err != nil {
+		return err
+	}
+	for key := range publicDescriptor {
+		if key != "schema" && key != "worldId" && key != "title" && key != "sourceRevision" &&
+			key != "cacheRevision" && key != "readOnly" && key != "regions" && key != "entrySelection" {
+			delete(publicDescriptor, key)
+		}
+	}
+	var entrySelection map[string]json.RawMessage
+	if err := json.Unmarshal(publicDescriptor["entrySelection"], &entrySelection); err != nil {
+		return errors.New("provider entry selection is invalid")
+	}
+	for key := range entrySelection {
+		if key != "schema" && key != "entryPointActionLabel" && key != "avatarOptions" && key != "playerCapsule" &&
+			key != "movementProfiles" && key != "entryPointPrompt" && key != "previewSpawn" && key != "previewRegion" &&
+			key != "previewSupport" && key != "choices" && key != "experience" {
+			delete(entrySelection, key)
+		}
+	}
+	var previewRegion map[string]json.RawMessage
+	if err := json.Unmarshal(entrySelection["previewRegion"], &previewRegion); err != nil {
+		return errors.New("provider preview region is invalid")
+	}
+	for key := range previewRegion {
+		if key != "mapPath" && key != "regionIds" && key != "cellSizeMeters" && key != "maxViewDistanceMeters" && key != "layers" {
+			delete(previewRegion, key)
+		}
+	}
+	previewRegionJSON, err := json.Marshal(previewRegion)
+	if err != nil {
+		return err
+	}
+	entrySelection["previewRegion"] = previewRegionJSON
+	entrySelectionJSON, err := json.Marshal(entrySelection)
+	if err != nil {
+		return err
+	}
+	publicDescriptor["entrySelection"] = entrySelectionJSON
+	data, err = json.Marshal(publicDescriptor)
+	if err != nil {
+		return err
 	}
 	response.Body = io.NopCloser(bytes.NewReader(data))
 	response.ContentLength = int64(len(data))
@@ -514,6 +605,10 @@ func (gateway *regionProviderGateway) validateProviderResponse(response *http.Re
 
 func (gateway *regionProviderGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.URL.Path, "/v1/") || len(r.URL.Path) > 4096 || len(r.URL.RawQuery) > 4096 {
+		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Path == "/v1/map-graph" {
 		http.NotFound(w, r)
 		return
 	}
@@ -782,7 +877,7 @@ func (gateway *regionProviderGateway) authorizeRegionCatalogRequest(request *htt
 			return false
 		}
 		seen[id] = struct{}{}
-		if _, allowed := gateway.regionIDs[id]; !allowed {
+		if _, allowed := gateway.selectedRegionIDs[id]; !allowed {
 			return false
 		}
 	}
@@ -804,7 +899,7 @@ func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPr
 	if pathParts[0] == "" || len(pathParts) > 2 || len(pathParts) == 2 && pathParts[1] != "cells" && pathParts[1] != "leases" {
 		return false
 	}
-	if _, allowed := gateway.regionIDs[pathParts[0]]; !allowed {
+	if _, allowed := gateway.selectedRegionIDs[pathParts[0]]; !allowed {
 		return false
 	}
 	query := request.URL.Query()
