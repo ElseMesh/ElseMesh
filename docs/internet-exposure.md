@@ -8,16 +8,16 @@ initial request to the website host or CDN. The app removes the fragment from
 browser history after parsing it, and the page sets a no-referrer policy before
 loading subresources. The Cloudflare zone for
 the site also applies `no-referrer`, `X-Frame-Options: DENY`,
-`X-Content-Type-Options: nosniff`, one-year HSTS, and a baseline CSP with
-`frame-ancestors 'none'`, `base-uri 'self'`, and `object-src 'none'`. That zone
-rule excludes the Telegram callback path so its nonce-based CSP remains
-intact. The rule is Cloudflare configuration and must be kept in sync with
-this policy when the zone is changed.
-
-The CSP prevents framing, injected base URLs, and plugin objects; it does not
-provide a complete script-source allowlist. Keep third-party and world content
-out of script execution paths and treat a full restrictive script policy as a
-separate compatibility change.
+`X-Content-Type-Options: nosniff`, one-year HSTS, and an enforced CSP. The CSP
+limits scripts to same-origin code plus the Google and Facebook sign-in
+libraries, blocks plugin objects and injected base URLs, and prevents framing.
+It allows HTTPS/HTTP/WebSocket connections because invite-selected world
+gateways can be on different hosts; those endpoints still require signed
+provider verification and invite admission. Styles allow inline declarations
+for existing pages. Keep third-party and world content out of script execution
+paths. The Cloudflare zone rule excludes the Telegram callback path so its
+nonce-based CSP remains intact. These headers are Cloudflare configuration and
+must be kept in sync with this policy when the zone is changed.
 
 ## Public resolver
 
