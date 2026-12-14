@@ -359,7 +359,10 @@ For accepted ZeroTier TCP sockets, the libzt fork's `zts_getpeerinfo()` API
 supplies the authenticated remote NodeID, which `worldd` hashes with the
 WorldID and binds to the admitted player without visitor action. This is
 covered by focused tests and a ZeroTier-enabled build, but browser reachability
-and a live invite remain unverified. Association for UDP/WebRTC ingress remains
+and a live invite remain unverified. A remote pi3 client did reach the current
+worldd private TCP health endpoint over ZeroTier when its existing overlay
+interface was temporarily enabled; this did not exercise invite admission or
+confirm NodeID binding. Association for UDP/WebRTC ingress remains
 unimplemented. Recommend that visitors
 also link a persistent account identity such as Google, Facebook, or Telegram
 for recovery from another ZeroTier node or device. NodeID-only recovery works

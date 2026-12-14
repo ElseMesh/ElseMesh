@@ -45,8 +45,12 @@ versions describe structure, not authored world-content revisions.
   For ZeroTier TCP gateway connections, libzt attaches the authenticated
   remote NodeID to the accepted socket; `worldd` binds a WorldID-scoped hash of
   that identity to the player. It does not derive NodeID from IP, MAC, or
-  browser input. Focused tests and a ZeroTier-enabled build pass; a live
-  browser invite over this route remains unverified.
+  browser input. Focused tests and a ZeroTier-enabled build pass. On
+  2026-12-14, a remote pi3 client received HTTP 200 from the live private
+  `/healthz` gateway after its existing ZeroTier interface was temporarily
+  enabled, then the interface was restored to down. This verifies TCP route
+  reachability only; invite admission and live NodeID-to-player binding over
+  ZeroTier remain unverified.
   A browser key provides silent return only after it has been linked to a
   verified identity; an unlinked key cannot outlive the 24-hour bearer limit.
   Portal preview now obtains a 90-second source-owner signature,
@@ -413,9 +417,12 @@ Still open:
   through the direct signed Funnel gateway without ZeroTier, redeemed a bearer
   ticket, fetched the manifest and dynamic regions, and received a presence
   acknowledgement. The browser test did not capture a human-visible scene.
-  A separate test invite carries the private IPv4-plus-port locator. Verify
-  that Local Network Access permission flow on a current browser and complete
-  private-route loading. **Share world invite** remains a separate
+  A separate test invite carries the private IPv4-plus-port locator. The
+  installed Chromium 156 reports `local-network` permission as `prompt` in an
+  isolated check, and client tests cover grant, denial, decline, failed
+  permission queries, and public fallback. This did not exercise a live-site
+  permission prompt or invite over the private route; pi3's Chromium 92 is too
+  old for that check. **Share world invite** remains a separate
   identity-required link for a pre-registered provider identity; provider
   sign-in and phone testing remain open.
 - **85% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific
