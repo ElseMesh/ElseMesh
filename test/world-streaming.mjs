@@ -131,9 +131,10 @@ const jsonReadable = ( value ) => new ReadableStream( { start( controller ) { co
 let transportStream = 0;
 class FakeWebTransport {
 	static instances = [];
-	constructor() { this.state = 'connected'; this.ready = transportMode === 'blocked-ready' ? new Promise( () => {} ) : Promise.resolve(); this.closed = new Promise( () => {} ); FakeWebTransport.instances.push( this ); }
+	constructor() { this.state = 'connected'; this.worldId = ''; this.ready = transportMode === 'blocked-ready' ? new Promise( () => {} ) : Promise.resolve(); this.closed = new Promise( () => {} ); FakeWebTransport.instances.push( this ); }
 	close() { this.state = 'closed'; }
 	async createBidirectionalStream() {
+		const session = this;
 		const index = transportStream ++;
 		let written = '';
 		let readableController;
@@ -141,17 +142,19 @@ class FakeWebTransport {
 		const writable = new WritableStream( { write( chunk ) { written += new TextDecoder().decode( chunk ); }, async close() {
 			const request = JSON.parse( written );
 			if ( index > 0 ) webTransportRequests.push( request );
-			if ( index === 1 && transportMode === 'blocked-manifest' ) return;
-			if ( index === 1 && transportMode === 'shared-download' ) await new Promise( ( resolve ) => { releaseSharedChunk = resolve; } );
-			if ( index === 2 && transportMode === 'interrupted-chunk' ) readableController.error( new Error( 'stream reset' ) );
-			else if ( index === 0 ) readableController.enqueue( new TextEncoder().encode( JSON.stringify( { type: 'connected', worldId: request.worldId } ) ) );
-			else if ( index === 1 && transportMode === 'gateway-error' ) readableController.enqueue( new TextEncoder().encode( JSON.stringify( { type: 'error', requestId: request.requestId, error: 'asset is not available' } ) ) );
+			if ( request.type === 'manifest.get' && transportMode === 'blocked-manifest' ) return;
+			if ( request.type === 'asset.get' && index === 1 && transportMode === 'shared-download' ) await new Promise( ( resolve ) => { releaseSharedChunk = resolve; } );
+			if ( request.type === 'asset.get' && index === 2 && transportMode === 'interrupted-chunk' ) readableController.error( new Error( 'stream reset' ) );
+			else if ( request.type === 'connect' ) { session.worldId = request.worldId; readableController.enqueue( new TextEncoder().encode( JSON.stringify( { type: 'connected', worldId: session.worldId } ) ) ); }
+			else if ( request.type === 'visitor.challenge' ) readableController.enqueue( new TextEncoder().encode( JSON.stringify( { type: 'visitor.challenge', requestId: request.requestId, worldId: session.worldId, visitorChallengeId: 'b'.repeat( 32 ), visitorNonce: 'A'.repeat( 43 ) } ) ) );
+			else if ( request.type === 'portal.admit' ) readableController.enqueue( new TextEncoder().encode( JSON.stringify( { type: 'portal.admitted', requestId: request.requestId, worldId: session.worldId, contentCapability: 'a'.repeat( 64 ), contentCapabilityExpiresAt: Math.floor( Date.now() / 1000 ) + 3600 } ) ) );
+			else if ( request.type === 'asset.get' && index === 1 && transportMode === 'gateway-error' ) readableController.enqueue( new TextEncoder().encode( JSON.stringify( { type: 'error', requestId: request.requestId, error: 'asset is not available' } ) ) );
 			else {
 				const chunk = bytes.slice( request.offset, request.offset + request.length );
 				const response = { type: 'asset.chunk', requestId: request.requestId, assetId, offset: request.offset, total: bytes.length, chunk: btoa( String.fromCharCode( ...chunk ) ) };
 				readableController.enqueue( new TextEncoder().encode( JSON.stringify( response ) ) );
 			}
-			if ( index !== 2 || transportMode !== 'interrupted-chunk' ) readableController.close();
+			if ( !( request.type === 'manifest.get' && transportMode === 'blocked-manifest' ) && !( request.type === 'asset.get' && index === 2 && transportMode === 'interrupted-chunk' ) ) readableController.close();
 		} } );
 		return { writable, readable };
 	}
@@ -211,7 +214,21 @@ try {
 	transportMode = 'blocked-manifest';
 	const portalConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
 	const portalAbort = new AbortController();
-	const portalPreparation = portalConnector.preparePortal( { enabled: true, destinationWorldId: 'elsemesh:pending', destinationPeerId: '12D3KooW12345678901234567890' }, { signal: portalAbort.signal } );
+	const sourcePresenceConnector = {
+		worldId: portalConnector.worldId,
+		async requestPortalAdmissionGrant( portal ) {
+			assert.equal( portal.id, 'test-portal', 'portal handoff requests a grant for the selected source portal' );
+			return { protocol: 'elsemesh.portal-admission/1', grant: 'test-grant' };
+		},
+	};
+	const portalVisitorIdentity = { async createWorldVisitorProof( worldId, challenge ) {
+		assert.equal( worldId, 'elsemesh:pending', 'destination visitor proof is bound to the destination world' );
+		assert.match( challenge.visitorChallengeId, /^[a-f0-9]{32}$/, 'destination visitor proof uses its fresh challenge id' );
+		assert.match( challenge.visitorNonce, /^[A-Za-z0-9_-]{40,64}$/, 'destination visitor proof uses its fresh nonce' );
+		return { visitorProof: 'test-proof' };
+	} };
+	portalConnector.visitorIdentity = portalVisitorIdentity;
+	const portalPreparation = portalConnector.preparePortal( { id: 'test-portal', enabled: true, destinationWorldId: 'elsemesh:pending', destinationPeerId: '12D3KooW12345678901234567890' }, { signal: portalAbort.signal, sourcePresenceConnector } );
 	await new Promise( ( resolve ) => setTimeout( resolve, 10 ) );
 	assert.ok( webTransportRequests.some( ( request ) => request.type === 'manifest.get' ), 'portal begins the destination manifest request before cancellation' );
 	const destinationTransport = FakeWebTransport.instances.at( -1 );
@@ -223,7 +240,9 @@ try {
 	transportMode = 'blocked-ready';
 	const readyConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
 	const readyAbort = new AbortController();
-	const readyPreparation = readyConnector.preparePortal( { enabled: true, destinationWorldId: 'elsemesh:waiting', destinationPeerId: '12D3KooW12345678901234567890' }, { signal: readyAbort.signal } );
+	readyConnector.visitorIdentity = portalVisitorIdentity;
+	const readySourcePresenceConnector = { worldId: readyConnector.worldId, async requestPortalAdmissionGrant() { return { protocol: 'elsemesh.portal-admission/1', grant: 'test-grant' }; } };
+	const readyPreparation = readyConnector.preparePortal( { id: 'test-portal', enabled: true, destinationWorldId: 'elsemesh:waiting', destinationPeerId: '12D3KooW12345678901234567890' }, { signal: readyAbort.signal, sourcePresenceConnector: readySourcePresenceConnector } );
 	await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 	const waitingTransport = FakeWebTransport.instances.at( -1 );
 	readyAbort.abort( new DOMException( 'Portal left view', 'AbortError' ) );
@@ -234,7 +253,9 @@ try {
 	transportMode = 'blocked-socket-connect';
 	const socketConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
 	const socketAbort = new AbortController();
-	const socketPreparation = socketConnector.preparePortal( { enabled: true, destinationWorldId: 'elsemesh:socket-wait', destinationPeerId: '12D3KooW1234567890123456' }, { signal: socketAbort.signal } );
+	socketConnector.visitorIdentity = portalVisitorIdentity;
+	const socketSourcePresenceConnector = { worldId: socketConnector.worldId, async requestPortalAdmissionGrant() { return { protocol: 'elsemesh.portal-admission/1', grant: 'test-grant' }; } };
+	const socketPreparation = socketConnector.preparePortal( { id: 'test-portal', enabled: true, destinationWorldId: 'elsemesh:socket-wait', destinationPeerId: '12D3KooW1234567890123456' }, { signal: socketAbort.signal, sourcePresenceConnector: socketSourcePresenceConnector } );
 	await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 	const pendingSocket = FakeWebSocket.instances.at( -1 );
 	socketAbort.abort( new DOMException( 'Portal left view', 'AbortError' ) );

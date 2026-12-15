@@ -8,27 +8,31 @@
 </head>
 <body>
 <h1>ElseMesh Privacy Policy</h1>
-<p>Last updated: 8 Dec 2026</p>
-<p>ElseMesh lets you visit shared virtual worlds in your browser, usually by following an invite link. Signing in with a third-party account (such as Google) is optional and is used only to bind an invite to an identity you control, so you can return after the invite ticket itself expires.</p>
-<h2>What we receive when you sign in with Google</h2>
-<p>When you choose "Continue with Google", Google sends our account service a signed ID token. We verify that token and use only its subject identifier — an opaque ID Google assigns to your account for this application. We immediately convert it into a one-way SHA-256 hash and store only that hash. We do not store your Google password (we never see it), your email address, or your name, and we do not keep the ID token after verification.</p>
+<p>Last updated: 14 Dec 2026</p>
+<p>ElseMesh lets you visit shared virtual worlds in your browser, usually by following an invite link. Signing in with Google, Facebook, or Telegram is optional and can bind an invite to an identity you control, so you can return after the invite ticket itself expires.</p>
+<h2>What we receive when you sign in</h2>
+<p><strong>Google:</strong> Google sends our account service a signed ID token. We verify it and use Google's opaque subject identifier. If Google supplies an email marked verified, we can also use that email for a requested identity match. We do not store the raw email address or name.</p>
+<p><strong>Facebook:</strong> The browser receives a Facebook Login access token and sends it to the selected world's account service for server-side verification. We use Facebook's stable app-scoped user ID. The current sign-in asks for <code>public_profile</code>, not email or a profile link.</p>
+<p><strong>Telegram:</strong> Telegram sends the account service a signed OpenID Connect ID token. We use its subject identifier and, if Telegram returns them, the username and phone number marked as verified. The login requests the <code>phone</code> scope, and Telegram may ask you to share your phone number.</p>
+<p>We do not receive or store your provider password. We verify tokens or access tokens on the server and do not keep them after verification.</p>
 <h2>What we store</h2>
 <ul>
-<li>A hashed account identifier derived as described above.</li>
+<li>A hashed provider account identifier in <code>accountd</code>, used to locate your account record.</li>
+<li>World-scoped hashes of verified provider claims in each world's <code>worldd</code>, including the provider subject and, when available, a verified Google email or Telegram username/phone.</li>
 <li>Fingerprints of the browser keys you register, so a claimed invite can be recognised when you return from the same browser.</li>
 <li>Session records (a hashed session token and its expiry) while your session is active.</li>
 <li>Short-lived rate-limit counters keyed by IP address, held in memory to protect the service from abuse.</li>
 </ul>
-<p>Your browser key pair is generated and kept in your browser; your private key never leaves your device. World identities shown to worlds are derived hashes, not your Google identifier.</p>
+<p>Your browser key pair is generated and kept in your browser; your private key never leaves your device. Each <code>worldd</code> stores its own world-scoped identifier hashes and linked browser-key fingerprints for that world's player records. These hashes are pseudonymous identifiers, not anonymous data.</p>
 <h2>What we do not do</h2>
 <p>We do not sell personal data, we do not use advertising trackers, and we do not build profiles from your sign-in. Invite links alone do not admit anyone after their 24-hour expiry; after expiry, only an identity already bound to the claim is admitted.</p>
 <h2>Third parties</h2>
 <ul>
-<li>Google, if you choose Google sign-in (Google's own privacy policy applies to its processing).</li>
+<li>Google, Meta/Facebook, or Telegram, depending on which sign-in you choose. Each provider's privacy policy applies to its own processing.</li>
 <li>ZeroTier, only if you choose to join the shared ElseMesh network for connectivity on restrictive networks.</li>
 </ul>
 <h2>Your choices and deletion</h2>
-<p>You can sign in or out at any time, remove registered browser keys, and delete your ElseMesh account from within the service; deletion removes the stored account record. For privacy questions or deletion help, contact privacy@elsemesh.org.</p>
+<p>You can sign in or out at any time, remove registered browser keys, and delete your account from the account service. Deletion removes that service's account record. A world may already hold its own world-scoped identifier hashes and player links; those are controlled by that world's administrator and may remain until the administrator removes them. For privacy questions or deletion help, contact privacy@elsemesh.org.</p>
 <h2>Changes</h2>
 <p>We will update this page when the service's data handling changes and note the new date above.</p>
 </body>
