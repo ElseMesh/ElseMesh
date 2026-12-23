@@ -22,6 +22,8 @@ For restrictive networks that cannot establish direct UDP, explain that the visi
 
 `docs/browser-webrtc-pi3-poc.md` for reference on connectivity to the worldd. clients or servers behind particularly restrictive firewalls will need to use zerotier (elsemesh network) for connectivity.
 
+Use the Flip7 as an additional real-device invite client. When Flip7 is connected to the `modest-henry` ZeroTier network, the test should exercise the route through Pi3, which is on a different part of the internet; verify the selected route from connection diagnostics rather than assuming the network membership alone proves the traffic path. Record whether the invite succeeds over that path and compare it with a client that is not using ZeroTier.
+
 ## Implementation status (2026-12-14)
 
 | Work item | Done | Current evidence and remaining work |
