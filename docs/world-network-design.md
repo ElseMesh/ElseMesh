@@ -182,6 +182,32 @@ First-time delivery of generated regions through a shared CDN, and a later
 evaluation of peer-assisted transfer, are tracked in the
 [implementation roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
 
+Generated region delivery must keep selection and bytes as separate layers.
+`worldd` authenticates the visitor, evaluates the accepted pose and nearby
+portals, and sends only that visitor's current region selection and the URLs
+needed for it. Never send the browser a complete provider inventory, total
+candidate count, or all-region URL map. For a selected region, a provider may
+reference a public CDN URL only when the payload is immutable and shared across
+visitors. The URL must address the SHA-256 of the complete payload, and the
+owner's configured `private`, `hybrid`, or `public` mode must permit its
+publication. Keep pose-filtered cell catalogs, presence-specific responses,
+movement checks, and other visitor-dependent data on the authorized `worldd`
+path; do not make those responses public merely because they contain an ETag.
+
+Public region payloads must be published before a cold visitor needs them.
+The provider-side build or owner-run publisher needs to produce the payload,
+its byte length, digest, content type, and immutable URL from the exact
+provider/cache revision that `worldd` has loaded. `worldd` then advertises that
+URL only inside the selected per-visitor metadata. If the CDN object is absent,
+the browser requests the same selected payload from the authorized provider,
+checks the complete SHA-256 and length, and continues. A later update creates
+a different digest URL, so old immutable objects can remain cached. This
+approach removes repeated public asset transfer from `worldd`; it does not
+remove world admission, region selection, or live-state traffic. The current
+dynamic-region provider has not yet implemented this publication/index
+contract, so static package CDN support must not be reported as completion of
+generated-region CDN delivery.
+
 Treat `WorldContentProvider` as an additive engine boundary, not a new
 world-specific code path. The existing signed-package provider remains the
 default implementation and must retain its manifest signature, per-asset hash,
