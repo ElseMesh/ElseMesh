@@ -34,12 +34,25 @@ func TestWorldAssetCDNURLUsesContentIdentity(t *testing.T) {
 	}
 }
 
-func TestWorldManifestRejectsPublicAssetCDNURLForPrivateWorld(t *testing.T) {
+func TestWorldManifestContentDeliveryModes(t *testing.T) {
 	d := presenceTestDaemon(t)
 	assetID := "sha256:" + strings.Repeat("a", 64)
-	d.world.Assets = []assetRef{{ID: assetID, Bytes: 1, Kind: "glb", Priority: "visible", CDNURL: "https://assets.example.net/shared/sha256/" + strings.TrimPrefix(assetID, "sha256:")}}
-	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil || !strings.Contains(err.Error(), "public CDN delivery is disabled") {
-		t.Fatalf("private-world manifest accepted public CDN delivery or returned an unrelated error: %v", err)
+	cdnURL := "https://assets.example.net/shared/sha256/" + strings.TrimPrefix(assetID, "sha256:")
+	d.world.Assets = []assetRef{{ID: assetID, Bytes: 1, Kind: "glb", Priority: "visible", CDNURL: cdnURL}}
+	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil || !strings.Contains(err.Error(), "private content delivery") {
+		t.Fatalf("default private mode accepted a public asset or returned an unrelated error: %v", err)
+	}
+	d.world.ContentDelivery = "hybrid"
+	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err != nil {
+		t.Fatalf("hybrid mode rejected an explicitly public CDN asset: %v", err)
+	}
+	d.world.ContentDelivery = "public"
+	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err != nil {
+		t.Fatalf("public mode rejected a CDN-backed asset: %v", err)
+	}
+	d.world.Assets[0].CDNURL = ""
+	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil || !strings.Contains(err.Error(), "requires a CDN URL") {
+		t.Fatalf("public mode accepted an asset without a public CDN URL: %v", err)
 	}
 }
 

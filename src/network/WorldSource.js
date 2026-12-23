@@ -32,6 +32,7 @@ export function createWorldSource( { worldId = `${WORLD_ID_PREFIX}local-${ crypt
 		protocol: WORLD_SOURCE_PROTOCOL,
 		worldId,
 		title,
+		contentDelivery: { mode: 'private', publicAssetIds: [] },
 		coordinateSystem: 'right-handed-y-up-meters',
 		styleGuide: '',
 		entryPoints: [],
@@ -55,6 +56,9 @@ export function validateWorldSource( source, { allowUnregisteredBehaviors = fals
 	if ( typeof source.title !== 'string' || ! source.title.trim() || source.title.length > 160 ) throw new Error( 'Invalid world title' );
 	try { validateWorldExperience( source.experience, undefined, { allowUnregisteredBehaviors } ); } catch ( error ) { throw new Error( `Invalid ThruHold experience: ${error.message}` ); }
 	if ( source.coordinateSystem !== 'right-handed-y-up-meters' ) throw new Error( 'Unsupported world coordinate system' );
+	const contentDelivery = source.contentDelivery ?? { mode: 'private', publicAssetIds: [] };
+	if ( ! contentDelivery || typeof contentDelivery !== 'object' || Array.isArray( contentDelivery ) || Object.keys( contentDelivery ).some( key => ! [ 'mode', 'publicAssetIds' ].includes( key ) ) || ! [ 'private', 'hybrid', 'public' ].includes( contentDelivery.mode ) || contentDelivery.publicAssetIds !== undefined && ( ! Array.isArray( contentDelivery.publicAssetIds ) || contentDelivery.publicAssetIds.length > 10000 || new Set( contentDelivery.publicAssetIds ).size !== contentDelivery.publicAssetIds.length || contentDelivery.publicAssetIds.some( id => typeof id !== 'string' || ! /^sha256:[0-9a-f]{64}$/.test( id ) ) ) ) throw new Error( 'Invalid world content delivery policy' );
+	if ( contentDelivery.mode !== 'hybrid' && ( contentDelivery.publicAssetIds || [] ).length ) throw new Error( 'publicAssetIds are only valid with hybrid content delivery' );
 	if ( typeof source.styleGuide !== 'string' || source.styleGuide.length > 10000 || ! source.rules || ! Number.isFinite( source.rules.gravity ) || source.rules.gravity < 0.2 || source.rules.gravity > 2 || ! Number.isInteger( source.rules.avatarComplexity ) || source.rules.avatarComplexity < 1 || source.rules.avatarComplexity > 100000 || ! SUPPORTED_PHYSICS_PROFILES.has( source.rules.physicsProfile ) ) throw new Error( 'Invalid or unsupported world rules or style guide' );
 	try { validateWorldLevels( source.rules ); } catch { throw new Error( 'Invalid world sea or atmosphere level' ); }
 	try { visitorRules( source.rules ); } catch { throw new Error( 'Invalid or missing world visitor limit or spawn radius' ); }

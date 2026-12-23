@@ -555,6 +555,7 @@ func (entry *worldEntryPoint) UnmarshalJSON(data []byte) error {
 type worldManifest struct {
 	Protocol              string                      `json:"protocol"`
 	WorldID               string                      `json:"worldId"`
+	ContentDelivery       string                      `json:"contentDelivery,omitempty"`
 	SourceHash            string                      `json:"sourceHash,omitempty"`
 	OwnerPeerID           string                      `json:"ownerPeerId"`
 	AuthorityPeerID       string                      `json:"authorityPeerId"`
@@ -945,6 +946,13 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 	if budget := manifest.Rules.MaxPackageBytes; budget != nil && (*budget < 1 || *budget > 16<<30) {
 		return errors.New("world package byte budget is outside the supported range")
 	}
+	contentDelivery := manifest.ContentDelivery
+	if contentDelivery == "" {
+		contentDelivery = "private"
+	}
+	if contentDelivery != "private" && contentDelivery != "hybrid" && contentDelivery != "public" {
+		return errors.New("manifest has an invalid content delivery mode")
+	}
 	seenAssets := make(map[string]bool, len(manifest.Assets))
 	var totalAssetBytes int64
 	for _, asset := range manifest.Assets {
@@ -960,8 +968,14 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 		if asset.Priority != "portal-preview" && asset.Priority != "visible" && asset.Priority != "nearby" && asset.Priority != "background" {
 			return fmt.Errorf("invalid priority for asset %s", asset.ID)
 		}
-		if asset.CDNURL != "" {
-			return fmt.Errorf("public CDN delivery is disabled for private hosted-world asset %s", asset.ID)
+		if asset.CDNURL != "" && !validWorldAssetCDNURL(asset.CDNURL, asset.ID) {
+			return fmt.Errorf("asset %s has an invalid public CDN URL", asset.ID)
+		}
+		if contentDelivery == "private" && asset.CDNURL != "" {
+			return fmt.Errorf("private content delivery cannot declare public CDN asset %s", asset.ID)
+		}
+		if contentDelivery == "public" && asset.CDNURL == "" {
+			return fmt.Errorf("public content delivery requires a CDN URL for asset %s", asset.ID)
 		}
 		seenAssets[asset.ID] = true
 	}

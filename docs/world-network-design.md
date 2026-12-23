@@ -122,32 +122,37 @@ the content data plane. A CDN response is only a byte source: the browser
 checks the declared size and content hash before decoding it, and falls back to
 an authorized worldd or cache provider if the CDN request fails.
 
-CDN publication is explicit per world and per asset. The signed manifest's
-optional `cdnURL` must end in `/sha256/<digest>` matching the asset ID. The
-source-to-manifest tool accepts `--cdn-base-url` and builds that URL; use the
-same base URL across worlds to give byte-identical assets the exact same URL
-and cache key. World ID, manifest ID, and world-specific path prefixes must not
-be part of the key for shared immutable bytes. Each world's signed manifest
-still declares the asset, but publishers upload the digest object once and all
-world manifests reference that same CDN object. Assets without `cdnURL` remain
-available only through authorized providers. CDN objects must use immutable
-cache headers, and a new object is published when the bytes change.
+World source has one `contentDelivery` setting: `private`, `hybrid`, or
+`public`. It defaults to `private`. Private mode rejects CDN URLs. Hybrid mode
+uses `publicAssetIds` to select the assets whose bytes the owner accepts making
+public; all other assets remain available only through authorized providers.
+Public mode gives every package asset a public CDN URL. Both hybrid and public
+mode require a shared `--cdn-base-url` when converting the source to a signed
+manifest. This keeps the operator choice small while making public exposure
+explicit and reviewable in the world's own repository.
+
+Each public signed-manifest `cdnURL` must end in `/sha256/<digest>` matching
+the asset ID. Use the same base URL across worlds to give byte-identical assets
+the exact same URL and cache key. World ID, manifest ID, and world-specific
+path prefixes must not be part of the key for shared immutable bytes. Publishers
+upload the digest object once and all world manifests reference that same CDN
+object. CDN objects use immutable cache headers, and a new object is published
+when the bytes change. World operators consent to treating published assets as
+public-domain content for distribution; copyright-sensitive derived content
+is outside project scope.
 Do not upload bridge output or other content merely because it is present in
 worldd's local store. A world owner must opt the relevant assets in to the
-selected distribution target. Copyright sensitivity here concerns distribution
-over the lightnet: it is not an access-control label for P2P or darknet
-transfers. Worlds with bridge-derived assets may use Cloudflare's asset cache,
-but those meshes and textures must not be published to GitHub Pages.
+selected distribution target. The public-content decision is independent of
+whether the content came from a bridge or a static package.
 
 Cloudflare R2 behind a custom domain is the preferred first CDN target: the
-worldd publisher uploads opted-in objects directly to R2, while browsers fetch
-them directly through Cloudflare's cache. Do not put the Cloudflare Worker in
-this path. If a world requires invite-only asset access, enforce that at the
-CDN edge before cache lookup; the cache key may omit the authorization token
-only after the edge has validated it for the requested immutable object. R2's
-public development URL is for testing and is not the production cache path.
-GitHub Pages remains suitable for assets intentionally included in a public
-repository build, not for private or bridge-derived world content.
+publisher uploads opted-in objects directly to R2, while browsers fetch them
+directly through Cloudflare's cache. Do not put the resolver Worker in this
+path. Public CDN assets are intentionally retrievable by anyone who knows or
+discovers their content hash. Private assets continue through an authorized
+world provider. R2's public development URL is for testing and is not the
+production cache path. GitHub Pages remains suitable for assets intentionally
+included in a public repository build.
 
 CDN delivery reduces asset transfer time after the manifest is available; it
 does not make ZeroTier route attempts, Worker lookup, signaling, or worldd
@@ -173,9 +178,8 @@ assets and publishes them to R2 with immutable cache metadata. A real upload and
 fetch through a deployed CDN, including reuse by two world manifests, remain
 unverified. The current Pages build does not publish the world package asset
 tree. This section is the single design reference for the distribution path.
-First-time delivery of generated regions through a shared CDN with explicit
-retention for copyright-sensitive assets, and a later evaluation of
-peer-assisted transfer, are tracked in the
+First-time delivery of generated regions through a shared CDN, and a later
+evaluation of peer-assisted transfer, are tracked in the
 [implementation roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
 
 Treat `WorldContentProvider` as an additive engine boundary, not a new

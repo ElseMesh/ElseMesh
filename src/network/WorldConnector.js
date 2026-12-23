@@ -9,7 +9,7 @@ import { isWorldID, WORLD_PROTOCOL_NAMESPACE } from './WorldIdentity.js';
 import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { loadWorldManifestProviders } from './WorldProviderLoader.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isCompactWorldID, isWorldInviteTicketCode, worldInviteCodesFromLocation, worldInviteOwnerMatches, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
-import { isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
+import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
 
 export { verifySignedDocument } from './SignedDocument.js';
 
@@ -710,6 +710,14 @@ export class WorldConnector {
 
 	async #downloadAsset( assetId, asset, signal ) {
 		let lastError;
+		if ( asset.cdnURL ) {
+			try {
+				return await fetchWorldAssetFromCDN( asset, { signal } );
+			} catch ( error ) {
+				if ( signal?.aborted ) throw signal.reason || error;
+				lastError = error;
+			}
+		}
 		for ( ;; ) {
 			throwIfAborted( signal );
 			const providerKey = `${this.nodeId}\n${this.gateway}`;
@@ -1631,13 +1639,15 @@ export async function verifySignedWorldManifest( document, { loadWorldProviders 
 	await verifySignedDocument( document, 'elsemesh.world/1' );
 	const manifest = document.payload;
 	invariant( manifest.protocol === 'elsemesh.world/1' && isWorldID( manifest.worldId ) && manifest.ownerPeerId === document.signer, 'Signed world manifest identity is invalid' );
+	const contentDelivery = manifest.contentDelivery ?? 'private';
+	invariant( [ 'private', 'hybrid', 'public' ].includes( contentDelivery ), 'Signed world manifest has an invalid content delivery mode' );
 	if ( manifest.dynamicRegionProvider !== undefined ) {
 		const provider = manifest.dynamicRegionProvider;
 		invariant( provider && typeof provider === 'object' && ! Array.isArray( provider ) && provider.schema === 'elsemesh.dynamic-region-provider/1' && typeof provider.mapPath === 'string' && provider.mapPath.length <= 1024 && ! provider.mapPath.startsWith( '/' ) && ! provider.mapPath.includes( '\\' ) && provider.mapPath.split( '/' ).every( segment => segment && segment !== '.' && segment !== '..' && /^[A-Za-z0-9_.-]+$/.test( segment ) ), 'Signed dynamic region provider declaration is invalid' );
 	}
 	await loadWorldManifestProviders( manifest, loadWorldProviders );
 	validateWorldRequirements( manifest );
-	validateWorldAssets( manifest.assets );
+	validateWorldAssets( manifest.assets, contentDelivery );
 	validateWorldExperience( manifest.experience, manifest.assets ?? null );
 	validateWorldSpawn( manifest.spawn );
 	validateWorldEntryPoints( manifest.entryPoints, manifest.entryPointPrompt, manifest.entryPointActionLabel, manifest.avatarOptions );
@@ -1652,8 +1662,9 @@ export async function verifySignedWorldManifest( document, { loadWorldProviders 
 	};
 }
 
-export function validateWorldAssets( assets ) {
+export function validateWorldAssets( assets, contentDelivery = 'private' ) {
 	invariant( Array.isArray( assets ) && assets.length <= 10000, 'World manifest has an invalid asset list' );
+	invariant( [ 'private', 'hybrid', 'public' ].includes( contentDelivery ), 'World manifest has an invalid content delivery mode' );
 	const seen = new Set();
 	for ( const asset of assets ) {
 		invariant( asset && typeof asset === 'object' && ! Array.isArray( asset )
@@ -1664,6 +1675,8 @@ export function validateWorldAssets( assets ) {
 			&& [ 'portal-preview', 'visible', 'nearby', 'background' ].includes( asset.priority )
 			&& ( asset.cdnURL === undefined || isValidWorldAssetCDNURL( asset.cdnURL, asset.id ) ), 'World manifest contains an invalid asset reference' );
 		seen.add( asset.id );
+		invariant( contentDelivery !== 'private' || asset.cdnURL === undefined, 'Private world content cannot declare public CDN assets' );
+		invariant( contentDelivery !== 'public' || asset.cdnURL !== undefined, 'Public world content requires a CDN URL for every asset' );
 	}
 	return assets;
 }

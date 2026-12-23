@@ -66,14 +66,29 @@ try {
 	assert.equal( manifest.entryPointActionLabel, source.entryPointActionLabel );
 	assert.deepEqual( manifest.assets, [ { id: assetId, bytes: bytes.length, kind: 'example-binary/1', priority: 'visible' } ], 'asset inventory derives only from generic references' );
 	const cdnOutput = path.join( root, 'cdn.json' );
+	assert.throws( () => execFileSync( process.execPath, [
+		'tools/world-source-to-manifest.mjs', '--source', path.join( root, 'world-source.json' ),
+		'--owner', 'owner-peer', '--assets', assetsPath, '--out', cdnOutput, '--cdn-base-url', 'https://assets.example.net/shared-content',
+	], { stdio: 'pipe' } ), error => error.stderr.toString().includes( 'private world cannot set --cdn-base-url' ), 'private is the default and blocks accidental public publication' );
+	source.contentDelivery = { mode: 'hybrid', publicAssetIds: [ assetId ] };
+	await writeFile( path.join( root, 'world-source.json' ), JSON.stringify( source ) );
 	execFileSync( process.execPath, [
 		'tools/world-source-to-manifest.mjs', '--source', path.join( root, 'world-source.json' ),
 		'--owner', 'owner-peer', '--assets', assetsPath, '--out', cdnOutput, '--cdn-base-url', 'https://assets.example.net/shared-content',
 	], { stdio: 'pipe' } );
 	const cdnManifest = JSON.parse( await readFile( cdnOutput, 'utf8' ) );
+	assert.equal( cdnManifest.contentDelivery, 'hybrid' );
 	assert.equal( cdnManifest.assets[ 0 ].cdnURL, worldAssetCDNURL( 'https://assets.example.net/shared-content', assetId ), 'opted-in worlds emit the same digest URL for shared bytes' );
-	assert.doesNotThrow( () => validateWorldAssets( cdnManifest.assets ) );
+	assert.doesNotThrow( () => validateWorldAssets( cdnManifest.assets, cdnManifest.contentDelivery ) );
 	assert.throws( () => validateWorldAssets( [ { ...cdnManifest.assets[ 0 ], cdnURL: `https://assets.example.net/shared-content/sha256/${'f'.repeat( 64 )}` } ] ), /invalid asset/, 'manifest validation binds the CDN URL to the signed content ID' );
+	const publicOutput = path.join( root, 'public.json' );
+	source.contentDelivery = { mode: 'public', publicAssetIds: [] };
+	await writeFile( path.join( root, 'world-source.json' ), JSON.stringify( source ) );
+	execFileSync( process.execPath, [ 'tools/world-source-to-manifest.mjs', '--source', path.join( root, 'world-source.json' ), '--owner', 'owner-peer', '--assets', assetsPath, '--out', publicOutput, '--cdn-base-url', 'https://assets.example.net/shared-content' ], { stdio: 'pipe' } );
+	const publicManifest = JSON.parse( await readFile( publicOutput, 'utf8' ) );
+	assert.equal( publicManifest.contentDelivery, 'public' );
+	assert( publicManifest.assets.every( asset => asset.cdnURL ), 'public mode marks every world asset for CDN publication' );
+	assert.doesNotThrow( () => validateWorldAssets( publicManifest.assets, publicManifest.contentDelivery ) );
 	assert.doesNotThrow( () => validateWorldRequirements( manifest ) );
 	assert.deepEqual( movementProfileSelection( { components: [ { type: 'elsemesh.fixture-vehicle/1' } ] }, 'elsemesh.avatar.stock-male/1' ), { avatarProfileId: 'elsemesh.avatar.stock-male/1', vehicleType: 'elsemesh.fixture-vehicle/1' }, 'renderer clients select the same authored profile for a single world vehicle type' );
 	assert.equal( movementProfileSelection( { components: [ { type: 'elsemesh.fixture-vehicle/1' } ] }, 'elsemesh.avatar.stock-male/1', 'elsemesh.other-vehicle/1' ).vehicleType, null, 'an undeclared vehicle never receives a movement profile' );

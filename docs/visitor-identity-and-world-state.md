@@ -205,9 +205,11 @@ refreshes cannot extend bearer access. Linking a verified identity immediately
 revokes bearer-only capabilities. After ticket expiry, `worldd` requires the
 account identity already bound to the claim, or a fresh browser-key proof
 whose fingerprint was linked to that verified identity. Invite clients use
-`worldd` for package bytes;
-copyright-sensitive assets must not be published to a public CDN that
-cannot enforce the same authorization.
+`worldd` for private package bytes. Hybrid and public content-delivery modes
+may serve selected or all static asset bytes through a public CDN without an
+invite; this does not authorize the manifest, player identity, dynamic regions,
+or live play. World operators consent to public distribution for any asset
+they select for CDN publication.
 
 ## Facebook, Google, and Telegram visitor authentication
 

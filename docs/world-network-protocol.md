@@ -136,10 +136,10 @@ authorize its replacement. Claims made without a verified provider identity
 expire with the bearer ticket: both the admission capability and any
 presence-scoped content capability are clamped to that ticket's original
 deadline, so refreshing presence cannot extend access. Linking an identity
-revokes existing bearer-only capabilities immediately. Invite clients fetch
-package bytes from worldd rather than a public CDN.
-Copyright-sensitive assets must not be published at a public CDN URL, since a
-static CDN cannot enforce worldd's identity checks. The account session token
+revokes existing bearer-only capabilities immediately. Private asset bytes
+remain on authorized providers; hybrid/public modes may serve selected or all
+static asset bytes publicly. This does not authorize the manifest or play. The
+account session token
 is sent directly to `worldd` over the existing world connection and is never
 placed in the URL. Google, Facebook, and Telegram accountd flows are
 implemented in source and configured for the supervised test gateway. Google
@@ -285,15 +285,16 @@ flowchart LR
     Browser <-->|WebRTC data channel: world RPCs, invite proof and session token| Worldd
     Browser -->|optional direct ZeroTier TCP gateway| Worldd
     Worldd -->|signed manifest, asset IDs, URLs and streaming bounds| Browser
-    Browser -->|future: fetch bytes with verified admission| CDN
+    Browser -->|fetch public immutable asset bytes by SHA-256| CDN
 ```
 
-Hosted-world content is private by default. A CDN URL may be used only when
-the CDN validates the same invite capability or a destination-accepted portal
-grant before serving the immutable object. A URL, digest, provider record,
-signed manifest, or client-reported portal route does not grant access. The
-current client skips CDN delivery for invite launches; the protected shared
-CDN path remains roadmap work (**15% done**; see the
+World content delivery defaults to private. Owners can configure hybrid
+delivery for selected public assets or public delivery for all static assets.
+The manifest, dynamic selection, player identity, and live state remain invite-
+or portal-gated in every mode. A public asset URL or digest makes those bytes
+retrievable by anyone; it grants no access to the world itself. Browser hash
+verification and authorized-provider fallback remain required. Generated
+dynamic-region CDN delivery remains roadmap work (**30% done**; see the
 [shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors)).
 Portal previews now obtain a short-lived, source-owner-signed grant from the
 visitor's active source presence before requesting destination content. The
@@ -816,9 +817,10 @@ world provider. Long-lived immutable CDN caching is suitable only for content
 the world owner is entitled to publish that way.
 
 Keep the ElseMesh engine and other reusable static application files on an
-ordinary web host such as GitHub Pages. Keep copyrighted derived payloads off
-permanent public hosts and persistent public caches; serve those through the
-owner's live world provider path. The browser's origin-private region cache
+ordinary web host such as GitHub Pages. World content follows its configured
+private, hybrid, or public static asset policy; published immutable content
+can remain cached permanently under its SHA-256 URL. The browser's
+origin-private region cache
 defaults to a fixed 30-day expiry. App-driven quota trimming retains each entry
 for at least 24 hours and at most one month. Browser storage pressure or
 visitor-cleared site data can remove entries sooner. `worldd` and its provider

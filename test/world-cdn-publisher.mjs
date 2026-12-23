@@ -37,7 +37,7 @@ try {
 	const publicKey = protobufKey.toString( 'base64' );
 	const signer = base58( Buffer.concat( [ Buffer.from( [ 0, protobufKey.length ] ), protobufKey ] ) );
 	const payload = {
-		protocol: 'elsemesh.world/1', worldId: 'elsemesh:cdn-publisher-fixture', ownerPeerId: signer,
+		protocol: 'elsemesh.world/1', worldId: 'elsemesh:cdn-publisher-fixture', ownerPeerId: signer, contentDelivery: 'hybrid',
 		assets: [
 			{ id: assetID, bytes: bytes.length, kind: 'glb', priority: 'visible', cdnURL: worldAssetCDNURL( cdnBaseURL, assetID ) },
 			{ id: `sha256:${'a'.repeat( 64 )}`, bytes: 2, kind: 'glb', priority: 'background' },

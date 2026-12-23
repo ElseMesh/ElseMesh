@@ -30,7 +30,9 @@ async function main() {
 	const authorityEpoch = args[ 'authority-epoch' ] === undefined ? 1 : Number( args[ 'authority-epoch' ] );
 	if ( ! Number.isSafeInteger( authorityEpoch ) || authorityEpoch < 1 ) throw new Error( '--authority-epoch must be a positive integer' );
 	if ( args.discoverable !== undefined && ! [ 'true', 'false' ].includes( args.discoverable ) ) throw new Error( '--discoverable must be true or false' );
-	if ( args[ 'cdn-base-url' ] !== undefined ) throw new Error( 'Hosted-world CDN URLs are disabled until the CDN validates the same invite or portal admission capability as worldd.' );
+	const contentDelivery = source.contentDelivery ?? { mode: 'private', publicAssetIds: [] };
+	if ( contentDelivery.mode === 'private' && args[ 'cdn-base-url' ] !== undefined ) throw new Error( 'A private world cannot set --cdn-base-url; change contentDelivery.mode in the world source to hybrid or public first.' );
+	if ( contentDelivery.mode === 'public' && args[ 'cdn-base-url' ] === undefined ) throw new Error( 'Public content delivery requires --cdn-base-url so every asset can be published.' );
 	if ( source.styleGuide.length > 512 ) throw new Error( 'styleGuide exceeds the runtime manifest limit of 512 characters' );
 	const updatedAt = Date.parse( source.updatedAt );
 	const validTimestamp = typeof source.updatedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test( source.updatedAt ) && Number.isFinite( updatedAt );
@@ -90,6 +92,18 @@ async function main() {
 		if ( existing && ( existing.kind !== ref.kind || existing.priority !== ref.priority || existing.bytes !== ref.bytes ) ) throw new Error( `JavaScript extension ${id} conflicts with another asset reference` );
 		assets.set( id, ref );
 	}
+	if ( contentDelivery.mode === 'hybrid' ) {
+		const publicAssetIDs = contentDelivery.publicAssetIds || [];
+		for ( const id of publicAssetIDs ) if ( ! assets.has( id ) ) throw new Error( `Hybrid content delivery references an asset that is not used by the world: ${id}` );
+		if ( publicAssetIDs.length && args[ 'cdn-base-url' ] === undefined ) throw new Error( 'Hybrid content delivery requires --cdn-base-url when publicAssetIds is non-empty.' );
+	}
+	if ( args[ 'cdn-base-url' ] !== undefined ) {
+		const publicAssetIDs = contentDelivery.mode === 'public' ? new Set( assets.keys() ) : new Set( contentDelivery.publicAssetIds || [] );
+		for ( const id of publicAssetIDs ) {
+			const asset = assets.get( id );
+			assets.set( id, { ...asset, cdnURL: worldAssetCDNURL( args[ 'cdn-base-url' ], id ) } );
+		}
+	}
 	if ( source.rules.maxPackageBytes !== undefined ) {
 		const packageBytes = [ ...assets.values() ].reduce( ( total, asset ) => total + asset.bytes, 0 );
 		if ( packageBytes > source.rules.maxPackageBytes ) throw new Error( `World package uses ${packageBytes} bytes, over its declared ${source.rules.maxPackageBytes}-byte budget` );
@@ -97,6 +111,7 @@ async function main() {
 	const manifest = {
 		protocol: 'elsemesh.world/1',
 		worldId: source.worldId,
+		contentDelivery: contentDelivery.mode,
 		sourceHash: `sha256:${createHash( 'sha256' ).update( sourceBytes ).digest( 'hex' )}`,
 		ownerPeerId: args.owner,
 		authorityPeerId: args.owner,

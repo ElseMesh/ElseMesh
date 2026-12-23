@@ -136,8 +136,7 @@ guarantee, their hostname changes when recreated, and each supports at most
 Free, Pro, and Business plans must use a designated paid service for video
 and other large files. Do not rely on a Quick Tunnel as a production route for
 large world assets without checking the applicable Cloudflare terms and
-service; a copyright-sensitive world being invite-only does not change those
-terms. See [Cloudflare Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+service. See [Cloudflare Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 and the [Cloudflare Tunnel FAQ](https://developers.cloudflare.com/cloudflare-one/faq/cloudflare-tunnels-faq/).
 
 ## Public access and security

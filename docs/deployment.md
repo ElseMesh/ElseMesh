@@ -215,8 +215,10 @@ lost, the visitor can sign in with the provider identity already bound to the
 claim and register a replacement key. An authenticated NodeID from an accepted
 ZeroTier TCP socket can also be associated with the admitted player; do not
 infer visitor identity from an arbitrary IP address. Keep provider credentials
-and reusable account tokens out of invite URLs. Copyright-sensitive assets
-must not be published to a public CDN. See
+and reusable account tokens out of invite URLs. World operators may choose
+private, hybrid, or public static asset delivery in the world source; published
+CDN assets are public by design, while admission and live play remain gated.
+See
 [visitor identity and world-local state](visitor-identity-and-world-state.md)
 for the broader identity and admission model.
 

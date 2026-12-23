@@ -15,8 +15,8 @@ assert.equal( isValidWorldAssetCDNURL( cdnURL, id ), true );
 assert.equal( isValidWorldAssetCDNURL( cdnURL, `sha256:${'f'.repeat( 64 )}` ), false );
 assert.throws( () => normalizeWorldAssetCDNBase( 'http://assets.example.net' ), /HTTPS/ );
 assert.throws( () => normalizeWorldAssetCDNBase( 'https://assets.example.net?token=private' ), /query/ );
-assert.doesNotThrow( () => validateWorldAssets( [ asset ] ) );
-assert.throws( () => validateWorldAssets( [ { ...asset, cdnURL: 'https://assets.example.net/worlds/elsemesh:test/asset' } ] ), /invalid asset/ );
+assert.doesNotThrow( () => validateWorldAssets( [ asset ], 'hybrid' ) );
+assert.throws( () => validateWorldAssets( [ { ...asset, cdnURL: 'https://assets.example.net/worlds/elsemesh:test/asset' } ], 'hybrid' ), /invalid asset/ );
 
 const previousFetch = globalThis.fetch;
 const previousWebSocket = globalThis.WebSocket;
@@ -60,6 +60,12 @@ try {
 	assert.equal( fetchCalls[ 0 ].url, cdnURL );
 	assert.equal( fetchCalls[ 0 ].options.cache, 'force-cache', 'immutable digest URLs use the browser HTTP cache' );
 	assert.equal( fetchCalls[ 0 ].options.credentials, 'omit', 'public shared assets are fetched without world-specific credentials' );
+	const cdnConnector = new WorldConnector( { worldId: 'elsemesh:cdn-direct', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net' } );
+	cdnConnector.manifest = { contentDelivery: 'hybrid', assets: [ asset ] };
+	const connectorBytes = await cdnConnector.getAsset( id );
+	assert.deepEqual( connectorBytes, bytes, 'WorldConnector downloads opted-in assets directly from the shared CDN' );
+	assert.equal( fetchCalls.length, 2, 'WorldConnector uses the CDN without opening a world provider connection' );
+	cdnConnector.close();
 
 	globalThis.WebSocket = FakeWebSocket;
 	globalThis.fetch = async () => { throw new Error( 'CDN unavailable' ); };
