@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const MAX_ASSET_BYTES = 300 * 1024 * 1024;
 const MAX_JSON_BYTES = 32 * 1024 * 1024;
 const MAX_REGION_COUNT = 16_384;
+const MAX_REGION_LIST_BYTES = 2 * 1024 * 1024;
 const BATCH_SIZE = 64;
 const CELL_INDEX_PAGE_SIZE = 512;
 
@@ -14,7 +15,7 @@ function parseOptions( argv ) {
 	const options = {};
 	for ( let index = 0; index < argv.length; index ++ ) {
 		const argument = argv[ index ];
-		if ( ! [ '--provider', '--assets', '--inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
+		if ( ! [ '--provider', '--assets', '--inventory', '--regions-file' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
 		const key = argument.slice( 2 );
 		if ( options[ key ] !== undefined ) throw new Error( `Duplicate option: ${argument}` );
 		options[ key ] = argv[ ++ index ];
@@ -23,7 +24,17 @@ function parseOptions( argv ) {
 	options.provider = validateLoopbackProviderURL( options.provider );
 	options.assets = path.resolve( options.assets );
 	options.inventory = path.resolve( options.inventory );
+	if ( options[ 'regions-file' ] ) options[ 'regions-file' ] = path.resolve( options[ 'regions-file' ] );
 	return options;
+}
+
+export function parseWorldProviderRegionList( value ) {
+	if ( typeof value !== 'string' || Buffer.byteLength( value, 'utf8' ) > MAX_REGION_LIST_BYTES ) throw new Error( 'Region selection file exceeds the 2 MiB limit' );
+	const regionIDs = value.split( /\r?\n/ ).map( line => line.trim() ).filter( line => line && ! line.startsWith( '#' ) );
+	if ( regionIDs.length < 1 || regionIDs.length > MAX_REGION_COUNT
+		|| regionIDs.some( regionID => ! /^[0-9a-f]{64}$/.test( regionID ) )
+		|| new Set( regionIDs ).size !== regionIDs.length ) throw new Error( 'Region selection file must contain 1..16384 unique lowercase 64-digit region IDs' );
+	return regionIDs;
 }
 
 export function validateLoopbackProviderURL( value ) {
@@ -107,7 +118,7 @@ function validateAssetReference( asset ) {
 		|| typeof asset.kind !== 'string' || ! /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind ) ) throw new Error( 'Provider returned an invalid generated payload reference' );
 }
 
-export async function exportGeneratedWorldAssets( { provider, assetsDirectory, inventoryFile, fetchImpl = globalThis.fetch } ) {
+export async function exportGeneratedWorldAssets( { provider, assetsDirectory, inventoryFile, regionIDs: requestedRegionIDs = null, fetchImpl = globalThis.fetch } ) {
 	const providerURL = provider instanceof URL ? provider : validateLoopbackProviderURL( provider );
 	if ( typeof fetchImpl !== 'function' ) throw new Error( 'This Node runtime does not provide fetch' );
 	await mkdir( assetsDirectory, { recursive: true, mode: 0o700 } );
@@ -128,8 +139,14 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 	if ( catalog?.sourceRevision !== sourceRevision || ! Array.isArray( catalog?.regions ) || catalog.regions.length > MAX_REGION_COUNT ) throw new Error( 'Provider returned an invalid or oversized region catalog' );
 	const regionIDs = catalog.regions.map( region => region?.id );
 	if ( regionIDs.some( id => typeof id !== 'string' || ! /^[0-9a-f]{64}$/.test( id ) ) || new Set( regionIDs ).size !== regionIDs.length ) throw new Error( 'Provider returned invalid or duplicate region IDs' );
+	const selectedRegionIDs = requestedRegionIDs ?? regionIDs;
+	if ( ! Array.isArray( selectedRegionIDs ) || selectedRegionIDs.length < 1 || selectedRegionIDs.length > MAX_REGION_COUNT
+		|| selectedRegionIDs.some( regionID => typeof regionID !== 'string' || ! /^[0-9a-f]{64}$/.test( regionID ) )
+		|| new Set( selectedRegionIDs ).size !== selectedRegionIDs.length ) throw new Error( 'Selected provider region IDs are invalid or duplicated' );
+	const catalogRegionIDs = new Set( regionIDs );
+	if ( selectedRegionIDs.some( regionID => ! catalogRegionIDs.has( regionID ) ) ) throw new Error( 'Selected provider region ID is absent from the pinned provider catalog' );
 	const assets = new Map();
-	for ( const regionID of regionIDs ) {
+	for ( const regionID of selectedRegionIDs ) {
 		const coordinates = [];
 		for ( let offset = 0; ; offset += CELL_INDEX_PAGE_SIZE ) {
 			const indexURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );
@@ -210,7 +227,8 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 
 async function main() {
 	const options = parseOptions( process.argv.slice( 2 ) );
-	const inventory = await exportGeneratedWorldAssets( { provider: options.provider, assetsDirectory: options.assets, inventoryFile: options.inventory } );
+	const regionIDs = options[ 'regions-file' ] ? parseWorldProviderRegionList( await readFile( options[ 'regions-file' ], 'utf8' ) ) : null;
+	const inventory = await exportGeneratedWorldAssets( { provider: options.provider, assetsDirectory: options.assets, inventoryFile: options.inventory, regionIDs } );
 	console.log( `Exported ${inventory.assets.length} immutable payloads for ${inventory.worldId} at provider revision ${inventory.sourceRevision}.` );
 }
 

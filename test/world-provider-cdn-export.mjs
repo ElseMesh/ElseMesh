@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { exportGeneratedWorldAssets, validateLoopbackProviderURL } from '../tools/export-world-provider-cdn-assets.mjs';
+import { exportGeneratedWorldAssets, parseWorldProviderRegionList, validateLoopbackProviderURL } from '../tools/export-world-provider-cdn-assets.mjs';
 
 const root = process.env.PREFIX ? path.join( process.env.PREFIX, 'tmp' ) : '/var/tmp';
 const directory = await mkdtemp( path.join( root, 'elsemesh-provider-cdn-export-' ) );
@@ -102,6 +102,18 @@ try {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'wide-catalog-assets' ), fetchImpl: wideCatalogProvider,
 	} ), /no generated collision or visual payloads/, 'the exporter accepts catalogs larger than the old 2048-region cap' );
 	assert.equal( visitedRegionCount, 2049, 'the exporter checks each region in a catalog above the old cap' );
+	assert.deepEqual( parseWorldProviderRegionList( `# owner-selected entry areas\n${regionIDs[ 0 ]}\n${regionIDs[ 1 ]}\n` ), regionIDs.slice( 0, 2 ), 'the owner region list accepts comments and canonical IDs' );
+	assert.throws( () => parseWorldProviderRegionList( `${regionIDs[ 0 ]}\n${regionIDs[ 0 ]}` ), /unique/, 'the owner region list rejects duplicates' );
+	visitedRegionCount = 0;
+	await assert.rejects( exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'selected-regions-assets' ),
+		regionIDs: [ regionIDs[ 1 ] ], fetchImpl: wideCatalogProvider,
+	} ), /no generated collision or visual payloads/, 'the exporter accepts an explicit owner-selected region scope' );
+	assert.equal( visitedRegionCount, 1, 'a selected-region export does not scan every provider region' );
+	await assert.rejects( exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'unknown-region-assets' ),
+		regionIDs: [ 'f'.repeat( 64 ) ], fetchImpl: wideCatalogProvider,
+	} ), /absent from the pinned provider catalog/, 'the exporter rejects an owner-selected region outside the pinned catalog' );
 	assert.throws( () => validateLoopbackProviderURL( 'http://example.org:41234/' ), /loopback/ );
 	console.log( 'Provider CDN exporter pins revisions, verifies payload bytes, and writes the operator inventory.' );
 } finally {
