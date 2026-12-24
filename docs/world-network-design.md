@@ -155,11 +155,15 @@ production cache path. This target still has an unresolved cost-control gate:
 R2 storage and operations above the free allowance are billable, and Cloudflare
 does not currently document an R2 spending limit. Do not describe this as
 zero-cost or activate it for unrestricted public reads until a hard storage
-and request ceiling is enforced. GitHub Pages is not assumed to be a world
-content CDN: GitHub caps a published site at 1 GB, applies a 100 GB/month soft
-bandwidth limit, and restricts use as free SaaS hosting. If an operator wants
-to use it for small public assets, they must first check the current limits
-and acceptable-use terms.
+and request ceiling is enforced. A Worker Free front end would fail closed
+after the account's 100,000 requests per day, but that quota is shared across
+the account's Workers, including the resolver, and it does not cap R2 storage.
+That option needs an isolated account or explicit resolver-capacity analysis
+plus a separate storage quota before it can be accepted. GitHub Pages is not
+assumed to be a world content CDN: GitHub caps a published site at 1 GB and
+applies a 100 GB/month soft bandwidth limit. Its free hosting also has
+acceptable-use restrictions for SaaS. If an operator wants to use it for
+small public assets, they must first check the current limits and terms.
 
 CDN delivery reduces asset transfer time after the manifest is available; it
 does not make ZeroTier route attempts, Worker lookup, signaling, or worldd
