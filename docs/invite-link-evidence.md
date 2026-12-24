@@ -502,3 +502,10 @@ share-sheet explanation that a provider identity registered to the world is
 required. A read-only fetch of the current `elsemesh.org` page and referenced
 bundle still showed the former **Share world invite** label. The source change
 is pushed but not deployed; the supervised invite service was left running.
+
+At 2026-12-24 18:11 UTC, GitHub Pages run `51640986090` completed both its
+production build and deploy jobs successfully. A fresh read-only request to
+`elsemesh.org` referenced `assets/index-BtKPH2iE.js`; that live bundle contains
+**Share registered-player invite** and the explanation that a provider
+identity registered to the world is required. This verifies the UI wording is
+deployed. The `worldd` invite service was not restarted.
