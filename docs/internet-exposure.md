@@ -72,6 +72,12 @@ protocol and provider client-ID fields; it contained no secret or token field.
 No world assets were published to any CDN, and no Cloudflare account was used
 for world asset delivery.
 
+A separate internet host also reached the active public gateway: `/healthz`
+returned 200 and unauthenticated manifest and asset requests returned 401.
+This verifies the HTTPS gateway from outside the hosting LAN; it does not
+verify the Flip7 route through that host or the router/NAT path for the
+ZeroTier UDP socket.
+
 On the host, `worldd` HTTP, `accountd`, the region provider, and cloudflared's
 metrics listener were bound to loopback. The input firewall policy is drop;
 it separately admits the UDP socket used by libzt for ZeroTier peer transport.
@@ -88,5 +94,5 @@ callback, accountd, invite-admission, region, response-chunking, and gateway
 limit tests passed in the external build tree. These checks found no
 unauthenticated manifest or asset response and no provider-secret exposure.
 They are not a full external penetration or load test: provider sign-in with
-real accounts, large-scale abuse resistance, router/NAT exposure, and the
-Flip7 invitation path remain unverified.
+real accounts, large-scale abuse resistance, external router/NAT reachability
+of ZeroTier UDP, and the Flip7 invitation path remain unverified.
