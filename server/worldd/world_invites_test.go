@@ -153,6 +153,39 @@ func TestWorldInviteBearerLifetimeCannotExceed24Hours(t *testing.T) {
 	}
 }
 
+func TestWorldInviteExpiryMaintenancePrunesOnStartup(t *testing.T) {
+	dataDir := t.TempDir()
+	now := time.Now()
+	store := worldInviteStore{
+		Protocol: worldInviteProtocol,
+		Invites: map[string]worldInviteRecord{
+			"expired-test-record": {PlayerNumber: 3, CreatedAt: now.Add(-25 * time.Hour).Unix(), ExpiresAt: now.Add(-time.Hour).Unix()},
+		},
+		Claims: map[string]worldInviteRecord{}, VisitorIdentities: map[string]worldVisitorIdentityRecord{},
+	}
+	contents, err := json.Marshal(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "invites.json"), contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	(&daemon{inviteDataDir: dataDir}).maintainWorldInviteExpiry(ctx)
+	contents, err = os.ReadFile(filepath.Join(dataDir, "invites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got worldInviteStore
+	if err := json.Unmarshal(contents, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Invites) != 0 {
+		t.Fatalf("startup expiry maintenance retained expired invites: %+v", got.Invites)
+	}
+}
+
 func TestWaitForInviteResolverRegistration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
