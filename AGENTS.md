@@ -28,6 +28,7 @@
 ## Evidence and assumptions
 
 - Do not present guessed values or behavior as verified facts. Check source code, runtime evidence, or authoritative documentation first. If a provisional assumption must be used, label it explicitly as an assumption in the relevant code comment or documentation, and record what evidence is still needed to verify it.
+- Keep `GOAL*.md` files focused on the goal, requirements, completion criteria, and concise progress summaries. Progress percentages are appropriate there. Investigation findings, test logs, and chronological evidence belong in the relevant topic or evidence document; link to that material from the goal file when useful.
 
 ## Shared-file commits
 
