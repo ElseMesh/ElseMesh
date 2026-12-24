@@ -120,6 +120,18 @@ func TestRegionCatalogAndContentAuthorizationUseVisitorSelection(t *testing.T) {
 	if !gateway.authorizeRequestedContent(visitor, cellRequest, 6.2) {
 		t.Fatal("cell request for a visitor-selected region was denied")
 	}
+	if cellRequest.URL.Query().Get("payloadAssets") != "" {
+		t.Fatal("private/default delivery requested public payload metadata from its provider")
+	}
+	gateway.contentDelivery = "public"
+	publicCellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=0", nil)
+	if !gateway.authorizeRequestedContent(visitor, publicCellRequest, 6.2) || publicCellRequest.URL.Query().Get("payloadAssets") != "1" {
+		t.Fatal("worldd did not request selected-cell payload hashes for public delivery")
+	}
+	clientControlledMetadata := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=0&payloadAssets=1", nil)
+	if gateway.authorizeRequestedContent(visitor, clientControlledMetadata, 6.2) {
+		t.Fatal("browser-controlled payload metadata request was accepted")
+	}
 	delete(visitor.regionSelection, "next")
 	if gateway.authorizeRegionCatalogRequest(catalogRequest, &visitor) || gateway.authorizeRequestedContent(visitor, cellRequest, 6.2) {
 		t.Fatal("region remained authorized after it left the visitor's selection")

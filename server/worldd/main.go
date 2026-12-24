@@ -857,6 +857,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("world manifest: %w", err)
 	}
+	if regionProvider != nil {
+		regionProvider.contentDelivery = world.ContentDelivery
+	}
 	assetSourceDir := *assetSourcePath
 	if assetSourceDir == "" && worldDirectory != "" {
 		assetSourceDir = filepath.Join(worldDirectory, "assets")

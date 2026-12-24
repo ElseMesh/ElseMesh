@@ -110,6 +110,7 @@ type regionProviderGateway struct {
 	worldID           string
 	sourceRevision    string
 	cacheRevision     string
+	contentDelivery   string
 	playerCapsule     *playerCapsule
 	previewRegion     *regionProviderPreviewRegion
 	regionIDs         map[string]struct{}
@@ -1165,7 +1166,7 @@ func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPr
 		sourceInventories := query["sourceInventory"]
 		size, err := strconv.Atoi(query.Get("size"))
 		cells := query["cell"]
-		if request.Method != http.MethodGet || err != nil || size != preview.CellSizeMeters || len(query["size"]) != 1 || len(scopes) != 1 || len(sourceInventories) != 1 || sourceInventories[0] != "0" && sourceInventories[0] != "1" || len(cells) == 0 || len(cells) > 512 || !regionQueryKeysAllowed(query, map[string]bool{"cell": true, "size": true, "scope": true, "sourceInventory": true}) {
+		if request.Method != http.MethodGet || err != nil || size != preview.CellSizeMeters || len(query["size"]) != 1 || len(scopes) != 1 || len(sourceInventories) != 1 || sourceInventories[0] != "0" && sourceInventories[0] != "1" || len(query["payloadAssets"]) != 0 || len(cells) == 0 || len(cells) > 512 || !regionQueryKeysAllowed(query, map[string]bool{"cell": true, "size": true, "scope": true, "sourceInventory": true}) {
 			return false
 		}
 		for _, value := range cells {
@@ -1175,6 +1176,9 @@ func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPr
 			}
 		}
 		query.Del("scope") // scope is a worldd authorization hint, not provider input.
+		if gateway.contentDelivery == "hybrid" || gateway.contentDelivery == "public" {
+			query.Set("payloadAssets", "1")
+		}
 		request.URL.RawQuery = query.Encode()
 		return true
 	}
