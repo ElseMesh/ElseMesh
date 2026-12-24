@@ -166,3 +166,10 @@ pinned provider catalog. A local export of one selected region completed with
 two payloads totaling 320 bytes. This verifies selected-region export plumbing,
 not a useful world-sized transfer or a public CDN download. The world manifest
 remained in its default private mode; nothing was published.
+
+A follow-up selected all 11 regions configured for the provider's preview entry
+and confirmed they were present in its 6,830-region catalog. That export did
+not complete: the runner stopped before the exporter wrote its inventory, after
+79 verified payload files totaling 153,352,760 bytes had been written to local
+scratch. Treat this as a lower bound only, not a measured total or a successful
+export. No assets were published and the world manifest remained private.
