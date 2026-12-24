@@ -509,3 +509,11 @@ production build and deploy jobs successfully. A fresh read-only request to
 **Share registered-player invite** and the explanation that an identity
 registered to the world is required. This verifies the UI wording is
 deployed. The `worldd` invite service was not restarted.
+
+At 2026-12-24 18:15 UTC, GitHub Pages run `51641617286` also completed
+successfully after the share-sheet text was broadened to say “An identity
+registered to this world is required.” A fresh read-only request to
+`elsemesh.org` referenced `assets/index-LMxjp_ob.js`, which contains that text
+and **Share registered-player invite**. This wording matches admission's
+accepted provider identity or authenticated ZeroTier identity, with browser-key
+proof. No `worldd` restart occurred.
