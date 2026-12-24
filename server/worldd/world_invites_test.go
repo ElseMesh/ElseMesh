@@ -161,7 +161,11 @@ func TestWorldInviteExpiryMaintenancePrunesOnStartup(t *testing.T) {
 		Invites: map[string]worldInviteRecord{
 			"expired-test-record": {PlayerNumber: 3, CreatedAt: now.Add(-25 * time.Hour).Unix(), ExpiresAt: now.Add(-time.Hour).Unix()},
 		},
-		Claims: map[string]worldInviteRecord{}, VisitorIdentities: map[string]worldVisitorIdentityRecord{},
+		Claims: map[string]worldInviteRecord{
+			"expired-unbound-claim": {PlayerNumber: 4, CreatedAt: now.Add(-25 * time.Hour).Unix(), ExpiresAt: now.Add(-time.Hour).Unix()},
+			"linked-expired-claim":  {PlayerNumber: 5, CreatedAt: now.Add(-25 * time.Hour).Unix(), ExpiresAt: now.Add(-time.Hour).Unix(), BoundVisitor: "linked-world-subject"},
+		},
+		VisitorIdentities: map[string]worldVisitorIdentityRecord{},
 	}
 	contents, err := json.Marshal(store)
 	if err != nil {
@@ -181,8 +185,8 @@ func TestWorldInviteExpiryMaintenancePrunesOnStartup(t *testing.T) {
 	if err := json.Unmarshal(contents, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Invites) != 0 {
-		t.Fatalf("startup expiry maintenance retained expired invites: %+v", got.Invites)
+	if len(got.Invites) != 0 || len(got.Claims) != 1 || got.Claims["linked-expired-claim"].BoundVisitor != "linked-world-subject" {
+		t.Fatalf("startup expiry maintenance left expired unbound records or removed the linked claim: invites=%+v claims=%+v", got.Invites, got.Claims)
 	}
 }
 

@@ -785,6 +785,11 @@ func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInv
 			delete(store.Invites, key)
 		}
 	}
+	for key, record := range store.Claims {
+		if record.Revoked || record.BoundVisitor == "" && record.ExpiresAt <= now.Unix() {
+			delete(store.Claims, key)
+		}
+	}
 	for subject, record := range store.VisitorIdentities {
 		if !validWorldVisitorSubject(subject) || record.CreatedAt <= 0 || record.ExpiresAt <= 0 || record.ClaimedAt < 0 || record.ClaimedAt > 0 && record.BoundKey != "" && !validVisitorFingerprint(record.BoundKey) || record.ClaimedAt == 0 && record.BoundKey != "" && !validVisitorFingerprint(record.BoundKey) {
 			return errors.New("world invite store contains an invalid visitor identity")
