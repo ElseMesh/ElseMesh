@@ -74,6 +74,7 @@ const largeRegionBody = Buffer.from( largeRegionBytes ).toString( 'base64' );
 
 globalThis.fetch = async ( input ) => {
 	const url = new URL( input );
+	if ( url.pathname === '/.well-known/elsemesh/node' ) return { ok: true, json: async () => node };
 	if ( url.pathname === '/v1/zerotier/e3918db4832a3056/0123456789' ) return { ok: true, json: async () => ( { networkId: 'e3918db4832a3056', nodeId: '0123456789', worldIds: [ worldId ], providers: [ node ] } ) };
 	if ( url.pathname === `/v1/worlds/${encodeURIComponent( worldId )}` ) return { ok: true, json: async () => ( { providers: [ node ] } ) };
 	throw new Error( `Unexpected resolver request ${url.pathname}` );
