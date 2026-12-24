@@ -13,8 +13,6 @@ const MAX_WRANGLER_UPLOAD_BYTES = 300 * 1024 * 1024;
 const MAX_CLOUDFLARE_PAGES_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_CLOUDFLARE_PAGES_FILES = 20_000;
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
-const REPOSITORY_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
-const PINNED_WRANGLER = path.join( REPOSITORY_ROOT, 'cloudflare/world-resolver/node_modules/.bin/wrangler' );
 
 function parseOptions( argv ) {
 	const options = { publish: false, cloudflarePages: false };
@@ -45,7 +43,10 @@ function parseOptions( argv ) {
 	if ( options[ 'published-inventory' ] ) options[ 'published-inventory' ] = path.resolve( options[ 'published-inventory' ] );
 	if ( options[ 'published-inventory' ] && ( ! options.publish || ! options[ 'generated-inventory' ] || options[ 'published-inventory' ] === options[ 'generated-inventory' ] ) ) throw new Error( '--published-inventory requires --publish and a separate --generated-inventory input file' );
 	options.cdnBaseURL = normalizeWorldAssetCDNBase( options[ 'cdn-base-url' ] );
-	options.wrangler = options.wrangler ? path.resolve( options.wrangler ) : process.env.ELSEMESH_WRANGLER || PINNED_WRANGLER;
+	if ( options.wrangler ) options.wrangler = path.resolve( options.wrangler );
+	if ( options.publish && ( options.bucket || options[ 'pages-project' ] ) && ! options.wrangler ) {
+		throw new Error( 'remote CDN publication requires an explicit --wrangler path controlled by the world operator; use --output-dir for credential-free local staging' );
+	}
 	return options;
 }
 

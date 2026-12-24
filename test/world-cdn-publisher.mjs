@@ -104,6 +104,17 @@ try {
 	const publisherScript = fileURLToPath( new URL( '../tools/publish-world-cdn-assets.mjs', import.meta.url ) );
 	const successWrangler = path.join( directory, 'wrangler-success' );
 	await writeFile( successWrangler, '#!/usr/bin/env node\nprocess.exit( 0 );\n', { mode: 0o700 } );
+	const implicitRemotePublish = spawnSync( process.execPath, [ publisherScript,
+		'--manifest', manifestPath, '--assets', assetsDirectory, '--bucket', 'shared-world-assets', '--cdn-base-url', cdnBaseURL, '--publish',
+	], { encoding: 'utf8', env: { ...process.env, ELSEMESH_WRANGLER: successWrangler } } );
+	assert.notEqual( implicitRemotePublish.status, 0, 'remote publication refuses ambient Wrangler selection' );
+	assert.match( implicitRemotePublish.stderr, /explicit --wrangler path controlled by the world operator/, 'remote publication explains the required operator-controlled tool path' );
+	const implicitPagesPublish = spawnSync( process.execPath, [ publisherScript,
+		'--manifest', manifestPath, '--assets', assetsDirectory, '--output-dir', path.join( directory, 'implicit-pages'), '--cdn-base-url', cdnBaseURL,
+		'--publish', '--cloudflare-pages', '--pages-project', 'elsemesh-cdn-fixture',
+	], { encoding: 'utf8', env: { ...process.env, ELSEMESH_WRANGLER: successWrangler } } );
+	assert.notEqual( implicitPagesPublish.status, 0, 'Pages publication refuses ambient Wrangler selection' );
+	assert.match( implicitPagesPublish.stderr, /explicit --wrangler path controlled by the world operator/, 'Pages publication requires the same credential boundary' );
 	const publishedInventoryPath = path.join( directory, 'published-cdn-assets.json' );
 	const publish = spawnSync( process.execPath, [ publisherScript,
 		'--manifest', manifestPath, '--assets', assetsDirectory, '--bucket', 'shared-world-assets', '--cdn-base-url', cdnBaseURL,
