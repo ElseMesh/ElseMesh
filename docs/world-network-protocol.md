@@ -290,14 +290,19 @@ flowchart LR
 
 World content delivery defaults to private. Owners can configure hybrid
 delivery for selected public assets or public delivery for all static assets.
+Eligible signed manifests may carry a canonical `cdnBaseURL`; private
+manifests cannot.
 The manifest, dynamic selection, player identity, and live state remain invite-
 or portal-gated in every mode. A public asset URL or digest makes those bytes
 retrievable by anyone; it grants no access to the world itself. Browser hash
 verification and authorized-provider fallback remain required. Generated
-dynamic-region CDN delivery remains roadmap work (**30% done**; the dynamic
-region connector can reuse a selected small asset only when its exact digest,
-size, and public URL already appear in the owner-signed static manifest; cell
-payload publication remains unimplemented). See the [shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
+dynamic-region CDN delivery remains in progress (**35% done**). The browser
+accepts content-addressed references only from cells in its current selected
+response, derives public-mode URLs from the signed CDN base, verifies bytes,
+and falls back to the admitted provider. Hybrid mode still requires an exact
+owner-manifest asset match. Current providers do not yet emit generated
+payload references and the publisher still lacks their revision-pinned
+inventory/export path. See the [shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
 Portal previews now obtain a short-lived, source-owner-signed grant from the
 visitor's active source presence before requesting destination content. The
 grant binds the visitor's browser-key fingerprint and exact reciprocal portal

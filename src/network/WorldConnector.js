@@ -9,7 +9,7 @@ import { isWorldID, WORLD_PROTOCOL_NAMESPACE } from './WorldIdentity.js';
 import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { loadWorldManifestProviders } from './WorldProviderLoader.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isCompactWorldID, isWorldInviteTicketCode, worldInviteCodesFromLocation, worldInviteOwnerMatches, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
-import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
+import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL, normalizeWorldAssetCDNBase } from './WorldAssetCDN.js';
 
 export { verifySignedDocument } from './SignedDocument.js';
 
@@ -1641,6 +1641,11 @@ export async function verifySignedWorldManifest( document, { loadWorldProviders 
 	invariant( manifest.protocol === 'elsemesh.world/1' && isWorldID( manifest.worldId ) && manifest.ownerPeerId === document.signer, 'Signed world manifest identity is invalid' );
 	const contentDelivery = manifest.contentDelivery ?? 'private';
 	invariant( [ 'private', 'hybrid', 'public' ].includes( contentDelivery ), 'Signed world manifest has an invalid content delivery mode' );
+	if ( manifest.cdnBaseURL !== undefined ) {
+		let normalizedCDNBase;
+		try { normalizedCDNBase = normalizeWorldAssetCDNBase( manifest.cdnBaseURL ); } catch { throw new Error( 'Signed world manifest has an invalid CDN base URL' ); }
+		invariant( contentDelivery !== 'private' && normalizedCDNBase === manifest.cdnBaseURL, 'Signed private or non-canonical CDN base URL is invalid' );
+	}
 	if ( manifest.dynamicRegionProvider !== undefined ) {
 		const provider = manifest.dynamicRegionProvider;
 		invariant( provider && typeof provider === 'object' && ! Array.isArray( provider ) && provider.schema === 'elsemesh.dynamic-region-provider/1' && typeof provider.mapPath === 'string' && provider.mapPath.length <= 1024 && ! provider.mapPath.startsWith( '/' ) && ! provider.mapPath.includes( '\\' ) && provider.mapPath.split( '/' ).every( segment => segment && segment !== '.' && segment !== '..' && /^[A-Za-z0-9_.-]+$/.test( segment ) ), 'Signed dynamic region provider declaration is invalid' );

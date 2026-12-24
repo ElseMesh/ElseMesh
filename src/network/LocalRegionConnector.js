@@ -13,12 +13,13 @@ import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { PriorityRequestQueue } from './PriorityRequestQueue.js';
 import { worldViewCellCoordinates } from './WorldViewCells.js';
 import { WorldConnector } from './WorldConnector.js';
-import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
+import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL, worldAssetCDNURL } from './WorldAssetCDN.js';
 
 const MAX_LOCAL_REGION_BYTES = 768 * 1024 * 1024;
 // Reuse a full verified CDN object only for small range-backed region assets.
 // Larger assets retain the provider's demand-driven range path.
 const MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES = 16 * 1024 * 1024;
+const LOCAL_REGION_PAYLOAD_NAMES = new Set( [ 'collision', 'visual' ] );
 const MAX_LOCAL_REGION_DISK_WRITE_QUEUE_BYTES = 768 * 1024 * 1024;
 const MAX_LOCAL_REGION_DISK_WRITE_BATCH_ENTRIES = 64;
 // Warm cache reads are asynchronous OPFS operations. Keep a few known-small
@@ -247,6 +248,7 @@ export class LocalRegionConnector {
 		this.assetRangeBytes = 0;
 		this.assetRangeCacheBudgetBytes = memoryCacheBudgetBytes - this.assetCacheBudgetBytes;
 		this.regionAssets = new Map();
+		this.regionPayloadAssets = new Map();
 		this.regionCatalogByID = new Map();
 		this.regionSelectionByID = new Map();
 		this.regionSelectionVersion = 0;
@@ -596,7 +598,21 @@ export class LocalRegionConnector {
 				const requestedSet = new Set( batch );
 				const validateCellIndex = value => {
 					requireValue( value?.sourceRevision === this.sourceRevision && value.cellSizeMeters === cellSize && Array.isArray( value.cells ) && value.cells.length <= batch.length && ( includesSourceInventory ? value.collisionSourceInventory && typeof value.collisionSourceInventory === 'object' : value.collisionSourceInventory == null ), 'Local provider returned an invalid cell response' );
-					for ( const cell of value.cells ) requireValue( requestedSet.has( `${cell?.x},${cell?.y},${cell?.z}` ), 'Local provider returned an unrequested cell' );
+					for ( const cell of value.cells ) {
+						requireValue( requestedSet.has( `${cell?.x},${cell?.y},${cell?.z}` ), 'Local provider returned an unrequested cell' );
+						const payloadAssets = cell.payloadAssets ?? [];
+						requireValue( Array.isArray( payloadAssets ) && payloadAssets.length <= 2, 'Local provider returned an invalid cell payload asset list' );
+						const payloadNames = new Set();
+						for ( const asset of payloadAssets ) {
+							requireValue( asset && typeof asset === 'object' && ! Array.isArray( asset )
+								&& Object.keys( asset ).every( key => [ 'payload', 'id', 'bytes', 'kind' ].includes( key ) )
+								&& LOCAL_REGION_PAYLOAD_NAMES.has( asset.payload ) && ! payloadNames.has( asset.payload )
+								&& /^sha256:[0-9a-f]{64}$/.test( asset.id || '' )
+								&& Number.isSafeInteger( asset.bytes ) && asset.bytes > 0 && asset.bytes <= MAX_LOCAL_REGION_BYTES
+								&& typeof asset.kind === 'string' && /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind ), 'Local provider returned an invalid cell payload asset reference' );
+							payloadNames.add( asset.payload );
+						}
+					}
 				};
 				if ( cellIndex ) {
 					try { validateCellIndex( cellIndex ); } catch ( error ) {
@@ -728,6 +744,11 @@ export class LocalRegionConnector {
 			const collisionAssetId = `${assetId}:collision`;
 			const collisionObjectId = `elsemesh-object:region-cell:${sourceRegion.id}:${previewRegion.cellSizeMeters}:${cellKey}:collision`;
 			const visualAssetId = `${assetId}:visual`;
+			for ( const reference of cell.source.payloadAssets || [] ) {
+				const localAssetID = reference.payload === 'collision' ? collisionAssetId : visualAssetId;
+				const cdnURL = this.#regionPayloadCDNURL( reference );
+				this.regionPayloadAssets.set( localAssetID, { ...reference, ...( cdnURL ? { cdnURL } : {} ) } );
+			}
 			const visualObjectId = `elsemesh-object:region-cell:${sourceRegion.id}:${previewRegion.cellSizeMeters}:${cellKey}:visual`;
 			const cellCoordinates = [ cell.x, cell.y, cell.z ];
 			const isStartupCell = startupCellKeys.has( cellKey );
@@ -940,6 +961,9 @@ export class LocalRegionConnector {
 			}
 		}
 		if ( diskBytes ) {
+			if ( this.regionPayloadAssets.has( assetId ) && ! await this.#verifyRegionPayload( assetId, diskBytes ) ) diskBytes = null;
+		}
+		if ( diskBytes ) {
 			phaseStartedAt = performance.now();
 			this.#registerExternalTextureAssets( assetId, diskBytes );
 			this.#updateCollisionCoverage( assetId, diskBytes );
@@ -950,7 +974,7 @@ export class LocalRegionConnector {
 		const publicAsset = this.#publicCDNAsset( assetId );
 		if ( publicAsset && publicAsset.bytes <= MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES ) {
 			try {
-				const bytes = await this.#loadPublicCDNAsset( publicAsset, signal, cachePriorityRank );
+				const bytes = await this.#loadPublicCDNAsset( publicAsset, signal, cachePriorityRank, assetId );
 				return this.#cacheAsset( assetId, bytes );
 			} catch ( error ) {
 				abortIfNeeded( signal );
@@ -966,6 +990,7 @@ export class LocalRegionConnector {
 		}
 		const bytes = await this.#withRegionLease( assetURL, signal, async ( response, leaseSignal ) => {
 			if ( response.status === 404 ) {
+				if ( this.regionPayloadAssets.has( assetId ) ) throw new Error( 'Local provider omitted a declared cell payload asset' );
 				const collisionObjectID = this.collisionObjectIDByAsset.get( assetId );
 				if ( collisionObjectID ) {
 					this.unknownCollisionObjectIDs.add( collisionObjectID );
@@ -994,6 +1019,7 @@ export class LocalRegionConnector {
 				digestHex = [ ...new Uint8Array( digest ) ].map( value => value.toString( 16 ).padStart( 2, '0' ) ).join( '' );
 				requireValue( response.headers.get( 'ETag' ) === `"sha256-${digestHex}"`, 'Local region ETag does not match its content digest' );
 			}
+			if ( this.regionPayloadAssets.has( assetId ) ) requireValue( await this.#verifyRegionPayload( assetId, bytes, digestHex ), 'Local region payload does not match its declared content identity' );
 			this.#registerExternalTextureAssets( assetId, bytes );
 			phaseStartedAt = performance.now();
 			this.#updateCollisionCoverage( assetId, bytes );
@@ -1016,17 +1042,39 @@ export class LocalRegionConnector {
 	}
 
 	#publicCDNAsset( assetId ) {
-		if ( ! this.presenceEnabled || ! this.ownerManifest || ! /^sha256:[0-9a-f]{64}$/.test( assetId || '' ) ) return null;
+		if ( ! this.presenceEnabled || ! this.ownerManifest ) return null;
+		const regionPayload = this.regionPayloadAssets.get( assetId );
+		if ( regionPayload?.cdnURL && regionPayload.bytes <= MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES && isValidWorldAssetCDNURL( regionPayload.cdnURL, regionPayload.id ) ) {
+			return { id: regionPayload.id, bytes: regionPayload.bytes, kind: regionPayload.kind, cdnURL: regionPayload.cdnURL };
+		}
+		if ( ! /^sha256:[0-9a-f]{64}$/.test( assetId || '' ) ) return null;
 		if ( this.ownerManifest.contentDelivery !== 'hybrid' && this.ownerManifest.contentDelivery !== 'public' ) return null;
 		const asset = this.ownerManifest.assets?.find( candidate => candidate?.id === assetId && candidate.cdnURL );
 		if ( ! asset || ! Number.isSafeInteger( asset.bytes ) || asset.bytes <= 0 || asset.bytes > MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES || ! isValidWorldAssetCDNURL( asset.cdnURL, assetId ) ) return null;
 		return asset;
 	}
 
-	async #loadPublicCDNAsset( asset, signal, cachePriorityRank ) {
+	#regionPayloadCDNURL( reference ) {
+		if ( this.ownerManifest?.contentDelivery === 'public' && typeof this.ownerManifest.cdnBaseURL === 'string' ) {
+			try { return worldAssetCDNURL( this.ownerManifest.cdnBaseURL, reference.id ); } catch { return ''; }
+		}
+		if ( this.ownerManifest?.contentDelivery !== 'hybrid' ) return '';
+		const declared = this.ownerManifest.assets?.find( asset => asset?.id === reference.id && asset.bytes === reference.bytes && asset.cdnURL );
+		return declared && isValidWorldAssetCDNURL( declared.cdnURL, reference.id ) ? declared.cdnURL : '';
+	}
+
+	async #verifyRegionPayload( assetId, bytes, knownDigestHex = null ) {
+		const reference = this.regionPayloadAssets.get( assetId );
+		if ( ! reference ) return true;
+		if ( bytes.byteLength !== reference.bytes ) return false;
+		const digestHex = knownDigestHex || [ ...new Uint8Array( await crypto.subtle.digest( 'SHA-256', bytes ) ) ].map( value => value.toString( 16 ).padStart( 2, '0' ) ).join( '' );
+		return `sha256:${digestHex}` === reference.id;
+	}
+
+	async #loadPublicCDNAsset( asset, signal, cachePriorityRank, cacheAssetId = asset.id ) {
 		const bytes = await fetchWorldAssetFromCDN( asset, { signal } );
-		this.#persistDiskEntries( [ { assetId: asset.id, bytes, digest: asset.id.slice( 'sha256:'.length ), priorityRank: cachePriorityRank } ], 'local-region shared CDN asset' );
-		if ( asset.kind === 'glb' || asset.kind === 'model/gltf-binary' ) this.#registerExternalTextureAssets( asset.id, bytes );
+		this.#persistDiskEntries( [ { assetId: cacheAssetId, bytes, digest: asset.id.slice( 'sha256:'.length ), priorityRank: cachePriorityRank } ], 'local-region shared CDN asset' );
+		if ( asset.kind === 'glb' || asset.kind === 'model/gltf-binary' ) this.#registerExternalTextureAssets( cacheAssetId, bytes );
 		return bytes;
 	}
 

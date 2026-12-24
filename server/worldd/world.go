@@ -556,6 +556,7 @@ type worldManifest struct {
 	Protocol              string                      `json:"protocol"`
 	WorldID               string                      `json:"worldId"`
 	ContentDelivery       string                      `json:"contentDelivery,omitempty"`
+	CDNBaseURL            string                      `json:"cdnBaseURL,omitempty"`
 	SourceHash            string                      `json:"sourceHash,omitempty"`
 	OwnerPeerID           string                      `json:"ownerPeerId"`
 	AuthorityPeerID       string                      `json:"authorityPeerId"`
@@ -953,6 +954,11 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 	if contentDelivery != "private" && contentDelivery != "hybrid" && contentDelivery != "public" {
 		return errors.New("manifest has an invalid content delivery mode")
 	}
+	if manifest.CDNBaseURL != "" {
+		if contentDelivery == "private" || !validWorldAssetCDNBaseURL(manifest.CDNBaseURL) {
+			return errors.New("manifest has an invalid or private CDN base URL")
+		}
+	}
 	seenAssets := make(map[string]bool, len(manifest.Assets))
 	var totalAssetBytes int64
 	for _, asset := range manifest.Assets {
@@ -1276,6 +1282,11 @@ func validWorldAssetCDNURL(value, assetID string) bool {
 	}
 	digest := strings.TrimPrefix(assetID, "sha256:")
 	return strings.HasSuffix(parsed.Path, "/sha256/"+digest)
+}
+
+func validWorldAssetCDNBaseURL(value string) bool {
+	parsed, err := url.Parse(value)
+	return len(value) <= 2048 && err == nil && parsed.IsAbs() && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil && parsed.RawQuery == "" && !parsed.ForceQuery && parsed.Fragment == ""
 }
 
 type authorityLease struct {

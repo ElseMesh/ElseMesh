@@ -89,6 +89,7 @@ try {
 	], { stdio: 'pipe' } );
 	const cdnManifest = JSON.parse( await readFile( cdnOutput, 'utf8' ) );
 	assert.equal( cdnManifest.contentDelivery, 'hybrid' );
+	assert.equal( cdnManifest.cdnBaseURL, 'https://assets.example.net/shared-content', 'the owner-signed manifest carries the canonical CDN base for eligible derived content' );
 	assert.equal( cdnManifest.assets.find( asset => asset.id === assetId ).cdnURL, worldAssetCDNURL( 'https://assets.example.net/shared-content', assetId ), 'opted-in worlds emit the same digest URL for shared bytes' );
 	assert.equal( cdnManifest.assets.find( asset => asset.id === unselectedAssetId ).cdnURL, undefined, 'hybrid delivery leaves unselected assets without a public CDN URL' );
 	assert.doesNotThrow( () => validateWorldAssets( cdnManifest.assets, cdnManifest.contentDelivery ) );
@@ -99,6 +100,7 @@ try {
 	execFileSync( process.execPath, [ 'tools/world-source-to-manifest.mjs', '--source', path.join( root, 'world-source.json' ), '--owner', 'owner-peer', '--assets', assetsPath, '--out', publicOutput, '--cdn-base-url', 'https://assets.example.net/shared-content' ], { stdio: 'pipe' } );
 	const publicManifest = JSON.parse( await readFile( publicOutput, 'utf8' ) );
 	assert.equal( publicManifest.contentDelivery, 'public' );
+	assert.equal( publicManifest.cdnBaseURL, 'https://assets.example.net/shared-content' );
 	assert( publicManifest.assets.every( asset => asset.cdnURL ), 'public mode marks every world asset for CDN publication' );
 	assert.doesNotThrow( () => validateWorldAssets( publicManifest.assets, publicManifest.contentDelivery ) );
 	assert.doesNotThrow( () => validateWorldRequirements( manifest ) );

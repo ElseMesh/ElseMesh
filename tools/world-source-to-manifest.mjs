@@ -31,6 +31,7 @@ async function main() {
 	if ( ! Number.isSafeInteger( authorityEpoch ) || authorityEpoch < 1 ) throw new Error( '--authority-epoch must be a positive integer' );
 	if ( args.discoverable !== undefined && ! [ 'true', 'false' ].includes( args.discoverable ) ) throw new Error( '--discoverable must be true or false' );
 	const contentDelivery = source.contentDelivery ?? { mode: 'private', publicAssetIds: [] };
+	const cdnBaseURL = args[ 'cdn-base-url' ] === undefined ? undefined : normalizeWorldAssetCDNBase( args[ 'cdn-base-url' ] );
 	if ( contentDelivery.mode === 'private' && args[ 'cdn-base-url' ] !== undefined ) throw new Error( 'A private world cannot set --cdn-base-url; change contentDelivery.mode in the world source to hybrid or public first.' );
 	if ( contentDelivery.mode === 'public' && args[ 'cdn-base-url' ] === undefined ) throw new Error( 'Public content delivery requires --cdn-base-url so every asset can be published.' );
 	if ( source.styleGuide.length > 512 ) throw new Error( 'styleGuide exceeds the runtime manifest limit of 512 characters' );
@@ -112,6 +113,7 @@ async function main() {
 		protocol: 'elsemesh.world/1',
 		worldId: source.worldId,
 		contentDelivery: contentDelivery.mode,
+		...( cdnBaseURL === undefined ? {} : { cdnBaseURL } ),
 		sourceHash: `sha256:${createHash( 'sha256' ).update( sourceBytes ).digest( 'hex' )}`,
 		ownerPeerId: args.owner,
 		authorityPeerId: args.owner,

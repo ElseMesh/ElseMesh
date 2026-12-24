@@ -42,10 +42,21 @@ func TestWorldManifestContentDeliveryModes(t *testing.T) {
 	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil || !strings.Contains(err.Error(), "private content delivery") {
 		t.Fatalf("default private mode accepted a public asset or returned an unrelated error: %v", err)
 	}
+	d.world.CDNBaseURL = "https://assets.example.net/shared"
+	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil || !strings.Contains(err.Error(), "private CDN base URL") {
+		t.Fatalf("default private mode accepted a CDN base URL: %v", err)
+	}
+	d.world.CDNBaseURL = ""
 	d.world.ContentDelivery = "hybrid"
+	d.world.CDNBaseURL = "https://assets.example.net/shared"
 	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err != nil {
 		t.Fatalf("hybrid mode rejected an explicitly public CDN asset: %v", err)
 	}
+	d.world.CDNBaseURL = "https://assets.example.net/shared?token=not-allowed"
+	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err == nil || !strings.Contains(err.Error(), "CDN base URL") {
+		t.Fatalf("hybrid mode accepted a CDN base URL with a query: %v", err)
+	}
+	d.world.CDNBaseURL = "https://assets.example.net/shared"
 	d.world.ContentDelivery = "public"
 	if err := validateManifest(d.world, d.host.ID().String(), time.Now()); err != nil {
 		t.Fatalf("public mode rejected a CDN-backed asset: %v", err)

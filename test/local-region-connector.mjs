@@ -96,6 +96,7 @@ class TestOPFSDirectoryHandle {
 
 const bytes = makeGlb();
 const hash = Buffer.from( await crypto.subtle.digest( 'SHA-256', bytes ) ).toString( 'hex' );
+let dynamicPayloadID = `sha256:${hash}`;
 const emptyBytes = makeEmptyGlb();
 const emptyHash = Buffer.from( await crypto.subtle.digest( 'SHA-256', emptyBytes ) ).toString( 'hex' );
 const externalTextureBytes = Uint8Array.from( { length: 96 }, ( _, index ) => ( index * 7 ) & 0xff );
@@ -129,6 +130,7 @@ const cellIndexRequestQueryLengths = [];
 const cellInventoryRequests = [];
 let secondCellCollisionMissing = true;
 let knownEmptyCellCollisionMissing = true;
+let includeDynamicPayloadAssets = false;
 let includeUnknownPrimitiveCell = false;
 let includeSupportedPrimitiveCell = false;
 let unresolvedInstancedMeshComponents = 0;
@@ -175,6 +177,7 @@ globalThis.fetch = async ( input, options = {} ) => {
 	if ( url.origin === 'https://assets.example.net' ) {
 		sharedCDNFetches.push( url.href );
 		if ( sharedCDNUnavailable ) return new Response( 'unavailable', { status: 503 } );
+		if ( url.pathname.endsWith( `/sha256/${hash}` ) ) return new Response( bytes, { headers: { 'Content-Type': 'model/gltf-binary' } } );
 		return new Response( externalTextureBytes, { headers: { 'Content-Type': 'application/octet-stream' } } );
 	}
 	if ( url.pathname.startsWith( '/v1/regions/' ) && url.pathname.endsWith( '/leases' ) && options.method === 'POST' ) {
@@ -221,7 +224,7 @@ globalThis.fetch = async ( input, options = {} ) => {
 		cellInventoryRequests.push( url.searchParams.get( 'sourceInventory' ) );
 		return Response.json( {
 			sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), collisionSourceInventory: url.searchParams.get( 'sourceInventory' ) === '0' ? null : { staticMeshComponents: 3, otherPrimitiveComponents: Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ), unclassifiedOtherPrimitiveComponents: Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ), explicitlyNonQueryOtherPrimitiveComponents: 0, explicitlyNonBlockingForPawnOtherPrimitiveComponents: 0, userVerifiedNonBlockingForPawnOtherPrimitiveComponents: 0, audioOnlyPolicyExcludedOtherPrimitiveComponents: 0, worldPolicyNonBlockingVolumeComponents: 0, noSkeletalCollisionGeometryComponents: 0, unindexedOtherPrimitiveComponents: 0, unindexedSpatialBoundsComponents, unindexedSpatialBoundsFailures: unindexedSpatialBoundsComponents ? [ { objectPath: '/test/oversized-volume', reason: 'bounds exceed index limit' } ] : [], unindexedSpatialBoundsFailuresTruncated: false, landscapeHeightfieldCollisionComponents: 0, unresolvedInstancedMeshComponents, otherPrimitiveStatuses: includeUnknownPrimitiveCell || includeSupportedPrimitiveCell ? { 'BoxComponent/query-collidable-unconverted': Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ) } : {} }, cells: [
-			{ x: 0, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 1, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [], visualInstances: [ staticVisualInstance ], meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: staticMeshLODs } ] },
+			{ x: 0, y: 0, z: 0, ...( includeDynamicPayloadAssets ? { payloadAssets: [ { payload: 'collision', id: dynamicPayloadID, bytes: bytes.byteLength, kind: 'model/gltf-binary' } ] } : {}), collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 1, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [], visualInstances: [ staticVisualInstance ], meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: staticMeshLODs } ] },
 			{ x: 1, y: 0, z: 0, collisionEvidence: { scope: 'incomplete-collision-source-index', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 1, staticMeshComponentsClassified: false, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [ { objectPath: '/test/unknown', instanceIndex: null, status: 'unknown', bounds: [ 8, 0, 0, 9, 1, 1 ] } ] },
 			{ x: 2, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 1, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [] },
 			...( includeUnknownPrimitiveCell ? [ { x: 3, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 0, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 1, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 1 }, unknownCollisionSources: [ { objectPath: '/test/unknown-primitive', instanceIndex: null, status: 'unknown', bounds: [ 49, 0, 0, 50, 1, 1 ] } ] } ] : [] ),
@@ -470,6 +473,55 @@ try {
 	assert.equal( externalTextureRangeRequests.length, rangeRequestsBeforeFallback + 1, 'CDN failure triggers the existing provider request path' );
 	sharedCDNUnavailable = false;
 	fallbackCDNConnector.close();
+	includeDynamicPayloadAssets = true;
+	const publicPayloadOwnerManifest = { contentDelivery: 'public', cdnBaseURL: 'https://assets.example.net/generated' };
+	const priorDescriptorWorldID = descriptorWorldId;
+	descriptorWorldId = 'elsemesh:cdn-public-fixture';
+	const publicPayloadConnector = new LocalRegionConnector( { ...link, ownerManifest: publicPayloadOwnerManifest } );
+	const publicPayloadManifest = await publicPayloadConnector.getManifest();
+	publicPayloadConnector.presenceEnabled = true;
+	publicPayloadConnector.contentCapability = 'c'.repeat( 64 );
+	const dynamicCollisionAsset = publicPayloadManifest.assets.find( asset => asset.id === 'local-region:region-one:16:0,0,0:collision' );
+	assert.equal( publicPayloadConnector.regionPayloadAssets.get( dynamicCollisionAsset.id )?.cdnURL, `https://assets.example.net/generated/sha256/${hash}`, 'public mode derives a CDN URL only for a selected content-addressed cell payload' );
+	const providerPayloadsBeforeCDN = payloadFetchOrder.length;
+	assert.deepEqual( await publicPayloadConnector.getAsset( dynamicCollisionAsset.id ), bytes, 'a generated collision payload can be loaded directly from the shared CDN' );
+	assert.equal( payloadFetchOrder.length, providerPayloadsBeforeCDN, 'a successful generated-payload CDN fetch avoids routing payload bytes through the provider' );
+	assert.equal( sharedCDNFetches.at( -1 ), `https://assets.example.net/generated/sha256/${hash}`, 'generated payload CDN URL is derived from the signed manifest base and verified digest' );
+	publicPayloadConnector.close();
+	descriptorWorldId = 'elsemesh:cdn-hybrid-fixture';
+	const hybridPayloadConnector = new LocalRegionConnector( { ...link, ownerManifest: { contentDelivery: 'hybrid', assets: [] } } );
+	const hybridPayloadManifest = await hybridPayloadConnector.getManifest();
+	hybridPayloadConnector.presenceEnabled = true;
+	hybridPayloadConnector.contentCapability = 'e'.repeat( 64 );
+	const cdnFetchesBeforeHybridPayload = sharedCDNFetches.length;
+	const providerPayloadsBeforeHybrid = payloadFetchOrder.length;
+	assert.deepEqual( await hybridPayloadConnector.getAsset( hybridPayloadManifest.assets.find( asset => asset.id === 'local-region:region-one:16:0,0,0:collision' ).id ), bytes, 'hybrid delivery falls back to the admitted provider for a generated payload outside the owner manifest allowlist' );
+	assert.equal( sharedCDNFetches.length, cdnFetchesBeforeHybridPayload, 'hybrid mode does not publish an unlisted generated cell payload' );
+	assert.equal( payloadFetchOrder.length, providerPayloadsBeforeHybrid + 1, 'hybrid provider-only payload uses the authorized provider path' );
+	hybridPayloadConnector.close();
+	descriptorWorldId = 'elsemesh:cdn-fallback-fixture';
+	const fallbackPayloadConnector = new LocalRegionConnector( { ...link, ownerManifest: publicPayloadOwnerManifest } );
+	const fallbackPayloadManifest = await fallbackPayloadConnector.getManifest();
+	fallbackPayloadConnector.presenceEnabled = true;
+	fallbackPayloadConnector.contentCapability = 'd'.repeat( 64 );
+	sharedCDNUnavailable = true;
+	const providerPayloadsBeforeFallback = payloadFetchOrder.length;
+	assert.deepEqual( await fallbackPayloadConnector.getAsset( fallbackPayloadManifest.assets.find( asset => asset.id === 'local-region:region-one:16:0,0,0:collision' ).id ), bytes, 'a missing generated-payload CDN object falls back to the admitted provider and is hash-verified' );
+	assert.equal( payloadFetchOrder.length, providerPayloadsBeforeFallback + 1, 'generated-payload CDN failure invokes the provider path' );
+	sharedCDNUnavailable = false;
+	fallbackPayloadConnector.close();
+	descriptorWorldId = 'elsemesh:cdn-invalid-payload-fixture';
+	dynamicPayloadID = `sha256:${'0'.repeat( 64 )}`;
+	const invalidPayloadConnector = new LocalRegionConnector( { ...link, ownerManifest: publicPayloadOwnerManifest } );
+	const invalidPayloadManifest = await invalidPayloadConnector.getManifest();
+	invalidPayloadConnector.presenceEnabled = true;
+	invalidPayloadConnector.contentCapability = 'f'.repeat( 64 );
+	await assert.rejects( invalidPayloadConnector.getAsset( invalidPayloadManifest.assets.find( asset => asset.id === 'local-region:region-one:16:0,0,0:collision' ).id ), /does not match its declared content identity/, 'provider fallback rejects bytes whose hash disagrees with the selected-cell identity' );
+	invalidPayloadConnector.close();
+	dynamicPayloadID = `sha256:${hash}`;
+	descriptorWorldId = priorDescriptorWorldID;
+	includeDynamicPayloadAssets = false;
+	payloadFetchOrder.length = 0;
 	leaseReleases = 0;
 	assert.ok( cellIndexRequests.length > 0 && cellIndexRequests.every( cells => cells.length > 0 && cells.length <= 512 ), 'startup and view cells use bounded coordinate requests' );
 	assert.ok( cellIndexRequestQueryLengths.every( length => length <= 4096 ), 'cell index URLs fit worldd dynamic-provider query limit' );

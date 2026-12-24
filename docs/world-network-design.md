@@ -196,23 +196,31 @@ path; do not make those responses public merely because they contain an ETag.
 
 Public region payloads must be published before a cold visitor needs them.
 The provider-side build or owner-run publisher needs to produce the payload,
-its byte length, digest, content type, and immutable URL from the exact
-provider/cache revision that `worldd` has loaded. `worldd` then advertises that
-URL only inside the selected per-visitor metadata. If the CDN object is absent,
-the browser requests the same selected payload from the authorized provider,
-checks the complete SHA-256 and length, and continues. A later update creates
-a different digest URL, so old immutable objects can remain cached. This
-approach removes repeated public asset transfer from `worldd`; it does not
-remove world admission, region selection, or live-state traffic. The current
-dynamic-region provider has not yet implemented this publication/index
-contract, so static package CDN support must not be reported as completion of
-generated-region CDN delivery. The browser can reuse a selected small
-content-addressed asset from the owner-signed static manifest when a dynamic
-region references the same digest, size, and CDN URL. This preserves the
-manifest's public-content choice and uses full-object hash verification before
-the bytes enter the local region cache; CDN errors fall back to the authorized
-provider. It does not publish or bypass the provider for generated collision
-or visual cell payloads.
+its byte length, digest, content type, and immutable object from the exact
+provider/cache revision that `worldd` has loaded. A selected-cell response may
+include only the selected cell's payload identities; it must not expose the
+provider inventory. The signed world manifest carries `cdnBaseURL` when the
+owner configured hybrid or public delivery. The browser derives a digest URL
+from that signed base only in public mode. In hybrid mode it uses a CDN URL
+only when the exact digest and length already appear in the signed manifest's
+asset allowlist. On CDN failure, the browser requests the same selected
+payload from the authorized provider and checks its complete SHA-256 and
+length. A later update creates a different digest URL, so old immutable
+objects can remain cached. This removes repeated public payload transfer from
+`worldd`; it does not remove world admission, region selection, or live-state
+traffic.
+
+The browser now accepts selected-cell `payloadAssets` entries containing only
+`{ payload, id, bytes, kind }`, validates them against the cells in the current
+request, and routes eligible generated collision or visual payloads through
+the existing SHA-256 CDN verifier with provider fallback. `worldd` still gates
+the cell-index request against the visitor's selection and pinned provider
+revision, but does not yet cross-check these payload references against an
+internal provider inventory. Current dynamic-region providers do not emit the
+new references, and the publisher still accepts only signed-manifest assets;
+therefore generated-region CDN delivery is not yet available end to end. The
+browser can also reuse an eligible selected asset from the owner-signed static
+manifest when a dynamic region references the same digest, size, and CDN URL.
 
 The provider contract for generated payloads should separate three records.
 The provider maintains an internal content inventory keyed by its pinned
