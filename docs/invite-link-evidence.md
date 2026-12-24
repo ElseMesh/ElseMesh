@@ -525,5 +525,8 @@ again after the bearer expiry, and confirms that JSON from a browser cannot
 populate the trusted NodeID field. The ZeroTier TCP-multiplexer test also
 checks that the accepted overlay connection's authenticated NodeID reaches
 HTTP request context; it is behind the `zerotier && cgo` build tags and was not
-part of the ordinary full-suite run above. This is focused protocol evidence,
-not a live ZeroTier invite redemption from Flip7.
+part of the ordinary full-suite run above. On 2026-12-24 at 18:19 UTC,
+`go test -tags zerotier -run '^TestZeroTierTCP' ./worldd -count=1` passed from
+the external build tree with the documented Linux amd64 libzt header and
+library paths. This is focused protocol evidence, not a live ZeroTier invite
+redemption from Flip7.
