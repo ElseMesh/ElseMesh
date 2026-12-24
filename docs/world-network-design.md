@@ -151,8 +151,15 @@ directly through Cloudflare's cache. Do not put the resolver Worker in this
 path. Public CDN assets are intentionally retrievable by anyone who knows or
 discovers their content hash. Private assets continue through an authorized
 world provider. R2's public development URL is for testing and is not the
-production cache path. GitHub Pages remains suitable for assets intentionally
-included in a public repository build.
+production cache path. This target still has an unresolved cost-control gate:
+R2 storage and operations above the free allowance are billable, and Cloudflare
+does not currently document an R2 spending limit. Do not describe this as
+zero-cost or activate it for unrestricted public reads until a hard storage
+and request ceiling is enforced. GitHub Pages is not assumed to be a world
+content CDN: GitHub caps a published site at 1 GB, applies a 100 GB/month soft
+bandwidth limit, and restricts use as free SaaS hosting. If an operator wants
+to use it for small public assets, they must first check the current limits
+and acceptable-use terms.
 
 CDN delivery reduces asset transfer time after the manifest is available; it
 does not make ZeroTier route attempts, Worker lookup, signaling, or worldd
