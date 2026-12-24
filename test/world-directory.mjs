@@ -178,6 +178,7 @@ try {
 	const connectionReport = connector.getConnectionDiagnostics();
 	assert.equal( connectionReport.selected.route, 'directory-provider', 'diagnostics report the selected route category without provider identifiers' );
 	assert.equal( connectionReport.selected.transport, 'websocket', 'diagnostics report the selected data transport' );
+	assert.ok( connectionReport.transfers.serializedMessageBytes.websocket.sent > 0 && connectionReport.transfers.serializedMessageBytes.websocket.received > 0, 'WebSocket diagnostics count exact serialized messages in both directions' );
 	assert.equal( JSON.stringify( connectionReport ).includes( 'online.example' ), false, 'diagnostic export omits gateway hostnames' );
 	assert.equal( JSON.stringify( connectionReport ).includes( second.peerId ), false, 'diagnostic export omits provider identities' );
 	assert.equal( JSON.stringify( connectionReport ).includes( 'elsemesh:directory-test' ), false, 'diagnostic export omits the world identity' );

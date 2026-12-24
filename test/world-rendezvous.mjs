@@ -176,6 +176,8 @@ try {
 	assert.equal( loaded.worldId, worldId );
 	assert.equal( connector.getConnectionDiagnostics().selected.route, 'rendezvous', 'diagnostics report the selected signaling route category' );
 	assert.equal( connector.getConnectionDiagnostics().selected.transport, 'webrtc', 'diagnostics report that world data moved over direct WebRTC' );
+	assert.ok( connector.getConnectionDiagnostics().transfers.serializedMessageBytes.websocket.sent > 0, 'rendezvous signaling messages are counted on WebSocket' );
+	assert.ok( connector.getConnectionDiagnostics().transfers.serializedMessageBytes.webrtc.sent > 0 && connector.getConnectionDiagnostics().transfers.serializedMessageBytes.webrtc.received > 0, 'WebRTC data messages are counted in both directions' );
 	assert.equal( connector.nodeId, owner.peerId );
 	assert.equal( connector.gateway, '', 'a gateway-less record uses the signaling rendezvous' );
 	assert.deepEqual( socketURLs, [ `wss://resolver.example/v1/signal/e3918db4832a3056/0123456789/${encodeURIComponent( worldId )}` ] );
