@@ -101,6 +101,8 @@ const emptyHash = Buffer.from( await crypto.subtle.digest( 'SHA-256', emptyBytes
 const externalTextureBytes = Uint8Array.from( { length: 96 }, ( _, index ) => ( index * 7 ) & 0xff );
 const externalTextureHash = Buffer.from( await crypto.subtle.digest( 'SHA-256', externalTextureBytes ) ).toString( 'hex' );
 const externalTextureAssetID = `sha256:${externalTextureHash}`;
+const sharedCDNFetches = [];
+let sharedCDNUnavailable = false;
 const externalMeshBytes = makeExternalTextureGlb( externalTextureAssetID );
 const externalMeshHash = Buffer.from( await crypto.subtle.digest( 'SHA-256', externalMeshBytes ) ).toString( 'hex' );
 let serveExternalMesh = false;
@@ -170,6 +172,11 @@ const emptyCollisionSourceInventory = {
 };
 globalThis.fetch = async ( input, options = {} ) => {
 	const url = new URL( input );
+	if ( url.origin === 'https://assets.example.net' ) {
+		sharedCDNFetches.push( url.href );
+		if ( sharedCDNUnavailable ) return new Response( 'unavailable', { status: 503 } );
+		return new Response( externalTextureBytes, { headers: { 'Content-Type': 'application/octet-stream' } } );
+	}
 	if ( url.pathname.startsWith( '/v1/regions/' ) && url.pathname.endsWith( '/leases' ) && options.method === 'POST' ) {
 		createdRegionLeaseQuery = new URLSearchParams( url.searchParams );
 		return Response.json( { leaseId: 'a'.repeat( 32 ), expiresInSeconds: 30 } );
@@ -429,8 +436,40 @@ try {
 	assert.equal( externalTextureRangeRequests.length, 1, 'the connector sends the texture hash on a parent mesh and LOD lease URL' );
 	assert.equal( externalTextureRangeRequests[ 0 ].get( 'mesh' ), createdRegionLeaseQuery?.get( 'mesh' ), 'the texture byte-range request remains bounded by the declared mesh LOD lease' );
 	assert.equal( externalTextureRangeRequests[ 0 ].get( 'lod' ), createdRegionLeaseQuery?.get( 'lod' ), 'the texture byte-range request remains bounded by the declared LOD lease' );
+	const externalTextureProviderURL = externalTextureConnector.regionAssets.get( externalTextureAssetID );
 	serveExternalMesh = false;
 	externalTextureConnector.close();
+	const sharedOwnerManifest = { contentDelivery: 'hybrid', assets: [ { id: externalTextureAssetID, bytes: externalTextureBytes.byteLength, kind: 'image/ktx2', cdnURL: `https://assets.example.net/sha256/${externalTextureHash}` } ] };
+	const sharedCDNConnector = new LocalRegionConnector( {
+		localProvider: link.localProvider, localMap: link.localMap, worldId: 'elsemesh:shared-cdn-fixture',
+		contentCapability: 'a'.repeat( 64 ), contentCapabilityExpiresAt: Date.now() + 60000,
+		ownerManifest: sharedOwnerManifest,
+	} );
+	sharedCDNConnector.manifest = { assets: [ { id: externalTextureAssetID, bytes: 0, kind: 'image/ktx2' } ], objects: [], components: [], rules: {} };
+	sharedCDNConnector.regionAssets.set( externalTextureAssetID, externalTextureProviderURL );
+	const rangeRequestsBeforeCDN = externalTextureRangeRequests.length;
+	const sharedCDNRange = await sharedCDNConnector.getAssetRange( externalTextureAssetID, {
+		start: 8, end: 23, etag: `"sha256-${externalTextureHash}"`, totalLength: externalTextureBytes.byteLength,
+	} );
+	assert.deepEqual( sharedCDNRange.bytes, externalTextureBytes.slice( 8, 24 ), 'a signed public asset referenced by a selected dynamic region can be fetched from the shared CDN' );
+	assert.deepEqual( sharedCDNFetches, [ `https://assets.example.net/sha256/${externalTextureHash}` ], 'the CDN fetch uses the owner-manifest content-addressed URL' );
+	assert.equal( externalTextureRangeRequests.length, rangeRequestsBeforeCDN, 'a successful verified CDN fetch avoids sending the public asset range through the provider' );
+	sharedCDNConnector.close();
+	const fallbackCDNConnector = new LocalRegionConnector( {
+		localProvider: link.localProvider, localMap: link.localMap, worldId: 'elsemesh:shared-cdn-fallback-fixture',
+		contentCapability: 'b'.repeat( 64 ), contentCapabilityExpiresAt: Date.now() + 60000, ownerManifest: sharedOwnerManifest,
+	} );
+	fallbackCDNConnector.manifest = { assets: [ { id: externalTextureAssetID, bytes: 0, kind: 'image/ktx2' } ], objects: [], components: [], rules: {} };
+	fallbackCDNConnector.regionAssets.set( externalTextureAssetID, externalTextureProviderURL );
+	sharedCDNUnavailable = true;
+	const rangeRequestsBeforeFallback = externalTextureRangeRequests.length;
+	const fallbackRange = await fallbackCDNConnector.getAssetRange( externalTextureAssetID, {
+		start: 24, end: 39, etag: `"sha256-${externalTextureHash}"`, totalLength: externalTextureBytes.byteLength,
+	} );
+	assert.deepEqual( fallbackRange.bytes, externalTextureBytes.slice( 24, 40 ), 'a failed CDN request falls back to the authorized provider range' );
+	assert.equal( externalTextureRangeRequests.length, rangeRequestsBeforeFallback + 1, 'CDN failure triggers the existing provider request path' );
+	sharedCDNUnavailable = false;
+	fallbackCDNConnector.close();
 	leaseReleases = 0;
 	assert.ok( cellIndexRequests.length > 0 && cellIndexRequests.every( cells => cells.length > 0 && cells.length <= 512 ), 'startup and view cells use bounded coordinate requests' );
 	assert.ok( cellIndexRequestQueryLengths.every( length => length <= 4096 ), 'cell index URLs fit worldd dynamic-provider query limit' );

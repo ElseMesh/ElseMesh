@@ -206,7 +206,13 @@ approach removes repeated public asset transfer from `worldd`; it does not
 remove world admission, region selection, or live-state traffic. The current
 dynamic-region provider has not yet implemented this publication/index
 contract, so static package CDN support must not be reported as completion of
-generated-region CDN delivery.
+generated-region CDN delivery. The browser can reuse a selected small
+content-addressed asset from the owner-signed static manifest when a dynamic
+region references the same digest, size, and CDN URL. This preserves the
+manifest's public-content choice and uses full-object hash verification before
+the bytes enter the local region cache; CDN errors fall back to the authorized
+provider. It does not publish or bypass the provider for generated collision
+or visual cell payloads.
 
 Treat `WorldContentProvider` as an additive engine boundary, not a new
 world-specific code path. The existing signed-package provider remains the

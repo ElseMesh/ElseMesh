@@ -13,8 +13,12 @@ import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { PriorityRequestQueue } from './PriorityRequestQueue.js';
 import { worldViewCellCoordinates } from './WorldViewCells.js';
 import { WorldConnector } from './WorldConnector.js';
+import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL } from './WorldAssetCDN.js';
 
 const MAX_LOCAL_REGION_BYTES = 768 * 1024 * 1024;
+// Reuse a full verified CDN object only for small range-backed region assets.
+// Larger assets retain the provider's demand-driven range path.
+const MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES = 16 * 1024 * 1024;
 const MAX_LOCAL_REGION_DISK_WRITE_QUEUE_BYTES = 768 * 1024 * 1024;
 const MAX_LOCAL_REGION_DISK_WRITE_BATCH_ENTRIES = 64;
 // Warm cache reads are asynchronous OPFS operations. Keep a few known-small
@@ -943,6 +947,16 @@ export class LocalRegionConnector {
 			if ( this.regionDiagnostics ) console.info( 'ElseMesh local-region disk cache hit:', JSON.stringify( { assetId, bytes: diskBytes.byteLength, elapsedMs: performance.now() - startedAt, phaseMs } ) );
 			return this.#cacheAsset( assetId, diskBytes );
 		}
+		const publicAsset = this.#publicCDNAsset( assetId );
+		if ( publicAsset && publicAsset.bytes <= MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES ) {
+			try {
+				const bytes = await this.#loadPublicCDNAsset( publicAsset, signal, cachePriorityRank );
+				return this.#cacheAsset( assetId, bytes );
+			} catch ( error ) {
+				abortIfNeeded( signal );
+				if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region CDN fetch failed; using the authorized provider:', JSON.stringify( { assetId, error: error?.message || String( error ) } ) );
+			}
+		}
 		if ( syntheticAssetLoader ) {
 			const bytes = await syntheticAssetLoader( signal );
 			requireValue( bytes instanceof Uint8Array && bytes.byteLength > 0 && bytes.byteLength <= MAX_STATIC_MODEL_INSTANCE_SET_BYTES, 'Generated local static-model descriptor exceeds its size limit' );
@@ -998,6 +1012,21 @@ export class LocalRegionConnector {
 			const elapsedMs = Math.min( 30000, Math.max( 100, performance.now() - startedAt ) );
 			this.collisionLoadLatencyMs = Math.round( this.collisionLoadLatencyMs * 0.75 + elapsedMs * 0.25 );
 		}
+		return bytes;
+	}
+
+	#publicCDNAsset( assetId ) {
+		if ( ! this.presenceEnabled || ! this.ownerManifest || ! /^sha256:[0-9a-f]{64}$/.test( assetId || '' ) ) return null;
+		if ( this.ownerManifest.contentDelivery !== 'hybrid' && this.ownerManifest.contentDelivery !== 'public' ) return null;
+		const asset = this.ownerManifest.assets?.find( candidate => candidate?.id === assetId && candidate.cdnURL );
+		if ( ! asset || ! Number.isSafeInteger( asset.bytes ) || asset.bytes <= 0 || asset.bytes > MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES || ! isValidWorldAssetCDNURL( asset.cdnURL, assetId ) ) return null;
+		return asset;
+	}
+
+	async #loadPublicCDNAsset( asset, signal, cachePriorityRank ) {
+		const bytes = await fetchWorldAssetFromCDN( asset, { signal } );
+		this.#persistDiskEntries( [ { assetId: asset.id, bytes, digest: asset.id.slice( 'sha256:'.length ), priorityRank: cachePriorityRank } ], 'local-region shared CDN asset' );
+		if ( asset.kind === 'glb' || asset.kind === 'model/gltf-binary' ) this.#registerExternalTextureAssets( asset.id, bytes );
 		return bytes;
 	}
 
@@ -1069,6 +1098,23 @@ export class LocalRegionConnector {
 				this.#persistDiskEntries( [ { assetId: diskKey, bytes: result.bytes, digest: () => this.#rangeCacheDigest( assetId, result.bytes ), priorityRank: cachePriorityRank } ], 'local-region range' );
 			}
 			return result;
+		}
+		const publicAsset = this.#publicCDNAsset( assetId );
+		const publicETag = publicAsset ? `"sha256-${assetId.slice( 'sha256:'.length )}"` : '';
+		if ( publicAsset && ( totalLength === undefined || totalLength === publicAsset.bytes ) && ( etag === undefined || etag === publicETag ) ) {
+			try {
+				const fullBytes = await this.#loadPublicCDNAsset( publicAsset, signal, cachePriorityRank );
+				this.#cacheAsset( assetId, fullBytes );
+				const rangeEnd = Math.min( end, fullBytes.byteLength - 1 );
+				requireValue( start < fullBytes.byteLength, 'Public world asset byte range starts beyond the asset' );
+				const result = { bytes: fullBytes.slice( start, rangeEnd + 1 ), etag: publicETag, start, end: rangeEnd, totalLength: fullBytes.byteLength };
+				if ( sha256 ) requireValue( await this.#matchesSHA256( result.bytes, sha256 ), 'Public world asset range does not match its digest' );
+				this.#cacheAssetRange( rangeKey, result, assetId );
+				return result;
+			} catch ( error ) {
+				abortIfNeeded( signal );
+				if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region CDN range fetch failed; using the authorized provider:', JSON.stringify( { assetId, error: error?.message || String( error ) } ) );
+			}
 		}
 		const assetURL = this.regionAssets.get( assetId );
 		return this.#withRegionLease( assetURL, signal, async ( response, leaseSignal ) => {
