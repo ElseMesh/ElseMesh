@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -106,7 +105,7 @@ func (d *daemon) syncRoleRevocationsLoop(sources []peer.ID, interval time.Durati
 
 func (d *daemon) handleRoleRevocations(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Methods", "PUT, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodOptions {
@@ -115,20 +114,10 @@ func (d *daemon) handleRoleRevocations(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		authorization := strings.TrimSpace(r.Header.Get("Authorization"))
-		capability := strings.TrimPrefix(authorization, "Bearer ")
-		if capability == authorization || !d.validInviteContentToken(capability, "", time.Now()) {
-			http.Error(w, "invite authentication required", http.StatusUnauthorized)
-			return
-		}
-		d.roleStateMu.RLock()
-		defer d.roleStateMu.RUnlock()
-		if d.roleStateSerial == 0 {
-			http.Error(w, "role revocation state is not published", http.StatusNotFound)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(d.roleState)
+		// Revocation documents contain stable account-key fingerprints. Browser
+		// visitors do not need them; worldd nodes synchronize this state over
+		// authenticated libp2p streams instead.
+		http.NotFound(w, r)
 	case http.MethodPut:
 		if r.Body == nil {
 			http.Error(w, "missing signed role revocation document", http.StatusBadRequest)

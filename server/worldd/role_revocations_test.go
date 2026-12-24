@@ -68,8 +68,8 @@ func TestRoleRevocationsPersistMonotonicOwnerStateAcrossRestart(t *testing.T) {
 	get := httptest.NewRecorder()
 	getRequest := httptest.NewRequest(http.MethodGet, "/api/world/roles/revocations", nil)
 	restarted.handleRoleRevocations(get, getRequest)
-	if get.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated role state was exposed: code=%d body=%s", get.Code, get.Body.String())
+	if get.Code != http.StatusNotFound {
+		t.Fatalf("public role state endpoint was not hidden: code=%d body=%s", get.Code, get.Body.String())
 	}
 	contentCapability, contentCapabilityHash, err := newContentCapability()
 	if err != nil {
@@ -82,8 +82,8 @@ func TestRoleRevocationsPersistMonotonicOwnerStateAcrossRestart(t *testing.T) {
 	getRequest = httptest.NewRequest(http.MethodGet, "/api/world/roles/revocations", nil)
 	getRequest.Header.Set("Authorization", "Bearer "+contentCapability)
 	restarted.handleRoleRevocations(get, getRequest)
-	if get.Code != http.StatusOK {
-		t.Fatalf("admitted role state unavailable: code=%d body=%s", get.Code, get.Body.String())
+	if get.Code != http.StatusNotFound {
+		t.Fatalf("content capability exposed role state: code=%d body=%s", get.Code, get.Body.String())
 	}
 
 	staleState := worldRoleRevocations{Protocol: worldRoleRevocationsProtocol, WorldID: worldID, OwnerPeerID: ownerID, Serial: 3, IssuedAt: now.Add(-20 * time.Minute).Unix(), ExpiresAt: now.Add(-10 * time.Minute).Unix()}
