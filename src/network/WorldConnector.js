@@ -360,7 +360,7 @@ export class WorldConnector {
 		if ( this.inviteGateway ) {
 			try {
 				const direct = await this.#discoverInviteGatewayProvider( signal );
-				const manifest = await attemptProvider( direct.nodeId, this.inviteGateway );
+				const manifest = await attemptProvider( direct.nodeId, this.inviteGateway, signal, false, direct );
 				if ( manifest ) return manifest;
 			} catch ( error ) {
 				if ( signal?.aborted ) throw signal.reason || error;
