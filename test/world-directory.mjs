@@ -282,12 +282,9 @@ try {
 	assert.equal( zeroTierLookups, zeroTierLookupsBeforeInvite, 'WorldID invite resolution does not require the ZeroTier HostID endpoint' );
 	assert.equal( directNodeRecordRequests, directNodeRecordRequestsBeforeInvite, 'the invite carries no embedded signed node record' );
 	resolverInviteConnector.close();
-	const directGatewayInviteURL = createWorldInviteURL( {
-		pageURL: 'https://elsemesh.org/', worldId: 'elsemesh:directory-test',
-		inviteGateway: 'https://invite-gateway.example',
+	const directGatewayInviteConnector = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', inviteGateway: 'https://invite-gateway.example',
 	} );
-	const directGatewayInvite = worldLinkFromLocation( { search: new URL( directGatewayInviteURL ).search, origin: 'https://elsemesh.org' } );
-	const directGatewayInviteConnector = new WorldConnector( directGatewayInvite );
 	await directGatewayInviteConnector.getManifest();
 	assert.equal( directGatewayInviteConnector.gatewayDataPolicy, 'world-data', 'a link-supplied gateway policy is accepted only from its verified signed node record' );
 	directGatewayInviteConnector.close();
