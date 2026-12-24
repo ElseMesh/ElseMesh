@@ -410,6 +410,12 @@ Still open:
   unit/connector tests cover redaction and byte totals. A live visual check on
   a browser and Flip7, plus
   protocol-framing byte accounting, remain open.
+- **75% done — Shared ZeroTier fallback onboarding:** the loader offers the
+  shared ElseMesh network when direct UDP/WebRTC fails or a public route is
+  unavailable while a signed private route is available. It includes a
+  copyable network ID, desktop/Android steps, administrator-approval guidance,
+  and retry. Connector tests cover permission outcomes and public fallback;
+  live-site and Flip7 interaction remain open.
 - **85% done — Compact route-first invite tickets:** `worldd` creates an `i3-`
   bearer ticket with an 8-byte persistent WorldID, optional 4-byte
   `172.22.0.0/16` address-plus-port locator, 16-bit player number, 16-byte

@@ -157,15 +157,15 @@ not make a browser join the overlay.
   or credentials. Verify the control and error report flow visually in a live
   browser, exercise it on Flip7, and decide whether protocol framing bytes are
   needed beyond verified content bytes and transfer outcomes.
-- When a rendezvous answers but direct ICE cannot establish the world-data
-  channel, show an actionable fallback for the shared ElseMesh ZeroTier
-  network. Also show it when the public WebSocket path cannot be opened and the
-  resolver supplied a signed private ZeroTier gateway. Include the shared
-  network ID, copy support, platform join steps and retry. A visitor joins this
-  network once for all worlds; the world owner still controls admission through
-  the invite and world policy. The network administrator may need to authorize
-  the device. Do not imply that browser WebRTC lacks UDP or that an extension
-  alone can provide raw UDP.
+- **TODO — 75% done — shared ZeroTier fallback onboarding:** the loader offers
+  the shared ElseMesh network when direct UDP/WebRTC fails or a public route is
+  unavailable while a signed private route exists. It shows the network ID,
+  copy support, desktop/Android join steps, administrator-approval guidance,
+  and retry; joining once works across participating worlds, while each owner
+  still controls admission. Browser tests cover permission grant, denial,
+  decline, unavailable permission queries, and public fallback. Verify the
+  live-site flow from a current browser and on Flip7. Do not imply that browser
+  WebRTC lacks UDP or that an extension alone can provide raw UDP.
 - Treat browser-hosted worlds separately: their owner worker currently
   registers through a reverse WebSocket. Direct access to a browser-hosted
   owner needs an independently verified browser-worker WebRTC path; the daemon
