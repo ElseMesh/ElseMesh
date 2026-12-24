@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exportGeneratedWorldAssets, parseWorldProviderRegionList, validateLoopbackProviderURL } from '../tools/export-world-provider-cdn-assets.mjs';
 
