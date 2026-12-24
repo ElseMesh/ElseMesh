@@ -1640,7 +1640,7 @@ func (d *daemon) publishDirectory() {
 		if err == nil {
 			body, marshalErr := json.Marshal(map[string]any{"node": nodeDocument, "manifest": d.manifest, "authorityLease": d.currentAuthorityLease()})
 			if marshalErr == nil {
-				needsPublish := !bytes.Equal(body, lastPublished) || !time.Now().Before(nextRefresh)
+				needsPublish := directoryPublicationDue(body, lastPublished, nextRefresh, time.Now())
 				shouldRetry := !bytes.Equal(body, lastFailed) || time.Now().After(retryAt)
 				if needsPublish && shouldRetry {
 					if publishErr := d.publishDirectoryRecord(client, body); publishErr == nil {
@@ -1676,6 +1676,10 @@ func (d *daemon) publishDirectory() {
 		case <-timer.C:
 		}
 	}
+}
+
+func directoryPublicationDue(body, lastPublished []byte, nextRefresh, now time.Time) bool {
+	return !bytes.Equal(body, lastPublished) || !now.Before(nextRefresh)
 }
 
 func (d *daemon) publishDirectoryRecord(client *http.Client, body []byte) error {

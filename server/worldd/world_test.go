@@ -16,6 +16,26 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 )
 
+func TestDirectoryPublicationTracksChangesAndRefreshesBeforeExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	body := []byte("signed route")
+	if directoryRecordRefreshInterval != 29*24*time.Hour {
+		t.Fatalf("directory refresh interval = %s, want 29 days", directoryRecordRefreshInterval)
+	}
+	if !directoryPublicationDue(body, nil, now.Add(directoryRecordRefreshInterval), now) {
+		t.Fatal("first announcement was not scheduled")
+	}
+	if directoryPublicationDue(body, body, now.Add(directoryRecordRefreshInterval), now) {
+		t.Fatal("unchanged announcement was published before its refresh deadline")
+	}
+	if !directoryPublicationDue([]byte("changed signed route"), body, now.Add(directoryRecordRefreshInterval), now) {
+		t.Fatal("changed signed route was not published immediately")
+	}
+	if !directoryPublicationDue(body, body, now.Add(directoryRecordRefreshInterval), now.Add(directoryRecordRefreshInterval)) {
+		t.Fatal("unchanged route was not refreshed at the 29-day deadline")
+	}
+}
+
 func TestWorldAssetCDNURLUsesContentIdentity(t *testing.T) {
 	assetID := "sha256:" + strings.Repeat("a", 64)
 	valid := "https://assets.example.net/shared/sha256/" + strings.TrimPrefix(assetID, "sha256:")
