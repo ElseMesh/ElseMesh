@@ -109,6 +109,26 @@ They are not a full external penetration or load test: provider sign-in with
 real accounts, large-scale abuse resistance, external router/NAT reachability
 of ZeroTier UDP, and the Flip7 invitation path remain unverified.
 
+## Listener and firewall reconciliation (2026-12-24)
+
+A later socket inventory found wildcard listeners owned by ZeroTier, I2P, and
+the host's proxy/relay stack in addition to the loopback ElseMesh services.
+Process ownership was confirmed with elevated `lsof`; these listeners do not
+belong to `worldd`, `accountd`, or the region provider. The active native
+`inet filter`/`INPUT` chain still has policy `drop`. Its narrow exceptions
+allow the configured worldd ZeroTier UDP ports and selected ZeroTier transport
+traffic; I2P listener ports are explicitly dropped on Wi-Fi, and the proxy
+listeners are limited to specific forwarding or LAN cases. The separate
+iptables compatibility `INPUT` chain reports `ACCEPT`, so it is not the
+authoritative policy for this host.
+
+A bounded TCP-connect probe from Pi3 to the host's current public egress
+address found the sampled ZeroTier, I2P, proxy/relay, and worldd ports not
+open. This confirms those TCP ports were not reachable through that sampled
+path at that time; it does not rule out UDP exposure, an alternate router/NAT
+mapping or public address, or another ingress interface. No firewall or
+service state was changed.
+
 ## Current Quick Tunnel route checks (2026-12-24 16:51 UTC)
 
 Through the active supervised Quick Tunnel, an untrusted Origin received 403
