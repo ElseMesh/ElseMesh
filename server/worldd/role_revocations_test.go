@@ -66,9 +66,24 @@ func TestRoleRevocationsPersistMonotonicOwnerStateAcrossRestart(t *testing.T) {
 		t.Fatalf("reloaded state = serial %d signer %q", restarted.roleStateSerial, restarted.roleState.Signer)
 	}
 	get := httptest.NewRecorder()
-	restarted.handleRoleRevocations(get, httptest.NewRequest(http.MethodGet, "/api/world/roles/revocations", nil))
+	getRequest := httptest.NewRequest(http.MethodGet, "/api/world/roles/revocations", nil)
+	restarted.handleRoleRevocations(get, getRequest)
+	if get.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated role state was exposed: code=%d body=%s", get.Code, get.Body.String())
+	}
+	contentCapability, contentCapabilityHash, err := newContentCapability()
+	if err != nil {
+		t.Fatalf("create test content capability: %v", err)
+	}
+	restarted.inviteContentTokens = map[string]inviteContentToken{
+		contentCapabilityHash: {ExpiresAt: now.Add(time.Minute)},
+	}
+	get = httptest.NewRecorder()
+	getRequest = httptest.NewRequest(http.MethodGet, "/api/world/roles/revocations", nil)
+	getRequest.Header.Set("Authorization", "Bearer "+contentCapability)
+	restarted.handleRoleRevocations(get, getRequest)
 	if get.Code != http.StatusOK {
-		t.Fatalf("published state unavailable: code=%d body=%s", get.Code, get.Body.String())
+		t.Fatalf("admitted role state unavailable: code=%d body=%s", get.Code, get.Body.String())
 	}
 
 	staleState := worldRoleRevocations{Protocol: worldRoleRevocationsProtocol, WorldID: worldID, OwnerPeerID: ownerID, Serial: 3, IssuedAt: now.Add(-20 * time.Minute).Unix(), ExpiresAt: now.Add(-10 * time.Minute).Unix()}

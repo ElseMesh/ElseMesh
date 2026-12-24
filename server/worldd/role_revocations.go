@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -114,6 +115,12 @@ func (d *daemon) handleRoleRevocations(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
+		authorization := strings.TrimSpace(r.Header.Get("Authorization"))
+		capability := strings.TrimPrefix(authorization, "Bearer ")
+		if capability == authorization || !d.validInviteContentToken(capability, "", time.Now()) {
+			http.Error(w, "invite authentication required", http.StatusUnauthorized)
+			return
+		}
 		d.roleStateMu.RLock()
 		defer d.roleStateMu.RUnlock()
 		if d.roleStateSerial == 0 {
