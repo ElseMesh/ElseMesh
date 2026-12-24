@@ -87,14 +87,19 @@ through Funnel from a second host; it is not an exhaustive route, load, or
 penetration test.
 
 On the host, `worldd` HTTP, `accountd`, the region provider, and cloudflared's
-metrics listener were bound to loopback. The input firewall policy is drop;
-it separately admits the UDP socket used by libzt for ZeroTier peer transport.
-That is not a world HTTP listener, and the ZeroTier protocol authenticates
-peers, but unsolicited UDP reaches that transport and may consume resources.
-The router/NAT path was not tested from a separate network, so external
-reachability of that UDP socket is unresolved. The active HTTPS gateway is an
-accountless Quick Tunnel, used for transport rather than CDN delivery; it has
-no uptime guarantee.
+metrics listener were bound to loopback. The live IPv4 and IPv6 iptables filter
+tables had ACCEPT policies and no filter rules; no nftables `inet filter`
+input chain was present. Do not treat the host firewall as an inbound boundary.
+A bounded TCP connect scan from Pi3 to the host's observed outbound IPv4
+address found the sampled listener ports filtered, but the host's Wi-Fi
+address is private and that outbound address may belong to upstream NAT. This
+does not verify inbound router/NAT mappings, another public address, or LAN
+reachability. Non-loopback listeners other than `worldd` exist on the host;
+their service-level access controls and reachability over private interfaces
+were not audited here. The active HTTPS options are Tailscale Funnel and a
+supervised accountless Quick Tunnel, both configured to forward only to the
+loopback `worldd` listener. The Quick Tunnel is used for transport rather than
+CDN delivery and has no uptime guarantee.
 
 The Facebook and Telegram client secrets and the account database were mode
 `0600`; their containing directories were mode `0700`. Resolver, Telegram
