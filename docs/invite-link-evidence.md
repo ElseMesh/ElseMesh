@@ -332,5 +332,6 @@ the browser can reach.
 The focused `worldd` test `TestWorldDeniesContentBeforeInviteAdmission` passed,
 as did the browser-side `test/world-launcher.mjs` and
 `test/local-region-connector.mjs` checks from the external build tree. These
-checks cover admission denial and route behavior; a live browser invite to a
-loopback-only daemon is intentionally not claimed as supported or verified.
+checks cover admission denial and route behavior. The account-client protocol
+test and a full production browser build also passed. A live browser invite to
+a loopback-only daemon is intentionally not claimed as supported or verified.
