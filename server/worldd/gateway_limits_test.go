@@ -7,17 +7,43 @@ import (
 	"time"
 )
 
-func TestRequestClientKeyUsesForwardedAddressOnlyBehindLoopback(t *testing.T) {
+func TestRequestClientKeyIgnoresForwardedAddressBehindLoopback(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "http://gateway.example/api/lookup", nil)
 	request.RemoteAddr = "127.0.0.1:45465"
 	request.Header.Set("X-Forwarded-For", "198.51.100.10, 127.0.0.1")
-	if got := requestClientKey(request); got != "198.51.100.10" {
-		t.Fatalf("proxied client key = %q, want visitor IP", got)
+	if got := requestClientKey(request); got != loopbackProxyClientKey {
+		t.Fatalf("proxied client key = %q, want shared proxy bucket", got)
+	}
+	request.Header.Set("X-Forwarded-For", "198.51.100.11, 127.0.0.1")
+	if got := requestClientKey(request); got != loopbackProxyClientKey {
+		t.Fatalf("spoofed forwarded address created another key: %q", got)
 	}
 	request.RemoteAddr = "192.0.2.5:45465"
 	request.Header.Set("X-Forwarded-For", "198.51.100.10")
 	if got := requestClientKey(request); got != "192.0.2.5" {
 		t.Fatalf("direct client key = %q, want socket peer and to ignore spoofed header", got)
+	}
+}
+
+func TestGatewayProxyLimitsAreBoundedButSeparateFromPerIPLimits(t *testing.T) {
+	limits := &gatewayLimitState{}
+	now := time.Unix(1_800_000_000, 0)
+	for i := 0; i < maxBrowserGatewayProxyConnectsPerMinute; i++ {
+		if !limits.reserveConnection(loopbackProxyClientKey, now) {
+			t.Fatalf("proxied connection attempt %d was rate limited early", i+1)
+		}
+		limits.releaseConnection(loopbackProxyClientKey)
+	}
+	if limits.reserveConnection(loopbackProxyClientKey, now) {
+		t.Fatal("aggregate proxied connection rate limit was not enforced")
+	}
+	for i := 0; i < maxWorldLookupProxyRequestsPerMinute; i++ {
+		if !limits.allowLookup(loopbackProxyClientKey, now) {
+			t.Fatalf("proxied lookup %d was rate limited early", i+1)
+		}
+	}
+	if limits.allowLookup(loopbackProxyClientKey, now) {
+		t.Fatal("aggregate proxied lookup rate limit was not enforced")
 	}
 }
 

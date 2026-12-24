@@ -35,24 +35,26 @@ import (
 )
 
 const (
-	accountIDDomain     = "elsemesh.google-account.v1\n"
-	worldVisitorDomain  = "elsemesh.world-visitor/1\n"
-	proofDomain         = "elsemesh.account-proof/1\n"
-	maxRequestBytes     = 16 << 10
-	challengeTTL        = 5 * time.Minute
-	sessionTTL          = 15 * time.Minute
-	clockSkew           = 5 * time.Minute
-	maxAccounts         = 100000
-	maxKeysPerAccount   = 64
-	maxStoredKeys       = 250000
-	maxProviderLinks    = 100000
-	facebookGraphAPI    = "https://graph.facebook.com/v27.0/debug_token"
-	telegramAuthURL     = "https://oauth.telegram.org/auth"
-	telegramTokenURL    = "https://oauth.telegram.org/token"
-	telegramJWKSURL     = "https://oauth.telegram.org/.well-known/jwks.json"
-	telegramRedirectURI = "https://elsemesh.org/api/auth/telegram/callback"
-	maxSessions         = 8192
-	maxStoreBytes       = 64 << 20
+	accountIDDomain           = "elsemesh.google-account.v1\n"
+	worldVisitorDomain        = "elsemesh.world-visitor/1\n"
+	proofDomain               = "elsemesh.account-proof/1\n"
+	maxRequestBytes           = 16 << 10
+	challengeTTL              = 5 * time.Minute
+	sessionTTL                = 15 * time.Minute
+	clockSkew                 = 5 * time.Minute
+	maxAccounts               = 100000
+	maxKeysPerAccount         = 64
+	maxStoredKeys             = 250000
+	maxProviderLinks          = 100000
+	facebookGraphAPI          = "https://graph.facebook.com/v27.0/debug_token"
+	telegramAuthURL           = "https://oauth.telegram.org/auth"
+	telegramTokenURL          = "https://oauth.telegram.org/token"
+	telegramJWKSURL           = "https://oauth.telegram.org/.well-known/jwks.json"
+	telegramRedirectURI       = "https://elsemesh.org/api/auth/telegram/callback"
+	maxSessions               = 8192
+	maxStoreBytes             = 64 << 20
+	maxProxyRequestsPerMinute = 600
+	loopbackProxyClientKey    = "loopback-proxy"
 )
 
 var buildRevision = "development"
@@ -1315,7 +1317,11 @@ func (b *broker) allowRate(r *http.Request) bool {
 	}
 	window.count++
 	b.rate[client] = window
-	return window.count <= 120
+	limit := 120
+	if client == loopbackProxyClientKey {
+		limit = maxProxyRequestsPerMinute
+	}
+	return window.count <= limit
 }
 
 func requestClientAddress(r *http.Request) string {
@@ -1327,18 +1333,10 @@ func requestClientAddress(r *http.Request) string {
 	if remoteIP == nil || !remoteIP.IsLoopback() {
 		return client
 	}
-	// accountd only listens on loopback. Its callers are local reverse proxies,
-	// which append the address they observed to X-Forwarded-For. Walk from the
-	// nearest forwarded address outward and ignore loopback hops, so all browser
-	// visitors do not collapse into the shared worldd->accountd loopback bucket.
-	forwarded := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-	for i := len(forwarded) - 1; i >= 0; i-- {
-		ip := net.ParseIP(strings.TrimSpace(forwarded[i]))
-		if ip != nil && !ip.IsLoopback() {
-			return ip.String()
-		}
-	}
-	return client
+	// accountd only listens on loopback behind local proxies. Forwarding headers
+	// are not authenticated here, so all proxied requests share one bounded
+	// aggregate rate-limit bucket.
+	return loopbackProxyClientKey
 }
 
 func (b *broker) pruneLocked(now time.Time) {

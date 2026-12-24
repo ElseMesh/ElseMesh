@@ -701,22 +701,29 @@ func accountIDForSubject(subject string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func TestRateLimitSeparatesClientsBehindLoopbackProxy(t *testing.T) {
+func TestRateLimitUsesBoundedAggregateForLoopbackProxy(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	b := &broker{now: func() time.Time { return now }, rate: make(map[string]rateWindow)}
 	request := httptest.NewRequest(http.MethodPost, "http://accountd/api/session", nil)
 	request.RemoteAddr = "127.0.0.1:39102"
 	request.Header.Set("X-Forwarded-For", "198.51.100.10, 127.0.0.1")
-	for i := 0; i < 120; i++ {
+	if got := requestClientAddress(request); got != loopbackProxyClientKey {
+		t.Fatalf("proxied request key = %q, want aggregate bucket", got)
+	}
+	for i := 0; i < maxProxyRequestsPerMinute; i++ {
 		if !b.allowRate(request) {
-			t.Fatalf("request %d from first browser was rate limited early", i+1)
+			t.Fatalf("proxied request %d was rate limited early", i+1)
 		}
 	}
 	if b.allowRate(request) {
-		t.Fatal("request 121 from first browser exceeded the per-client limit")
+		t.Fatal("aggregate proxied request limit was not enforced")
 	}
 	request.Header.Set("X-Forwarded-For", "198.51.100.11, 127.0.0.1")
+	if b.allowRate(request) {
+		t.Fatal("changing X-Forwarded-For bypassed the aggregate proxy limit")
+	}
+	request.RemoteAddr = "192.0.2.11:39102"
 	if !b.allowRate(request) {
-		t.Fatal("second browser shared the first browser's rate-limit bucket")
+		t.Fatal("direct client was incorrectly charged to the proxy bucket")
 	}
 }

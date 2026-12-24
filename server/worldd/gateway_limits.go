@@ -3,18 +3,20 @@ package main
 import (
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	maxBrowserGatewayConnections       = 128
-	maxBrowserGatewayConnectionsPerIP  = 8
-	maxBrowserGatewayConnectsPerMinute = 30
-	maxWorldLookupRequestsPerMinute    = 60
-	browserGatewayAdmissionWindow      = 5 * time.Minute
-	browserGatewayIdleWindow           = 2 * time.Minute
+	maxBrowserGatewayConnections            = 128
+	maxBrowserGatewayConnectionsPerIP       = 8
+	maxBrowserGatewayConnectsPerMinute      = 30
+	maxBrowserGatewayProxyConnectsPerMinute = 300
+	maxWorldLookupRequestsPerMinute         = 60
+	maxWorldLookupProxyRequestsPerMinute    = 600
+	browserGatewayAdmissionWindow           = 5 * time.Minute
+	browserGatewayIdleWindow                = 2 * time.Minute
+	loopbackProxyClientKey                  = "loopback-proxy"
 )
 
 type gatewayRateWindow struct {
@@ -47,18 +49,11 @@ func requestClientKey(r *http.Request) string {
 		}
 		return remote
 	}
-	// The public HTTP listener is loopback-only. A local HTTPS proxy appends
-	// each hop to X-Forwarded-For, so the rightmost non-loopback address is the
-	// client address for the supported one-proxy and Cloudflare Quick Tunnel
-	// paths. Ignore forwarded headers on non-loopback requests above.
-	forwarded := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-	for i := len(forwarded) - 1; i >= 0; i-- {
-		ip := net.ParseIP(strings.TrimSpace(forwarded[i]))
-		if ip != nil && !ip.IsLoopback() {
-			return ip.String()
-		}
-	}
-	return remote
+	// The public listener is behind local reverse proxies. X-Forwarded-For is
+	// client-controlled on some supported tunnel paths, so it cannot safely
+	// create per-visitor rate-limit identities. Bound all loopback-proxied
+	// traffic in one aggregate bucket instead.
+	return loopbackProxyClientKey
 }
 
 func (s *gatewayLimitState) prune(now time.Time) {
@@ -85,7 +80,13 @@ func (s *gatewayLimitState) reserveConnection(client string, now time.Time) bool
 	}
 	s.prune(now)
 	window, exists := s.connectRates[client]
-	if !exists && len(s.connectRates) >= 10000 || s.active >= maxBrowserGatewayConnections || s.activeByIP[client] >= maxBrowserGatewayConnectionsPerIP || window.count >= maxBrowserGatewayConnectsPerMinute {
+	perClientLimit := maxBrowserGatewayConnectionsPerIP
+	connectRateLimit := maxBrowserGatewayConnectsPerMinute
+	if client == loopbackProxyClientKey {
+		perClientLimit = maxBrowserGatewayConnections
+		connectRateLimit = maxBrowserGatewayProxyConnectsPerMinute
+	}
+	if !exists && len(s.connectRates) >= 10000 || s.active >= maxBrowserGatewayConnections || s.activeByIP[client] >= perClientLimit || window.count >= connectRateLimit {
 		return false
 	}
 	if !exists {
@@ -119,7 +120,11 @@ func (s *gatewayLimitState) allowLookup(client string, now time.Time) bool {
 	}
 	s.prune(now)
 	window, exists := s.lookupRates[client]
-	if !exists && len(s.lookupRates) >= 10000 || window.count >= maxWorldLookupRequestsPerMinute {
+	lookupRateLimit := maxWorldLookupRequestsPerMinute
+	if client == loopbackProxyClientKey {
+		lookupRateLimit = maxWorldLookupProxyRequestsPerMinute
+	}
+	if !exists && len(s.lookupRates) >= 10000 || window.count >= lookupRateLimit {
 		return false
 	}
 	if !exists {
