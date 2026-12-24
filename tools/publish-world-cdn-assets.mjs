@@ -13,6 +13,7 @@ const MAX_WRANGLER_UPLOAD_BYTES = 300 * 1024 * 1024;
 const MAX_CLOUDFLARE_PAGES_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_CLOUDFLARE_PAGES_FILES = 20_000;
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const REPOSITORY_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
 
 function parseOptions( argv ) {
 	const options = { publish: false, cloudflarePages: false };
