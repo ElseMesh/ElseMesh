@@ -342,6 +342,19 @@ external build tree. It confirms both the manifest and
 asset HTTP routes reject missing and expired content capabilities; a valid
 capability serves the declared asset with private immutable cache headers.
 
+## Browser account identity proxy route
+
+On 2026-12-24, a read-only public-gateway probe returned 404 for
+`/api/world-identity`, even though `accountd` implements the authenticated
+world-scoped identity endpoint and `AccountClient.getWorldIdentity()` uses it.
+The worldd account-proxy allowlist omitted that route. The allowlist now mounts
+it, and `TestAccountdBrowserProxyForwardsWorldIdentity` passed from the external
+build tree, checking the path, WorldID query, bearer header, and browser Origin.
+The already-running friend-invite service has not been restarted with this
+change, so its public route remains on the older binary until the pending
+Flip7 invite check is complete. This endpoint is used by the world invite
+sharing UI; the existing bearer invite admission path does not depend on it.
+
 ## Fresh invite prepared for Flip7
 
 On 2026-12-24, the supervised gateway was active. Its public health and signed
