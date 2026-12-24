@@ -68,6 +68,30 @@ try {
 	await assert.rejects( exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'mismatched-assets' ), fetchImpl: mismatchedPayloadProvider,
 	} ), /failed its declared digest\/size check/, 'the exporter rejects payload bytes that do not match selected-cell references' );
+	const regionIDs = Array.from( { length: 2049 }, ( _, index ) => index.toString( 16 ).padStart( 64, '0' ) );
+	let visitedRegionCount = 0;
+	const wideCatalogProvider = async url => {
+		const parsed = new URL( url );
+		const headers = new Headers( {
+			'X-ElseMesh-World-ID': worldId,
+			'X-ElseMesh-Source-Revision': sourceRevision,
+			'X-ElseMesh-Cache-Revision': cacheRevision,
+		} );
+		if ( parsed.pathname === '/v1/descriptor' ) return new Response( JSON.stringify( {
+			schema: 'elsemesh.dynamic-region-provider/1', readOnly: true, worldId, sourceRevision, cacheRevision,
+			entrySelection: { previewRegion: { cellSizeMeters: 16 } },
+		} ), { headers } );
+		if ( parsed.pathname === '/v1/regions' ) return new Response( JSON.stringify( { sourceRevision, regions: regionIDs.map( id => ( { id } ) ) } ), { headers } );
+		if ( /^\/v1\/regions\/[0-9a-f]{64}\/cells$/.test( parsed.pathname ) ) {
+			visitedRegionCount ++;
+			return new Response( JSON.stringify( { sourceRevision, cellSizeMeters: 16, cells: [] } ), { headers } );
+		}
+		return new Response( 'missing mock route', { status: 404, headers } );
+	};
+	await assert.rejects( exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'wide-catalog-assets' ), fetchImpl: wideCatalogProvider,
+	} ), /no generated collision or visual payloads/, 'the exporter accepts catalogs larger than the old 2048-region cap' );
+	assert.equal( visitedRegionCount, 2049, 'the exporter checks each region in a catalog above the old cap' );
 	assert.throws( () => validateLoopbackProviderURL( 'http://example.org:41234/' ), /loopback/ );
 	console.log( 'Provider CDN exporter pins revisions, verifies payload bytes, and writes the operator inventory.' );
 } finally {

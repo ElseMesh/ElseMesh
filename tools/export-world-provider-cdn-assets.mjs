@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const MAX_ASSET_BYTES = 300 * 1024 * 1024;
 const MAX_JSON_BYTES = 32 * 1024 * 1024;
+const MAX_REGION_COUNT = 16_384;
 const BATCH_SIZE = 64;
 
 function parseOptions( argv ) {
@@ -123,7 +124,7 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 	const revisions = { worldId, sourceRevision, cacheRevision };
 	const regionsURL = new URL( '/v1/regions', providerURL );
 	const catalog = await fetchJSON( fetchImpl, regionsURL, undefined, revisions );
-	if ( catalog?.sourceRevision !== sourceRevision || ! Array.isArray( catalog?.regions ) || catalog.regions.length > 2048 ) throw new Error( 'Provider returned an invalid or oversized region catalog' );
+	if ( catalog?.sourceRevision !== sourceRevision || ! Array.isArray( catalog?.regions ) || catalog.regions.length > MAX_REGION_COUNT ) throw new Error( 'Provider returned an invalid or oversized region catalog' );
 	const regionIDs = catalog.regions.map( region => region?.id );
 	if ( regionIDs.some( id => typeof id !== 'string' || ! /^[0-9a-f]{64}$/.test( id ) ) || new Set( regionIDs ).size !== regionIDs.length ) throw new Error( 'Provider returned invalid or duplicate region IDs' );
 	const assets = new Map();
