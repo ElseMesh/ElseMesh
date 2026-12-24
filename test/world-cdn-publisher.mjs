@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectWorldCDNAssets, publishWorldCDNAssetsToDirectory, validateCloudflarePagesAssetPlan, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
+import { collectWorldCDNAssets, publishWorldCDNAssetsToDirectory, validateCloudflarePagesAssetPlan, wranglerPagesDeployArguments, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
 import { worldAssetCDNURL } from '../src/network/WorldAssetCDN.js';
 
 function base58( bytes ) {
@@ -139,7 +139,30 @@ try {
 	assert.equal( publishPages.status, 0, publishPages.stderr || publishPages.stdout );
 	assert.equal( await readFile( path.join( pagesDirectory, '_headers' ), 'utf8' ), '/public/sha256/*\n  Cache-Control: public, max-age=31536000, immutable\n', 'Pages output applies immutable one-year caching to the signed CDN path' );
 	assert.equal( JSON.parse( await readFile( pagesReceiptPath, 'utf8' ) ).assets.length, 2, 'Pages staging emits the same worldd receipt only after all assets are staged' );
+	assert.deepEqual( wranglerPagesDeployArguments( pagesDirectory, 'elsemesh-cdn-fixture', 'main' ), [ 'pages', 'deploy', pagesDirectory, '--project-name', 'elsemesh-cdn-fixture', '--branch', 'main' ] );
 	await assert.rejects( publishWorldCDNAssetsToDirectory( [ { ...generatedPlan[ 0 ], objectPath: `bad*/sha256/${assetID.slice( 'sha256:'.length )}` } ], path.join( directory, 'unsafe-pages-origin' ), { cloudflarePages: true } ), /segment unsafe for _headers rules/ );
+	const pagesDeployArgumentsPath = path.join( directory, 'pages-deploy-arguments.json' );
+	const pagesWrangler = path.join( directory, 'wrangler-pages-record-arguments' );
+	await writeFile( pagesWrangler, '#!/usr/bin/env node\nconst { writeFileSync } = require( "node:fs" );\nwriteFileSync( process.env.ELSEMESH_TEST_PAGES_ARGS, JSON.stringify( process.argv.slice( 2 ) ) );\n', { mode: 0o700 } );
+	const deployedPagesReceiptPath = path.join( directory, 'deployed-pages-receipt.json' );
+	const deployPages = spawnSync( process.execPath, [ publisherScript,
+		'--manifest', manifestPath, '--assets', assetsDirectory, '--output-dir', pagesDirectory, '--cdn-base-url', cdnBaseURL,
+		'--generated-inventory', generatedInventoryPath, '--publish', '--cloudflare-pages', '--pages-project', 'elsemesh-cdn-fixture',
+		'--pages-branch', 'main', '--published-inventory', deployedPagesReceiptPath, '--wrangler', pagesWrangler,
+	], { encoding: 'utf8', env: { ...process.env, ELSEMESH_TEST_PAGES_ARGS: pagesDeployArgumentsPath } } );
+	assert.equal( deployPages.status, 0, deployPages.stderr || deployPages.stdout );
+	assert.deepEqual( JSON.parse( await readFile( pagesDeployArgumentsPath, 'utf8' ) ), [ 'pages', 'deploy', pagesDirectory, '--project-name', 'elsemesh-cdn-fixture', '--branch', 'main' ] );
+	assert.equal( JSON.parse( await readFile( deployedPagesReceiptPath, 'utf8' ) ).assets.length, 2, 'Pages receipt is written after a successful deployment command' );
+	const failedPagesWrangler = path.join( directory, 'wrangler-pages-failure' );
+	await writeFile( failedPagesWrangler, '#!/usr/bin/env node\nprocess.exit( 23 );\n', { mode: 0o700 } );
+	const failedPagesReceiptPath = path.join( directory, 'failed-pages-receipt.json' );
+	const failedPagesDeploy = spawnSync( process.execPath, [ publisherScript,
+		'--manifest', manifestPath, '--assets', assetsDirectory, '--output-dir', pagesDirectory, '--cdn-base-url', cdnBaseURL,
+		'--generated-inventory', generatedInventoryPath, '--publish', '--cloudflare-pages', '--pages-project', 'elsemesh-cdn-fixture',
+		'--published-inventory', failedPagesReceiptPath, '--wrangler', failedPagesWrangler,
+	], { encoding: 'utf8' } );
+	assert.notEqual( failedPagesDeploy.status, 0, 'a failed Pages deployment must not create a worldd publication receipt' );
+	await assert.rejects( readFile( failedPagesReceiptPath ), { code: 'ENOENT' }, 'a Pages failure leaves the worldd receipt unavailable' );
 	await writeFile( staticAssetPath, 'corrupted immutable content' );
 	await assert.rejects( publishWorldCDNAssetsToDirectory( generatedPlan, staticDirectory ), /not the expected immutable asset/, 'static publication refuses to silently replace a corrupted digest path' );
 	const failureMarker = path.join( directory, 'wrangler-first-upload-complete' );

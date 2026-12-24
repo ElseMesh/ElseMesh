@@ -26,7 +26,7 @@ function parseOptions( argv ) {
 			options.cloudflarePages = true;
 			continue;
 		}
-		if ( ! [ '--manifest', '--assets', '--bucket', '--output-dir', '--cdn-base-url', '--wrangler', '--generated-inventory', '--published-inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
+		if ( ! [ '--manifest', '--assets', '--bucket', '--output-dir', '--cdn-base-url', '--wrangler', '--generated-inventory', '--published-inventory', '--pages-project', '--pages-branch' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
 		const key = argument.slice( 2 );
 		if ( options[ key ] !== undefined ) throw new Error( `Duplicate option: ${argument}` );
 		options[ key ] = argv[ ++ index ];
@@ -34,6 +34,9 @@ function parseOptions( argv ) {
 	for ( const key of [ 'manifest', 'assets', 'cdn-base-url' ] ) if ( ! options[ key ] ) throw new Error( `Missing --${key}` );
 	if ( Boolean( options.bucket ) === Boolean( options[ 'output-dir' ] ) ) throw new Error( 'Specify exactly one of --bucket or --output-dir' );
 	if ( options.cloudflarePages && ! options[ 'output-dir' ] ) throw new Error( '--cloudflare-pages requires --output-dir' );
+	if ( options[ 'pages-project' ] && ( ! options.cloudflarePages || ! options.publish || ! options[ 'output-dir' ] ) ) throw new Error( '--pages-project requires --cloudflare-pages, --output-dir, and --publish' );
+	if ( options[ 'pages-project' ] && ! /^[a-z0-9][a-z0-9-]{0,57}$/.test( options[ 'pages-project' ] ) ) throw new Error( '--pages-project must be a lowercase project slug of at most 58 characters' );
+	if ( options[ 'pages-branch' ] && ! options[ 'pages-project' ] ) throw new Error( '--pages-branch requires --pages-project' );
 	if ( options.bucket && ! /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test( options.bucket ) ) throw new Error( '--bucket must be a valid R2 bucket name' );
 	options.manifest = path.resolve( options.manifest );
 	options.assets = path.resolve( options.assets );
@@ -272,6 +275,20 @@ function runWrangler( binary, bucket, asset ) {
 	if ( result.status !== 0 ) throw new Error( `Wrangler failed publishing ${asset.id}: ${( result.stderr || result.stdout || `exit ${result.status}` ).trim()}` );
 }
 
+export function wranglerPagesDeployArguments( directory, project, branch = 'main' ) {
+	if ( typeof project !== 'string' || ! /^[a-z0-9][a-z0-9-]{0,57}$/.test( project ) ) throw new Error( 'Cloudflare Pages project name is invalid' );
+	if ( typeof branch !== 'string' || branch.length < 1 || branch.length > 255 || /[\0\r\n]/.test( branch ) ) throw new Error( 'Cloudflare Pages production branch is invalid' );
+	return [ 'pages', 'deploy', directory, '--project-name', project, '--branch', branch ];
+}
+
+function runWranglerPagesDeploy( binary, directory, project, branch ) {
+	const args = wranglerPagesDeployArguments( directory, project, branch );
+	const result = spawnSync( binary, args, { cwd: REPOSITORY_ROOT, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 } );
+	if ( result.error ) throw new Error( `Could not run Wrangler at ${binary}: ${result.error.message}` );
+	if ( result.status !== 0 ) throw new Error( `Wrangler Pages deployment failed: ${( result.stderr || result.stdout || `exit ${result.status}` ).trim()}` );
+	if ( result.stdout?.trim() ) process.stdout.write( result.stdout );
+}
+
 async function main() {
 	const options = parseOptions( process.argv.slice( 2 ) );
 	const document = JSON.parse( await readFile( options.manifest, 'utf8' ) );
@@ -291,7 +308,12 @@ async function main() {
 		}
 	} else {
 		await publishWorldCDNAssetsToDirectory( selectedAssets, options[ 'output-dir' ], { cloudflarePages: options.cloudflarePages } );
-		console.log( `Published ${selectedAssets.length} immutable assets into ${options[ 'output-dir' ]}` );
+		if ( options[ 'pages-project' ] ) {
+			runWranglerPagesDeploy( options.wrangler, options[ 'output-dir' ], options[ 'pages-project' ], options[ 'pages-branch' ] || 'main' );
+			console.log( `Deployed ${selectedAssets.length} immutable assets to Cloudflare Pages project ${options[ 'pages-project' ]}` );
+		} else {
+			console.log( `Staged ${selectedAssets.length} immutable assets into ${options[ 'output-dir' ]}` );
+		}
 	}
 	if ( options[ 'published-inventory' ] ) {
 		await writePublishedInventory( options[ 'published-inventory' ], document, options.cdnBaseURL, generatedInventory, selectedAssets );
