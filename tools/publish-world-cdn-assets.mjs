@@ -81,7 +81,7 @@ function cloudflarePagesHeaders( assets ) {
 
 export function validateCloudflarePagesAssetPlan( assets ) {
 	if ( ! Array.isArray( assets ) || assets.length === 0 ) throw new Error( 'Cloudflare Pages publication requires at least one asset' );
-	if ( assets.length + 1 > MAX_CLOUDFLARE_PAGES_FILES ) throw new Error( `Cloudflare Pages deployment exceeds its ${MAX_CLOUDFLARE_PAGES_FILES}-file limit including _headers` );
+	if ( assets.length + 1 > MAX_CLOUDFLARE_PAGES_FILES ) throw new Error( `Cloudflare Pages deployment exceeds its ${MAX_CLOUDFLARE_PAGES_FILES.toLocaleString( 'en-US' )}-file limit including _headers` );
 	for ( const asset of assets ) {
 		if ( ! Number.isSafeInteger( asset?.bytes ) || asset.bytes <= 0 || asset.bytes > MAX_CLOUDFLARE_PAGES_FILE_BYTES ) throw new Error( `Cloudflare Pages asset ${asset?.id ?? '<unknown>'} exceeds its 25 MiB per-file limit; use a different CDN destination or reduce the asset size` );
 	}
@@ -100,7 +100,7 @@ async function validateCloudflarePagesOutputTree( outputDirectory ) {
 			}
 			if ( ! info.isFile() ) throw new Error( `Cloudflare Pages output contains a non-file entry: ${filename}` );
 			fileCount ++;
-			if ( fileCount > MAX_CLOUDFLARE_PAGES_FILES ) throw new Error( `Cloudflare Pages output exceeds its ${MAX_CLOUDFLARE_PAGES_FILES}-file limit` );
+			if ( fileCount > MAX_CLOUDFLARE_PAGES_FILES ) throw new Error( `Cloudflare Pages output exceeds its ${MAX_CLOUDFLARE_PAGES_FILES.toLocaleString( 'en-US' )}-file limit` );
 			if ( info.size > MAX_CLOUDFLARE_PAGES_FILE_BYTES ) throw new Error( `Cloudflare Pages output file exceeds its 25 MiB per-file limit: ${filename}` );
 		}
 	}
