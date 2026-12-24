@@ -175,6 +175,14 @@ terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-addi
 [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits),
 [jsDelivr API restrictions](https://github.com/jsdelivr/data.jsdelivr.com), and
 [jsDelivr terms](https://github.com/jsdelivr/jsdelivr/blob/master/Terms%20of%20Use.md).
+GitHub Releases allow up to 1,000 assets per release and files under 2 GiB,
+with no stated aggregate release-size or bandwidth cap. However, a live
+cross-origin check of a public release asset followed its redirect and found
+no `Access-Control-Allow-Origin` header on the final response. Do not use
+release assets for browser CDN fetches unless the actual delivery path is
+verified to provide CORS; adding a proxy would make that proxy the asset host.
+See [GitHub release limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+and the [browser fetch check](invite-link-evidence.md#github-release-asset-cors-check).
 
 CDN delivery reduces asset transfer time after the manifest is available; it
 does not make ZeroTier route attempts, Worker lookup, signaling, or worldd

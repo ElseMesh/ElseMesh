@@ -482,3 +482,15 @@ Chromium's DevTools endpoint; its dedicated profile cleanup ran and a scoped
 process check found no leftover test browser. The passing run loaded the same
 immutable digest URL through two world records and observed one asset transfer.
 It used only a local HTTPS fixture; no CDN account or remote host was contacted.
+
+## GitHub release asset CORS check
+
+At 2026-12-24 18:00 UTC, a read-only HEAD request to a public GitHub release
+asset sent `Origin: https://elsemesh.org` and followed GitHub's redirect. The
+responses were HTTP 302 then 200, with no `Access-Control-Allow-Origin` header
+on the final response. The asset body was not downloaded. GitHub documents up
+to 1,000 assets per release, files under 2 GiB, and no aggregate release-size
+or bandwidth limit, but the sampled route does not satisfy the browser's
+cross-origin `fetch()` requirement. This excludes unproxied release assets as
+the current browser CDN target; it does not rule out a future CORS-enabled
+delivery path.
