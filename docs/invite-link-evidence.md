@@ -355,6 +355,17 @@ change, so its public route remains on the older binary until the pending
 Flip7 invite check is complete. This endpoint is used by the world invite
 sharing UI; the existing bearer invite admission path does not depend on it.
 
+## Operator-controlled CDN staging and browser cache
+
+On 2026-12-24, `test/world-cdn-publisher.mjs` and
+`test/world-asset-cdn.mjs` passed from the external build tree. The publisher
+test verifies an owner-signed hybrid allowlist, content-addressed paths, local
+static-directory staging, integrity checks, and publication-failure handling;
+its Wrangler commands use test stubs. `test/world-asset-cdn-browser.mjs` also
+passed in isolated headless Chromium against a local HTTPS fixture and confirmed
+that two worlds reuse one verified immutable digest URL from the browser cache.
+No assets were deployed to a real CDN, and no Cloudflare account was used.
+
 ## Fresh invite prepared for Flip7
 
 On 2026-12-24, the supervised gateway was active. Its public health and signed
