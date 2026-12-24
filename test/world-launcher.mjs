@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, discoverLocalWorldURL, getHomeWorld, homeWorldStorageKey, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
+import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, getHomeWorld, homeWorldStorageKey, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
 import { createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
 
@@ -105,44 +105,6 @@ assert.throws( () => parseWorldInviteURL( `https://app.example/tidewater/?worldI
 const localInvite = parseWorldInviteURL( 'http://127.0.0.1:5189/?worldId=elsemesh:local&gateway=http%3A%2F%2F127.0.0.1%3A5222', 'http://127.0.0.1:5189/' );
 assert.equal( new URL( localInvite ).searchParams.get( 'gateway' ), 'http://127.0.0.1:5222' );
 assert.throws( () => parseWorldInviteURL( 'http://127.0.0.1:5189/?worldId=elsemesh:local&gateway=http%3A%2F%2Fexample.com', 'http://127.0.0.1:5189/' ), /invalid or insecure gateway/ );
-
-const daemonWorldURL = await discoverLocalWorldURL( {
-	pageURL: 'http://127.0.0.1:5189/?renderer=webgl',
-	fetchImpl: async ( url, options ) => {
-		assert.equal( url.href, 'http://127.0.0.1:5189/api/world/manifest' );
-		assert.deepEqual( options, { credentials: 'omit', cache: 'no-store' } );
-		return { ok: true, json: async () => ( { document: { payload: { worldId: 'elsemesh:local-demo', ownerPeerId: peerId } } } ) };
-	},
-} );
-assert.equal( new URL( daemonWorldURL ).searchParams.get( 'worldId' ), 'elsemesh:local-demo', 'a bare localhost client opens the world selected by its local daemon' );
-assert.equal( new URL( daemonWorldURL ).searchParams.get( 'nodeId' ), peerId );
-assert.equal( new URL( daemonWorldURL ).searchParams.get( 'gateway' ), 'http://127.0.0.1:5189' );
-assert.equal( new URL( daemonWorldURL ).searchParams.get( 'renderer' ), 'webgl', 'local world selection preserves renderer and debug options' );
-assert.equal( await discoverLocalWorldURL( { pageURL: 'https://elsemesh.org/' } ), null, 'daemon world discovery is limited to loopback pages' );
-assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:5189/?worldId=elsemesh:explicit' } ), null, 'an explicit world link is not replaced by local daemon discovery' );
-assert.equal( await discoverLocalWorldURL( { pageURL: `http://127.0.0.1:5189/#invite=${ticketCode}` } ), null, 'a bearer invite fragment is not replaced by local daemon discovery' );
-assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:5189/?example=1' } ), null, 'the explicit built-in example route bypasses local daemon discovery' );
-globalThis.ELSEMESH_CONFIG = {
-	localWorld: { provider: 'http://127.0.0.1:38941', map: 'region-one' },
-	localWorldGatewayConfigured: true,
-};
-const localHostedWorldURL = await discoverLocalWorldURL( {
-	pageURL: 'http://127.0.0.1:4179/',
-	fetchImpl: async () => ( {
-		ok: true,
-		json: async () => ( { document: { payload: { worldId: 'elsemesh:legacy-local-test', ownerPeerId: peerId } } } ),
-	} ),
-} );
-assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'localMap' ), null, 'world selection uses the configured local map without putting a second map in the URL' );
-assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'worldId' ), 'elsemesh:legacy-local-test', 'a gateway-configured local world is selected from the root URL' );
-assert.equal( new URL( localHostedWorldURL ).searchParams.get( 'gateway' ), 'http://127.0.0.1:4179' );
-const localHostedRoute = worldLinkFromLocation( { search: new URL( localHostedWorldURL ).search, href: localHostedWorldURL } );
-assert.equal( localHostedRoute.localProvider, 'http://127.0.0.1:38941', 'root-world routing retains the configured loopback bridge provider' );
-assert.equal( localHostedRoute.localMap, 'region-one', 'root-world routing retains the configured region selector' );
-assert.equal( localHostedRoute.worldId, 'elsemesh:legacy-local-test' );
-assert.equal( localHostedRoute.gateway, 'http://127.0.0.1:4179' );
-globalThis.ELSEMESH_CONFIG.localWorldGatewayConfigured = false;
-assert.equal( await discoverLocalWorldURL( { pageURL: 'http://127.0.0.1:4179/', fetchImpl: () => { throw new Error( 'local-only preview must not probe worldd' ); } } ), null, 'local-only previews do not require or probe an owner gateway' );
 
 const storage = new MemoryStorage();
 assert.equal( rememberWorldVisit( { pageURL, worldId: 'elsemesh:cave', nodeId: peerId, gateway: 'https://world.example', directory: 'https://thruhold.org', title: 'Hosted World', storage, now: 10 } ), true );

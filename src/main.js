@@ -2,7 +2,7 @@ import './core/BenchSeed.js';
 import { App } from './App.js';
 import { UI } from './ui/UI.js';
 import { AppUI } from './ui/AppUI.js';
-import { defaultHomeWorldURL, discoverLocalWorldURL } from './network/WorldLauncher.js';
+import { defaultHomeWorldURL } from './network/WorldLauncher.js';
 import { worldLinkFromLocation } from './network/WorldConnector.js';
 import { AccountClient, accountConfiguration } from './network/AccountClient.js';
 import { connectionHelpForError } from './network/ConnectionHelp.js';
@@ -90,9 +90,7 @@ try {
 if ( new URLSearchParams( location.search ).has( 'aiPortals' ) || new URLSearchParams( location.search ).has( 'aiPortal' ) ) {
 	await ( await import( './compat/AIPortals.js' ) ).launchAIPortals();
 } else {
-	const localWorldURL = await discoverLocalWorldURL();
-	if ( localWorldURL ) history.replaceState( null, '', localWorldURL );
-	const homeWorldURL = localWorldURL ? null : defaultHomeWorldURL();
+	const homeWorldURL = defaultHomeWorldURL();
 	if ( homeWorldURL ) location.replace( homeWorldURL );
 	else {
 

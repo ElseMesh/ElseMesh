@@ -38,16 +38,16 @@ content is refused until the owner publishes a reviewed source update. This
 keeps ordinary startup to one path argument without silently replacing signed
 world content.
 
-For local browser development, start the world daemon with `--autoport`, note
-the selected `http://127.0.0.1:<port>` from its startup line, then run
-`ELSEMESH_LOCAL_WORLD_GATEWAY=http://127.0.0.1:<port> npm run dev`. The Vite
-server prints its own selected URL and proxies the daemon's manifest and
-WebSocket gateway through that origin. On a loopback URL with no explicit world
-route, the client selects the world currently served by `worldd`; changing the
-directory argument changes the world opened at that same URL. `?example=1`
-continues to open the built-in Example Island, and an explicit world invite
-continues to select its named world. The daemon port is an API gateway, not a
-web page; open the URL printed by Vite.
+For local browser development, run the app with `npm run dev` and open the URL
+printed by Vite. A bare loopback page opens the built-in preview or a saved
+invite; it does not fetch a world manifest to discover an uninvited world.
+Every hosted world still requires an invite or portal before the browser can
+receive its manifest. For an end-to-end invite test, create a ticket with
+`worldd --create-invite <player-number> <world-directory>` and open the emitted
+ElseMesh URL. The daemon must also advertise a route that the browser can
+reach, such as a public HTTPS/WSS gateway or the configured ZeroTier address;
+a loopback-only daemon is not reachable from the public ElseMesh page. The
+daemon port is an API gateway, not a web page; open the URL printed by Vite.
 
 Optional networking and storage settings remain flags. Put flags before the
 directory, for example `worldd --http 127.0.0.1:0 --p2p-port 0

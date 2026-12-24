@@ -151,7 +151,6 @@ if ( localWorldGatewayValue ) {
 
 function localWorldGatewayProxy() {
 	return {
-		'/api/world/manifest': localWorldGateway,
 		'/gateway': { target: localWorldGateway.replace( /^http/, 'ws' ), ws: true },
 		'/v1': localWorldGateway,
 	};
@@ -226,7 +225,6 @@ function localWorldRuntimeConfig() {
 			provider: localWorldProvider,
 			map: localWorldMap,
 		},
-		localWorldGatewayConfigured: Boolean( localWorldGateway ),
 	} );
 	const serveConfig = ( req, res, next ) => {
 		if ( req.method !== 'GET' && req.method !== 'HEAD' ) return next();

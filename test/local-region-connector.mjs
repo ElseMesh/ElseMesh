@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { LocalRegionConnector } from '../src/network/LocalRegionConnector.js';
 import { parseGLB } from '../src/engine/loaders/GLTF.js';
 import { WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
-import { defaultHomeWorldURL, discoverLocalWorldURL } from '../src/network/WorldLauncher.js';
+import { defaultHomeWorldURL } from '../src/network/WorldLauncher.js';
 import { chooseWorldAdmission } from '../src/ui/WorldEntryPointPicker.js';
 
 const localPreviewCapabilities = new LocalRegionConnector( { localProvider: 'http://127.0.0.1:41001', localMap: 'Region One' } );
@@ -296,9 +296,7 @@ try {
 		href: 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Region%20One',
 	} );
 	assert.deepEqual( link, { localProvider: 'http://127.0.0.1:4179', localMap: 'Region One', worldId: '', nodeId: '', gateway: '', directory: '', regionDiagnostics: false } );
-	const localPage = 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Region%20One';
-	assert.equal( await discoverLocalWorldURL( { pageURL: localPage, fetchImpl: () => { throw new Error( 'must not query the default world for a local bridge link' ); } } ), null );
-	assert.equal( defaultHomeWorldURL( { pageURL: localPage, storage: { getItem: () => '{"worldId":"elsemesh:example-island"}' } } ), null );
+	assert.equal( defaultHomeWorldURL( { pageURL: 'http://127.0.0.1:5189/?localProvider=http%3A%2F%2F127.0.0.1%3A4179&localMap=Region%20One', storage: { getItem: () => '{"worldId":"elsemesh:example-island"}' } } ), null );
 	assert.throws( () => worldLinkFromLocation( {
 		search: '?localProvider=http%3A%2F%2Fexample.com&localMap=Entry%20Lobby',
 		href: 'http://127.0.0.1:5189/',
