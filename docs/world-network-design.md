@@ -163,12 +163,13 @@ the account's Workers, including the resolver, and it does not cap R2 storage.
 That option needs an isolated account or explicit resolver-capacity analysis
 plus a separate storage quota before it can be accepted.
 
-GitHub Pages is not a default world-asset origin. GitHub's current terms say
-Pages is not intended for or allowed as free hosting for sites primarily
-providing software as a service. Pages also limits published sites to 1 GB and
-has a soft 100 GB/month bandwidth limit. The current ElseMesh site must not be
-used to publish world assets unless GitHub confirms that this use is permitted.
-The jsDelivr API documents a 50 MB maximum for GitHub-backed packages, so it
+GitHub Pages is not a default world-asset origin. GitHub's current terms restrict
+free hosting for sites primarily directed at commercial transactions or
+commercial SaaS; whether that applies depends on the service's use. Pages also
+limits published sites to 1 GB and has a soft 100 GB/month bandwidth limit, so
+the completed selected-entry export does not fit in one site. A smaller,
+explicitly selected asset set may fit if its use meets the terms. The jsDelivr
+API documents a 50 MB maximum for GitHub-backed packages, so it
 cannot host the completed multi-gigabyte preview-entry export as one package;
 its terms also prohibit general-purpose file/media hosting. See [GitHub Pages
 terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#pages),
