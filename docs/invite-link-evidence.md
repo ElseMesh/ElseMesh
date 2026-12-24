@@ -297,3 +297,22 @@ client. A read-only Pi3 route check selected Wi-Fi for the world’s private
 overlay address, so Pi3 can verify the public HTTPS gateway but cannot serve
 as the overlay peer for this test. Runtime same-IP concurrency, local-origin
 unknown identity, and direct/relayed path cases remain unverified.
+
+## Browser-key invite authentication review
+
+On 2026-12-24, a source review traced the browser-key challenge and invite
+admission path. `worldd` issues a one-use challenge bound to the current
+presence and WorldID, and verifies the Ed25519 proof before deriving the key
+fingerprint. A bearer ticket accepted with only that proof leaves the claim
+unlinked and reports `identityAuthenticated: false`; it does not persist the
+fingerprint as an identity. After a provider identity is verified, the claim
+stores that identity and the browser-key fingerprint, and `worldd` revokes
+outstanding bearer-only content capabilities for that claim. On return, a
+previously linked key can silently recognize the player; a different key
+requires the already-linked provider identity to replace it.
+
+Existing Go tests cover unlinked-key rejection after expiry, browser continuity
+for a linked identity, recovery with a verified provider, replacement-key
+revocation, and provider-identity revocation. These tests were inspected but
+not rerun during this review. This is a source-level review, not a live-browser
+verification; provider login and recovery still require end-to-end testing.
