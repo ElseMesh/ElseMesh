@@ -317,3 +317,20 @@ revocation, and provider-identity revocation. On 2026-12-24, those focused
 invite tests passed from the external build tree after syncing the committed
 source. This verifies the server-side invite state rules, not browser key
 storage or live provider login; those still require end-to-end testing.
+
+## Local world discovery and pre-admission manifest gate
+
+On 2026-12-24, a source trace found that the loopback launcher tried to read
+`/api/world/manifest` before it had an invite capability. `worldd` correctly
+rejects that request, so the launcher could not discover the selected local
+world despite the old development guide saying it would. The unauthenticated
+manifest proxy and automatic discovery path were removed; a bare local page
+now stays in the built-in preview or follows a previously saved invite. The
+guide now directs hosted-world testing through an actual invite and a gateway
+the browser can reach.
+
+The focused `worldd` test `TestWorldDeniesContentBeforeInviteAdmission` passed,
+as did the browser-side `test/world-launcher.mjs` and
+`test/local-region-connector.mjs` checks from the external build tree. These
+checks cover admission denial and route behavior; a live browser invite to a
+loopback-only daemon is intentionally not claimed as supported or verified.
