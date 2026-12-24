@@ -214,6 +214,34 @@ the bytes enter the local region cache; CDN errors fall back to the authorized
 provider. It does not publish or bypass the provider for generated collision
 or visual cell payloads.
 
+The provider contract for generated payloads should separate three records.
+The provider maintains an internal content inventory keyed by its pinned
+`cacheRevision`, with `{ id, bytes, kind, providerPath }` for each immutable
+payload; `id` is `sha256:<64 lowercase hex digits>`. This inventory is used by
+`worldd` and the owner-run publisher and is never returned wholesale to a
+browser. A selected-cell response may include `payloadAssets` entries containing
+only `{ payload, id, bytes, kind }` for the collision, visual, mesh-LOD, or
+texture bytes needed for that selected cell. `worldd` checks each reference
+against the pinned internal inventory and the current visitor selection. It
+adds a CDN URL only when the world owner's private/hybrid/public delivery
+policy permits that exact digest and the publisher has made the immutable
+object available. The provider does not choose its own public URL or public
+policy. The browser validates the selected metadata, verifies the complete
+object against `id` and `bytes`, and falls back to the authorized provider
+path. Keep cell indexes, collision inventory evidence, provider-wide asset
+lists, candidate totals, and unselected region IDs inside the authorized
+`worldd` path.
+
+The prepublication tool should consume the provider's revision-pinned internal
+inventory and local content-addressed files, reject missing/changed bytes, and
+upload only owner-permitted entries. `worldd` should advertise a CDN URL only
+after the corresponding object is available, or leave it absent so the browser
+uses the provider. Tests must cover selected versus unselected cells, private,
+hybrid, and public policy, stale provider revisions, mismatched digest/size,
+missing CDN objects, and authorized-provider fallback. In particular, a
+provider response must not make a cell payload public merely by adding an ETag
+or an arbitrary `cdnURL`.
+
 Treat `WorldContentProvider` as an additive engine boundary, not a new
 world-specific code path. The existing signed-package provider remains the
 default implementation and must retain its manifest signature, per-asset hash,
