@@ -108,3 +108,18 @@ unauthenticated manifest or asset response and no provider-secret exposure.
 They are not a full external penetration or load test: provider sign-in with
 real accounts, large-scale abuse resistance, external router/NAT reachability
 of ZeroTier UDP, and the Flip7 invitation path remain unverified.
+
+## Current Quick Tunnel route checks (2026-12-24 16:51 UTC)
+
+Through the active supervised Quick Tunnel, an untrusted Origin received 403
+for `GET /api/provider-config`, 403 for the account-session CORS preflight,
+and 403 for the WebSocket upgrade. The configured `https://elsemesh.org`
+Origin received 204 for the same account preflight and 101 for the WebSocket
+upgrade. The allowed WebSocket probe sent no application frame and closed only
+after the client timeout; this verifies the handshake Origin check, not player
+admission. `GET /debug/zerotier/paths` returned 404 and `GET
+/api/world/proposals` returned 405. Unauthenticated manifest and asset
+requests returned 401. The signed node record and provider configuration
+remain public by design. `/api/world-identity` returned 404 on the running
+older binary; the source fix is tested but pending deployment. No invite
+credential was used in these checks, and no CDN was involved.
