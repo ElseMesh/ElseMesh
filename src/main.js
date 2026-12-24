@@ -187,7 +187,7 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 	const message = connectionHelp
 		? 'A connection to this world could not be established.'
 		: e?.code === 'WORLD_INVITE_REQUIRED'
-			? 'This world is private. Open its invite link to enter.'
+			? 'This world requires an invite or portal to enter.'
 			: 'Something went wrong: ' + e.message;
 	ui.setLoadingError( message, connectionHelp );
 
