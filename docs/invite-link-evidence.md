@@ -412,3 +412,11 @@ HTTP 401. `/api/world-identity` still returned HTTP 404 because the supervised
 service is running the older installed binary; the source allowlist fix is
 covered by `TestAccountdBrowserProxyForwardsWorldIdentity` but has not been
 deployed. No restart was made while the user-side invite check is pending.
+
+At 2026-12-24 16:55 UTC, the external build tree passed the complete Go
+`accountd` test package plus `test/account-client.mjs` and
+`test/world-launcher.mjs`. These cover Google verifier signature/audience/
+issuer and nonce checks, Facebook app-scoped ID verification, Telegram OIDC
+state/claim/signature checks, origin enforcement, public provider config,
+browser proof construction, and invite route storage. They use local fixtures;
+real provider sign-in and callbacks remain unverified.
