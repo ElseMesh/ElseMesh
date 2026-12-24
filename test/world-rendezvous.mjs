@@ -69,6 +69,7 @@ let rejectAllConnections = false;
 let gatheringStaysOpenAfterPublicCandidate = false;
 let emitLateCandidate = false;
 let omitRegionHeaders = false;
+let omitSuccessRegionHeaders = false;
 const largeRegionBytes = Uint8Array.from( { length: 278_063 }, ( _, index ) => index % 251 );
 const largeRegionBody = Buffer.from( largeRegionBytes ).toString( 'base64' );
 
@@ -131,7 +132,7 @@ class FakeChannel extends EventTarget {
 		queueMicrotask( () => {
 			emit( this, 'message', JSON.stringify( {
 				type: 'region.response', worldId, requestId: request.requestId, regionStatus: 200,
-				regionHeaders: { 'Content-Type': 'application/octet-stream' }, regionBody: '',
+				...( omitSuccessRegionHeaders ? {} : { regionHeaders: { 'Content-Type': 'application/octet-stream' } } ), regionBody: '',
 				regionBodyLength: largeRegionBody.length, regionBodyChunks: chunkCount, regionBodyChunkSize: chunkSize,
 			} ) );
 			for ( let regionChunkIndex = 0; regionChunkIndex < chunkCount; regionChunkIndex ++ ) {
@@ -186,6 +187,11 @@ try {
 	assert.equal( regionResponse.status, 200 );
 	assert.deepEqual( new Uint8Array( await regionResponse.arrayBuffer() ), largeRegionBytes, 'large region responses are reassembled from ordered WebRTC chunks' );
 	assert.equal( connector.getConnectionDiagnostics().transfers.payloadBytes.worldd, largeRegionBytes.byteLength, 'dynamic-region payload bytes are included in the worldd total' );
+	omitSuccessRegionHeaders = true;
+	const headerlessSuccessRegionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' );
+	assert.equal( headerlessSuccessRegionResponse.status, 200, 'a successful region response may omit optional headers on the wire' );
+	assert.deepEqual( new Uint8Array( await headerlessSuccessRegionResponse.arrayBuffer() ), largeRegionBytes, 'a successful headerless region response still reassembles its body' );
+	omitSuccessRegionHeaders = false;
 	omitRegionHeaders = true;
 	const notModifiedRegionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells', { headers: { 'If-None-Match': '"cached-region"' } } );
 	assert.equal( notModifiedRegionResponse.status, 304, 'valid cache revalidation may omit empty region headers on the wire' );
