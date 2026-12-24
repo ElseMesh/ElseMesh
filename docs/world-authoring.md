@@ -134,6 +134,8 @@ node tools/publish-world-cdn-assets.mjs \
 
 The static output contains only selected digest-named objects, is safe to rerun, and does not delete old hashes. Configure the web server to allow cross-origin GETs from the ElseMesh site and serve objects with `Cache-Control: public, max-age=31536000, immutable`. This reuses existing hosting capacity; it does not guarantee a free public origin, edge caching, or a request/bandwidth ceiling. Test the final public URL and headers before enabling the delivery mode in a production manifest.
 
+If the static origin is proxied through Cloudflare and its origin headers cannot be changed, use a **Cache Response Rule** scoped to the exact asset hostname, the signed `/sha256/` path prefix, and response status `200`. Set `max-age` to `31536000`, and set the `public` and `immutable` directives. Cache Response Rules run before caching, so the policy reaches both Cloudflare's edge and browsers; matching only `200` avoids giving missing-asset and error responses the long lifetime. Cloudflare documents Cache Response Rules as available on the Free plan, with a ten-rule limit. The DNS record must be proxied. Do not use a Response Header Transform Rule for this purpose: those header changes do not affect Cloudflare's own cache. See [Cache Response Rules](https://developers.cloudflare.com/cache/how-to/cache-response-rules/), [Cache Response Rule settings](https://developers.cloudflare.com/cache/how-to/cache-response-rules/settings/), and [Response Header Transform Rules](https://developers.cloudflare.com/rules/transform/response-header-modification/).
+
 After the static host or R2 objects are deployed, verify the live URLs against the signed manifest before enabling delivery:
 
 ```sh
