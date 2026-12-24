@@ -336,6 +336,12 @@ checks cover admission denial and route behavior. The account-client protocol
 test and a full production browser build also passed. A live browser invite to
 a loopback-only daemon is intentionally not claimed as supported or verified.
 
+The focused HTTP regression test
+`TestHTTPManifestAndAssetRequireValidInviteCapability` also passed from the
+external build tree. It confirms both the manifest and
+asset HTTP routes reject missing and expired content capabilities; a valid
+capability serves the declared asset with private immutable cache headers.
+
 ## Fresh invite prepared for Flip7
 
 On 2026-12-24, the supervised gateway was active. Its public health and signed
