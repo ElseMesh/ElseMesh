@@ -313,6 +313,7 @@ requires the already-linked provider identity to replace it.
 
 Existing Go tests cover unlinked-key rejection after expiry, browser continuity
 for a linked identity, recovery with a verified provider, replacement-key
-revocation, and provider-identity revocation. These tests were inspected but
-not rerun during this review. This is a source-level review, not a live-browser
-verification; provider login and recovery still require end-to-end testing.
+revocation, and provider-identity revocation. On 2026-12-24, those focused
+invite tests passed from the external build tree after syncing the committed
+source. This verifies the server-side invite state rules, not browser key
+storage or live provider login; those still require end-to-end testing.
