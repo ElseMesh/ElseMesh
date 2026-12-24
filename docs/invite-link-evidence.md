@@ -259,6 +259,12 @@ specific response the phone received. This verifies the current bundle and
 focused protocol contract; it does not reproduce the original phone session
 or verify the full world scene.
 
+At 2026-12-24 17:11 UTC, `test/world-rendezvous.mjs` was extended to cover a
+successful chunked 200 response that also omits `regionHeaders`; both that
+case and the existing 304 case passed from the external build tree. This
+confirms omitted optional headers are accepted for both response classes,
+while the original device-specific cause remains unconfirmed.
+
 ## Current supervised invite service and pre-admission gate
 
 On 2026-12-24, the local supervised invite service was updated to source
