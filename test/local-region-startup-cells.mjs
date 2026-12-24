@@ -14,7 +14,7 @@ const descriptor = {
 			stages: { world: 'Loading the starting area…' }, navigation: { compass: { north: 'N', east: 'E', south: 'S', west: 'W' }, map: { layers: [ { heightRange: { minY: 0, maxY: 12 }, src: '/v1/presentation/minimap.png', alt: 'Lower area map', bounds: { minX: -20, maxX: 20, minZ: 50, maxZ: 120 } }, { heightRange: { minY: 12, maxY: 24 }, src: '/v1/presentation/minimap-upper.png', alt: 'Upper area map', bounds: { minX: -20, maxX: 20, minZ: 50, maxZ: 120 } } ] } }, theme: { logo: { src: '/v1/presentation/logo.svg', alt: 'World mark' }, colors: { accent: '#c6a664' } },
 		},
 		previewSpawn: { position: [ 0, 8.62, 90 ], yaw: 0 },
-		previewRegion: { cellSizeMeters: 16, maxViewDistanceMeters: 32 },
+		previewRegion: { regionIds: [ 'region-one' ], cellSizeMeters: 16, maxViewDistanceMeters: 32 },
 	},
 };
 const originalFetch = globalThis.fetch;
@@ -25,15 +25,7 @@ globalThis.fetch = async ( url, options = {} ) => {
 	if ( path.endsWith( '/cells' ) ) cellRequests.push( { url: requestURL, authorization: new Headers( options.headers ).get( 'Authorization' ), scope: requestURL.searchParams.get( 'scope' ) } );
 	const payload = path.endsWith( '/descriptor' ) ? descriptor : path === '/v1/regions' ? { regions: [ { id: 'region-one', label: 'Region One', asset: '/v1/regions/region-one' } ] } : { sourceRevision: 'test-revision', cellSizeMeters: 16, cells: [ { x: 0, y: 0, z: 5 } ] };
 	if ( path !== '/v1/descriptor' && path !== '/v1/regions' ) {
-		if ( new URL( url ).searchParams.get( 'sourceInventory' ) !== '0' ) payload.collisionSourceInventory = {
-			staticMeshComponents: 0, otherPrimitiveComponents: 0, unclassifiedOtherPrimitiveComponents: 0, unindexedOtherPrimitiveComponents: 0,
-			unindexedSpatialBoundsComponents: 0, unindexedSpatialBoundsFailures: [], unindexedSpatialBoundsFailuresTruncated: false,
-			explicitlyNonQueryOtherPrimitiveComponents: 0, explicitlyNonBlockingForPawnOtherPrimitiveComponents: 0, userVerifiedNonBlockingForPawnOtherPrimitiveComponents: 0,
-			audioOnlyPolicyExcludedOtherPrimitiveComponents: 0,
-			worldPolicyNonBlockingVolumeComponents: 0,
-			noSkeletalCollisionGeometryComponents: 0,
-			landscapeHeightfieldCollisionComponents: 0, unresolvedInstancedMeshComponents: 0, otherPrimitiveStatuses: {},
-		};
+		if ( new URL( url ).searchParams.get( 'coverage' ) === '1' ) payload.collisionCoverage = true;
 		payload.cells = [ { x: indexedStartupCell[ 0 ], y: indexedStartupCell[ 1 ], z: indexedStartupCell[ 2 ], collisionEvidence: {
 			scope: 'all-collision-sources', staticMeshComponentCount: 0, unknownComponents: 0,
 			supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0,

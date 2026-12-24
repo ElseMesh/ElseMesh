@@ -6,7 +6,7 @@ const descriptor = {
 	entrySelection: {
 		schema: 'elsemesh.world-entry-selection/1', entryPointActionLabel: 'Choose an entry point', entryPointPrompt: 'Choose an entry point.',
 		choices: [ { id: 'entry-a', label: 'Entry A' } ], previewSpawn: { position: [ 0, 8, 0 ], yaw: 0 },
-		previewRegion: { cellSizeMeters: 8, maxViewDistanceMeters: 16, layers: [ 'Tech', 'Lighting', 'Collision' ] },
+		previewRegion: { regionIds: [ 'main', 'tech', 'lighting', 'collision' ], cellSizeMeters: 8, maxViewDistanceMeters: 16, layers: [ 'Tech', 'Lighting', 'Collision' ] },
 	},
 };
 const regions = [
@@ -29,7 +29,7 @@ globalThis.fetch = async url => {
 	const regionId = request.pathname.split( '/' )[ 3 ];
 	return new Response( JSON.stringify( {
 		sourceRevision: 'test-revision', cellSizeMeters: 8,
-		collisionSourceInventory: request.searchParams.get( 'sourceInventory' ) === '0' ? null : { staticMeshComponents: 0, otherPrimitiveComponents: 0, unclassifiedOtherPrimitiveComponents: 0, explicitlyNonQueryOtherPrimitiveComponents: 0, explicitlyNonBlockingForPawnOtherPrimitiveComponents: 0, userVerifiedNonBlockingForPawnOtherPrimitiveComponents: 0, audioOnlyPolicyExcludedOtherPrimitiveComponents: 0, worldPolicyNonBlockingVolumeComponents: 0, noSkeletalCollisionGeometryComponents: 0, unindexedOtherPrimitiveComponents: 0, unindexedSpatialBoundsComponents: 0, unindexedSpatialBoundsFailures: [], unindexedSpatialBoundsFailuresTruncated: false, landscapeHeightfieldCollisionComponents: 0, unresolvedInstancedMeshComponents: 0, otherPrimitiveStatuses: {} },
+		...( request.searchParams.get( 'coverage' ) === '1' ? { collisionCoverage: true } : {} ),
 		cells: ( cellsByRegion[ regionId ] || [] ).filter( cell => request.searchParams.getAll( 'cell' ).includes( `${cell.x},${cell.y},${cell.z}` ) ).map( cell => ( { ...cell, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 0, unknownComponents: 0, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [] } ) ),
 	} ) );
 };
@@ -45,8 +45,8 @@ try {
 		'Lighting collision cell 1,0,0', 'Lighting visual cell 1,0,0',
 	], 'the manifest combines only occupied cells from each authored layer' );
 	assert.equal( connector.initialRegionCellObjectIDs.size, 2, 'primary startup collision cells are required before entry' );
-	assert.equal( cellObjects.filter( object => object.priority === 'visible' && ! object.collisionPayload ).length, 2, 'indexed primary startup visuals receive visible priority' );
-	assert.equal( cellObjects.filter( object => object.priority === 'visible' ).length, 4, 'startup collision and visual payloads receive visible priority' );
+	assert.equal( cellObjects.filter( object => object.priority === 'visible' && ! object.collisionPayload ).length, 4, 'indexed primary and authored-layer visuals receive visible priority' );
+	assert.equal( cellObjects.filter( object => object.priority === 'visible' ).length, 8, 'startup collision and visual payloads receive visible priority' );
 	assert.equal( manifest.assets.length, 8, 'only composed occupied collision and visual cells receive streamed assets' );
 	assert.equal( cellObjects.some( object => object.label === 'region-one collision cell 0,0,0' ), false, 'an unindexed startup cell does not get a synthetic collision object' );
 	connector.close();

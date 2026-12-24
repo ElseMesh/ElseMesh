@@ -127,7 +127,7 @@ const payloadFetchOrder = [];
 const cellIndexRequests = [];
 const authenticatedCellRequestOrigins = [];
 const cellIndexRequestQueryLengths = [];
-const cellInventoryRequests = [];
+const cellCoverageRequests = [];
 let secondCellCollisionMissing = true;
 let knownEmptyCellCollisionMissing = true;
 let includeDynamicPayloadAssets = false;
@@ -163,15 +163,6 @@ const staticMeshLODs = [
 	{ index: 1, usable: true, screenSize: 0.05985, vertices: 976, triangles: 610 },
 	{ index: 2, usable: true, screenSize: 0.02498, vertices: 120, triangles: 76 },
 ];
-const emptyCollisionSourceInventory = {
-	staticMeshComponents: 0, otherPrimitiveComponents: 0, unclassifiedOtherPrimitiveComponents: 0,
-	explicitlyNonQueryOtherPrimitiveComponents: 0, explicitlyNonBlockingForPawnOtherPrimitiveComponents: 0,
-	userVerifiedNonBlockingForPawnOtherPrimitiveComponents: 0, audioOnlyPolicyExcludedOtherPrimitiveComponents: 0,
-	worldPolicyNonBlockingVolumeComponents: 0, noSkeletalCollisionGeometryComponents: 0,
-	landscapeHeightfieldCollisionComponents: 0, unresolvedInstancedMeshComponents: 0, otherPrimitiveStatuses: {},
-	unindexedOtherPrimitiveComponents: 0, unindexedSpatialBoundsComponents: 0,
-	unindexedSpatialBoundsFailures: [], unindexedSpatialBoundsFailuresTruncated: false,
-};
 globalThis.fetch = async ( input, options = {} ) => {
 	const url = new URL( input );
 	if ( url.origin === 'https://assets.example.net' ) {
@@ -217,13 +208,14 @@ globalThis.fetch = async ( input, options = {} ) => {
 		return Response.json( { regions: requestedIDs.map( id => regions.find( item => item.id === id ) || { id, label: id, asset: `/v1/regions/${id}` } ) } );
 	}
 	if ( url.pathname.startsWith( '/v1/regions/' ) && url.pathname.endsWith( '/cells' ) ) {
-		if ( url.pathname !== '/v1/regions/region-one/cells' ) return Response.json( { sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), collisionSourceInventory: url.searchParams.get( 'sourceInventory' ) === '0' ? null : emptyCollisionSourceInventory, cells: [] } );
+		if ( url.pathname !== '/v1/regions/region-one/cells' ) return Response.json( { sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), ...( url.searchParams.get( 'coverage' ) === '1' ? { collisionCoverage: true } : {} ), cells: [] } );
 		authenticatedCellRequestOrigins.push( { origin: url.origin, authorization: new Headers( options.headers ).get( 'Authorization' ), scope: url.searchParams.get( 'scope' ) } );
 		cellIndexRequests.push( url.searchParams.getAll( 'cell' ) );
 		cellIndexRequestQueryLengths.push( url.search.slice( 1 ).length );
-		cellInventoryRequests.push( url.searchParams.get( 'sourceInventory' ) );
+		cellCoverageRequests.push( url.searchParams.get( 'coverage' ) );
+		const includesCoverage = url.searchParams.get( 'coverage' ) === '1';
 		return Response.json( {
-			sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), collisionSourceInventory: url.searchParams.get( 'sourceInventory' ) === '0' ? null : { staticMeshComponents: 3, otherPrimitiveComponents: Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ), unclassifiedOtherPrimitiveComponents: Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ), explicitlyNonQueryOtherPrimitiveComponents: 0, explicitlyNonBlockingForPawnOtherPrimitiveComponents: 0, userVerifiedNonBlockingForPawnOtherPrimitiveComponents: 0, audioOnlyPolicyExcludedOtherPrimitiveComponents: 0, worldPolicyNonBlockingVolumeComponents: 0, noSkeletalCollisionGeometryComponents: 0, unindexedOtherPrimitiveComponents: 0, unindexedSpatialBoundsComponents, unindexedSpatialBoundsFailures: unindexedSpatialBoundsComponents ? [ { objectPath: '/test/oversized-volume', reason: 'bounds exceed index limit' } ] : [], unindexedSpatialBoundsFailuresTruncated: false, landscapeHeightfieldCollisionComponents: 0, unresolvedInstancedMeshComponents, otherPrimitiveStatuses: includeUnknownPrimitiveCell || includeSupportedPrimitiveCell ? { 'BoxComponent/query-collidable-unconverted': Number( includeUnknownPrimitiveCell ) + Number( includeSupportedPrimitiveCell ) } : {} }, cells: [
+			sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), ...( includesCoverage ? { collisionCoverage: unindexedSpatialBoundsComponents === 0 && unresolvedInstancedMeshComponents === 0 } : {} ), cells: [
 			{ x: 0, y: 0, z: 0, ...( includeDynamicPayloadAssets ? { payloadAssets: [ { payload: 'collision', id: dynamicPayloadID, bytes: bytes.byteLength, kind: 'model/gltf-binary' } ] } : {}), collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 1, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [], visualInstances: [ staticVisualInstance ], meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: staticMeshLODs } ] },
 			{ x: 1, y: 0, z: 0, collisionEvidence: { scope: 'incomplete-collision-source-index', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 1, staticMeshComponentsClassified: false, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [ { objectPath: '/test/unknown', instanceIndex: null, status: 'unknown', bounds: [ 8, 0, 0, 9, 1, 1 ] } ] },
 			{ x: 2, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 1, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [] },
@@ -376,15 +368,15 @@ try {
 	descriptorSelectedRegionIDs = [ 'region-one' ];
 	cellIndexRequests.length = 0;
 	cellIndexRequestQueryLengths.length = 0;
-	cellInventoryRequests.length = 0;
+	cellCoverageRequests.length = 0;
 	authenticatedCellRequestOrigins.length = 0;
 
 	const connector = new LocalRegionConnector( link );
 	const manifest = await connector.getManifest();
 	assert.equal( connector.sourceRevision, 'test-revision', 'source-derived texture IDs retain the game content revision' );
 	assert.equal( connector.cacheRevision, 'test-revision:converter-1', 'browser disk cache uses the provider conversion revision separately' );
-	assert.equal( cellInventoryRequests[ 0 ], '1', 'the first bounded cell-index batch requests the global collision inventory' );
-	assert.ok( cellInventoryRequests.slice( 1 ).every( value => value === '0' ), 'later cell-index batches omit the already received global inventory' );
+	assert.equal( cellCoverageRequests[ 0 ], '1', 'the first bounded cell-index batch requests only a collision-completeness summary' );
+	assert.ok( cellCoverageRequests.slice( 1 ).every( value => value === '0' ), 'later cell-index batches omit the already received completeness summary' );
 	assert.equal( manifest.components.length, 1, 'complete provider placements and LOD profiles publish a static-model instance-set component' );
 	const staticSet = manifest.components[ 0 ];
 	assert.equal( staticSet.type, 'elsemesh.static-model-instance-set/1' );
@@ -743,7 +735,7 @@ try {
 	const diskCacheReloadedConnector = new LocalRegionConnector( link );
 	const diskCacheReloadedManifest = await diskCacheReloadedConnector.getManifest();
 	assert.equal( cellIndexRequests.length, cellIndexFetchesAfterDiskCache, 'a new connector reuses cell-index batches from the persistent browser disk cache' );
-	assert.equal( diskCacheReloadedConnector.collisionSourceInventories.has( 'region-one' ), true, 'the cached first cell-index batch restores the per-region collision inventory' );
+	assert.equal( diskCacheReloadedConnector.collisionCoverageByRegion.has( 'region-one' ), true, 'the cached first cell-index batch restores the per-region collision completeness summary' );
 	const reloadedVisualAssetID = diskCacheReloadedManifest.assets.find( asset => asset.id === visualAssetID ).id;
 	assert.deepEqual( await diskCacheReloadedConnector.getAsset( reloadedVisualAssetID ), bytes );
 	assert.equal( cellFetches, providerFetchesAfterDiskCache, 'a new connector reuses the persistent cache without a provider request' );

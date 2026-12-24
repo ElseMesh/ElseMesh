@@ -119,9 +119,12 @@ func TestRegionCatalogAndContentAuthorizationUseVisitorSelection(t *testing.T) {
 	if gateway.authorizeRegionCatalogRequest(catalogRequest, nil) {
 		t.Fatal("region outside startup entry selection was authorized without visitor selection")
 	}
-	cellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=1", nil)
+	cellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&coverage=1", nil)
 	if !gateway.authorizeRequestedContent(visitor, cellRequest, 6.2) {
 		t.Fatal("cell request for a visitor-selected region was denied")
+	}
+	if cellRequest.URL.Query().Get("coverage") != "" || cellRequest.URL.Query().Get("sourceInventory") != "1" {
+		t.Fatal("worldd did not translate the browser completeness request into provider-only inventory access")
 	}
 	if cellRequest.URL.Query().Get("payloadAssets") != "" {
 		t.Fatal("private/default delivery requested public payload metadata from its provider")
@@ -129,17 +132,21 @@ func TestRegionCatalogAndContentAuthorizationUseVisitorSelection(t *testing.T) {
 	gateway.contentDelivery = "public"
 	publishedID := "sha256:" + strings.Repeat("a", 64)
 	gateway.publishedCDNAssets = map[string]assetRef{publishedID: {ID: publishedID, Bytes: 2, Kind: "glb"}}
-	duplicateCellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&cell=0,0,0&size=16&scope=view&sourceInventory=0", nil)
+	duplicateCellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&cell=0,0,0&size=16&scope=view&coverage=0", nil)
 	if gateway.authorizeRequestedContent(visitor, duplicateCellRequest, 6.2) {
 		t.Fatal("duplicate selected-cell references were accepted")
 	}
-	publicCellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=0", nil)
+	publicCellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&coverage=0", nil)
 	if !gateway.authorizeRequestedContent(visitor, publicCellRequest, 6.2) || publicCellRequest.URL.Query().Get("payloadAssets") != "1" {
 		t.Fatal("worldd did not request selected-cell payload hashes for public delivery")
 	}
-	clientControlledMetadata := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=0&payloadAssets=1", nil)
+	clientControlledMetadata := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&coverage=0&payloadAssets=1", nil)
 	if gateway.authorizeRequestedContent(visitor, clientControlledMetadata, 6.2) {
 		t.Fatal("browser-controlled payload metadata request was accepted")
+	}
+	clientControlledInventory := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=1", nil)
+	if gateway.authorizeRequestedContent(visitor, clientControlledInventory, 6.2) {
+		t.Fatal("browser-controlled provider inventory request was accepted")
 	}
 	delete(visitor.regionSelection, "next")
 	if gateway.authorizeRegionCatalogRequest(catalogRequest, &visitor) || gateway.authorizeRequestedContent(visitor, cellRequest, 6.2) {
@@ -190,34 +197,67 @@ func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T)
 	}
 }
 
-func TestFilterPublishedCellPayloadsRemovesUnpublishedReferences(t *testing.T) {
+func TestSanitizeCellIndexResponseSummarizesInventoryAndFiltersUnpublishedReferences(t *testing.T) {
 	allowedID := "sha256:" + strings.Repeat("a", 64)
 	unpublishedID := "sha256:" + strings.Repeat("b", 64)
-	request := httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=0,0,0&payloadAssets=1", nil)
-	body := `{"sourceRevision":"source-1","cellSizeMeters":16,"cells":[{"x":0,"y":0,"z":0,"payloadAssets":[{"payload":"visual","id":"` + allowedID + `","bytes":2,"kind":"glb"},{"payload":"collision","id":"` + unpublishedID + `","bytes":3,"kind":"glb"}]}]}`
+	request := httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=0,0,0&sourceInventory=1&payloadAssets=1", nil)
+	body := `{"sourceRevision":"source-1","cellSizeMeters":16,"collisionSourceInventory":{"unindexedOtherPrimitiveComponents":0,"unindexedSpatialBoundsComponents":0,"landscapeHeightfieldCollisionComponents":0,"unresolvedInstancedMeshComponents":0,"unindexedOtherPrimitiveObjectPaths":["provider-only-map-path"]},"cells":[{"x":0,"y":0,"z":0,"payloadAssets":[{"payload":"visual","id":"` + allowedID + `","bytes":2,"kind":"glb"},{"payload":"collision","id":"` + unpublishedID + `","bytes":3,"kind":"glb"}]}]}`
 	response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}
 	gateway := &regionProviderGateway{
 		sourceRevision: "source-1", previewRegion: &regionProviderPreviewRegion{CellSizeMeters: 16},
 		publishedCDNAssets: map[string]assetRef{allowedID: {ID: allowedID, Bytes: 2, Kind: "glb"}},
 	}
-	if err := gateway.filterPublishedCellPayloads(response); err != nil {
+	if err := gateway.sanitizeCellIndexResponse(response); err != nil {
 		t.Fatal(err)
 	}
 	var result struct {
-		Cells []struct {
+		CollisionSourceInventory json.RawMessage `json:"collisionSourceInventory"`
+		CollisionCoverage        *bool           `json:"collisionCoverage"`
+		Cells                    []struct {
 			PayloadAssets []selectedCellPayloadAsset `json:"payloadAssets"`
 		} `json:"cells"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+	filteredBytes, err := io.ReadAll(response.Body)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Cells) != 1 || len(result.Cells[0].PayloadAssets) != 1 || result.Cells[0].PayloadAssets[0].ID != allowedID {
+	if err := json.Unmarshal(filteredBytes, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.CollisionSourceInventory != nil || result.CollisionCoverage == nil || !*result.CollisionCoverage || len(result.Cells) != 1 || len(result.Cells[0].PayloadAssets) != 1 || result.Cells[0].PayloadAssets[0].ID != allowedID {
 		t.Fatalf("published object filter returned %#v", result.Cells)
 	}
+	if strings.Contains(string(filteredBytes), "provider-only-map-path") {
+		t.Fatal("provider-wide diagnostic path leaked through the sanitized cell response")
+	}
 	_ = response.Body.Close()
-	response.Request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=1,0,0&payloadAssets=1", nil)
+	response.Request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=0,0,0&sourceInventory=1", nil)
+	incompleteBody := `{"sourceRevision":"source-1","cellSizeMeters":16,"collisionSourceInventory":{"unindexedOtherPrimitiveComponents":1,"unindexedSpatialBoundsComponents":0,"landscapeHeightfieldCollisionComponents":0,"unresolvedInstancedMeshComponents":0,"unindexedOtherPrimitiveObjectPaths":["provider-only-map-path"]},"cells":[{"x":0,"y":0,"z":0}]}`
+	response.Body = io.NopCloser(strings.NewReader(incompleteBody))
+	if err := gateway.sanitizeCellIndexResponse(response); err != nil {
+		t.Fatal(err)
+	}
+	filteredBytes, err = io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var incompleteResult struct {
+		CollisionSourceInventory json.RawMessage `json:"collisionSourceInventory"`
+		CollisionCoverage        *bool           `json:"collisionCoverage"`
+	}
+	if err := json.Unmarshal(filteredBytes, &incompleteResult); err != nil {
+		t.Fatal(err)
+	}
+	if incompleteResult.CollisionSourceInventory != nil || incompleteResult.CollisionCoverage == nil || *incompleteResult.CollisionCoverage {
+		t.Fatalf("incomplete provider inventory did not fail closed to a compact false summary: %s", filteredBytes)
+	}
+	if strings.Contains(string(filteredBytes), "provider-only-map-path") {
+		t.Fatal("provider-wide diagnostic path leaked through the incomplete-coverage response")
+	}
+	_ = response.Body.Close()
+	response.Request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=1,0,0&sourceInventory=1&payloadAssets=1", nil)
 	response.Body = io.NopCloser(strings.NewReader(body))
-	if err := gateway.filterPublishedCellPayloads(response); err == nil {
+	if err := gateway.sanitizeCellIndexResponse(response); err == nil {
 		t.Fatal("provider payload references for an unrequested cell were accepted")
 	}
 	_ = response.Body.Close()
@@ -376,7 +416,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("invalid capability request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,-1&size=16&scope=view&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,-1&size=16&scope=view&coverage=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -384,7 +424,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("authorized cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,1&size=16&scope=view&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,1&size=16&scope=view&coverage=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -392,7 +432,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("behind-view cell request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,1&size=16&scope=collision&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=0,0,1&size=16&scope=collision&coverage=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -400,7 +440,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("speed-bounded collision prefetch status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-gamma/cells?cell=0,0,0&size=16&scope=view&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-gamma/cells?cell=0,0,0&size=16&scope=view&coverage=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
@@ -408,7 +448,7 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		t.Fatalf("out-of-scope region request status=%d upstream=%d", response.Code, upstreamRequests.Load())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=5,0,0&size=16&scope=collision&sourceInventory=1", nil)
+	request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-alpha/cells?cell=5,0,0&size=16&scope=collision&coverage=1", nil)
 	request.Header.Set("Authorization", "Bearer accepted-presence-capability")
 	response = httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)

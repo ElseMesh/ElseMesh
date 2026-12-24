@@ -97,9 +97,15 @@ func loadPublishedCDNAssets(filename string, world worldManifest, manifest signe
 	return allowed, nil
 }
 
-func (gateway *regionProviderGateway) filterPublishedCellPayloads(response *http.Response) error {
-	if response.StatusCode != http.StatusOK || response.Request == nil || response.Request.URL.Query().Get("payloadAssets") != "1" {
+func (gateway *regionProviderGateway) sanitizeCellIndexResponse(response *http.Response) error {
+	if response.StatusCode != http.StatusOK || response.Request == nil {
 		return nil
+	}
+	query := response.Request.URL.Query()
+	includeCoverage := query.Get("sourceInventory") == "1"
+	includePayloadAssets := query.Get("payloadAssets") == "1"
+	if (query.Get("sourceInventory") != "0" && !includeCoverage) || (query.Get("payloadAssets") != "" && !includePayloadAssets) {
+		return errors.New("provider cell-index response has invalid internal metadata flags")
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxFilteredCellIndexBytes+1))
 	_ = response.Body.Close()
@@ -121,7 +127,26 @@ func (gateway *regionProviderGateway) filterPublishedCellPayloads(response *http
 		json.Unmarshal(document["cells"], &cells) != nil || len(cells) > 512 {
 		return errors.New("provider selected-cell response does not match the pinned revision or cell request")
 	}
-	query := response.Request.URL.Query()
+	if includeCoverage {
+		var inventory struct {
+			UnindexedOtherPrimitiveComponents *int `json:"unindexedOtherPrimitiveComponents"`
+			UnindexedSpatialBoundsComponents  *int `json:"unindexedSpatialBoundsComponents"`
+			LandscapeHeightfieldComponents    *int `json:"landscapeHeightfieldCollisionComponents"`
+			UnresolvedInstancedMeshComponents *int `json:"unresolvedInstancedMeshComponents"`
+		}
+		complete := json.Unmarshal(document["collisionSourceInventory"], &inventory) == nil &&
+			inventory.UnindexedOtherPrimitiveComponents != nil && *inventory.UnindexedOtherPrimitiveComponents == 0 &&
+			inventory.UnindexedSpatialBoundsComponents != nil && *inventory.UnindexedSpatialBoundsComponents == 0 &&
+			inventory.LandscapeHeightfieldComponents != nil && *inventory.LandscapeHeightfieldComponents == 0 &&
+			inventory.UnresolvedInstancedMeshComponents != nil && *inventory.UnresolvedInstancedMeshComponents == 0
+		document["collisionCoverage"], err = json.Marshal(complete)
+		if err != nil {
+			return err
+		}
+	} else {
+		delete(document, "collisionCoverage")
+	}
+	delete(document, "collisionSourceInventory")
 	requested := make(map[string]struct{}, len(query["cell"]))
 	for _, value := range query["cell"] {
 		coordinates, ok := parseRegionCell(value, cellSize, false)
@@ -148,27 +173,31 @@ func (gateway *regionProviderGateway) filterPublishedCellPayloads(response *http
 			return errors.New("provider returned an unrequested cell")
 		}
 		delete(requested, key)
-		var references []selectedCellPayloadAsset
-		if len(cell["payloadAssets"]) == 0 || json.Unmarshal(cell["payloadAssets"], &references) != nil || len(references) > 2 {
-			return errors.New("provider selected-cell payload references are invalid")
-		}
-		seenPayloads := make(map[string]bool, len(references))
-		published := make([]selectedCellPayloadAsset, 0, len(references))
-		for _, reference := range references {
-			if (reference.Payload != "collision" && reference.Payload != "visual") || !assetIDPattern.MatchString(reference.ID) ||
-				reference.Bytes <= 0 || reference.Bytes > maxAssetBytes || !assetKindPattern.MatchString(reference.Kind) || seenPayloads[reference.Payload] {
-				return errors.New("provider selected-cell payload reference is invalid")
+		if includePayloadAssets {
+			var references []selectedCellPayloadAsset
+			if len(cell["payloadAssets"]) == 0 || json.Unmarshal(cell["payloadAssets"], &references) != nil || len(references) > 2 {
+				return errors.New("provider selected-cell payload references are invalid")
 			}
-			seenPayloads[reference.Payload] = true
-			if allowed, ok := gateway.publishedCDNAssets[reference.ID]; ok && allowed.Bytes == reference.Bytes && allowed.Kind == reference.Kind {
-				published = append(published, reference)
+			seenPayloads := make(map[string]bool, len(references))
+			published := make([]selectedCellPayloadAsset, 0, len(references))
+			for _, reference := range references {
+				if (reference.Payload != "collision" && reference.Payload != "visual") || !assetIDPattern.MatchString(reference.ID) ||
+					reference.Bytes <= 0 || reference.Bytes > maxAssetBytes || !assetKindPattern.MatchString(reference.Kind) || seenPayloads[reference.Payload] {
+					return errors.New("provider selected-cell payload reference is invalid")
+				}
+				seenPayloads[reference.Payload] = true
+				if allowed, ok := gateway.publishedCDNAssets[reference.ID]; ok && allowed.Bytes == reference.Bytes && allowed.Kind == reference.Kind {
+					published = append(published, reference)
+				}
 			}
+			encodedReferences, err := json.Marshal(published)
+			if err != nil {
+				return err
+			}
+			cell["payloadAssets"] = encodedReferences
+		} else {
+			delete(cell, "payloadAssets")
 		}
-		encodedReferences, err := json.Marshal(published)
-		if err != nil {
-			return err
-		}
-		cell["payloadAssets"] = encodedReferences
 		encodedCell, err := json.Marshal(cell)
 		if err != nil {
 			return err

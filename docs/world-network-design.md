@@ -210,13 +210,23 @@ objects can remain cached. This removes repeated public payload transfer from
 `worldd`; it does not remove world admission, region selection, or live-state
 traffic.
 
+Provider-wide collision indexing diagnostics stay inside `worldd`, too. The
+browser requests only a compact `collisionCoverage` boolean when its first
+bounded cell-index batch for a region needs to know whether absent cells can be
+treated as empty. `worldd` translates that request into a provider-only
+inventory query, computes the boolean fail-closed from the full provider
+inventory, then removes `collisionSourceInventory` and its diagnostic paths
+before returning the selected cells. Later batches omit the summary. Browser
+requests cannot set the provider-only `sourceInventory` or `payloadAssets`
+flags themselves.
+
 The browser now accepts selected-cell `payloadAssets` entries containing only
 `{ payload, id, bytes, kind }`, validates them against the cells in the current
 request, and routes eligible generated collision or visual payloads through
-the existing SHA-256 CDN verifier with provider fallback. `worldd` still gates
-the cell-index request against the visitor's selection and pinned provider
-revision, but does not yet cross-check these payload references against an
-internal provider inventory. `worldd` adds an internal provider query flag only
+the existing SHA-256 CDN verifier with provider fallback. `worldd` gates the
+cell-index request against the visitor's selection and pinned provider
+revision, and filters payload references against its startup-loaded publication
+receipt before forwarding them. It adds internal provider query flags only
 after it has checked the visitor's selected cells and the world's delivery
 mode. Private delivery never requests payload references; hybrid and public
 delivery do. The provider computes collision and visual references from the

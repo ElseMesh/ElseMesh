@@ -452,6 +452,14 @@ started emitting zones, so it still uses its fixed entry selection. Cache
 admission must protect higher-priority current content from
 predicted-next-location prefetches.
 
+For selected-cell responses, the browser may request only a compact
+`collisionCoverage` boolean. On the first bounded cell-index batch for a
+region, `worldd` asks the provider for its complete collision source inventory,
+computes whether all required sources were indexed, and strips that inventory
+and its diagnostic paths before responding. Missing or malformed inventory
+produces `false`. Later batches omit the summary. Browser requests cannot set
+the provider-only `sourceInventory` or `payloadAssets` flags.
+
 The selection policy is world-authored and private to `worldd`:
 bounded spatial zones map to IDs already present in the provider's authorized
 scope, with an importance such as `nearby` or `portal-preview`. A descriptor

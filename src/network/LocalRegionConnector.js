@@ -460,7 +460,7 @@ export class LocalRegionConnector {
 		this.playerCapsule = playerCapsule;
 		this.sourceRegions = regions.map( item => ( { ...item, importance: 'visible' } ) );
 		this.queriedCellsByRegion = new Map( regions.map( item => [ item.id, new Set() ] ) );
-		this.collisionSourceInventories = new Map();
+		this.collisionCoverageByRegion = new Map();
 		this.knownCells = new Set();
 		this.cellQueryQueue = Promise.resolve();
 		// Hosted sessions must be admitted by worldd before any spatial index or
@@ -568,7 +568,7 @@ export class LocalRegionConnector {
 				const params = new URLSearchParams();
 				params.set( 'size', String( cellSize ) );
 				if ( this.contentCapability ) params.set( 'scope', purpose );
-				params.set( 'sourceInventory', this.collisionSourceInventories.has( sourceRegion.id ) ? '0' : '1' );
+				params.set( 'coverage', this.collisionCoverageByRegion.has( sourceRegion.id ) ? '0' : '1' );
 				const batch = [];
 				let queryLength = params.toString().length;
 				while ( offset + batch.length < pending.length && batch.length < LOCAL_REGION_CELL_BATCH_LIMIT ) {
@@ -583,8 +583,8 @@ export class LocalRegionConnector {
 				requireValue( batch.length > 0, 'Local provider cell coordinate exceeds the request URL limit' );
 				const cellIndexURL = new URL( `${sourceURL.pathname}/cells`, this.#providerOrigin() );
 				cellIndexURL.search = params.toString();
-				const includesSourceInventory = ! this.collisionSourceInventories.has( sourceRegion.id );
-				const cacheKey = `cell-index\0${sourceRegion.id}\0${cellSize}\0${JSON.stringify( this.previewRegion )}\0${includesSourceInventory ? 1 : 0}\0${batch.join( ';' )}`;
+				const includesCollisionCoverage = ! this.collisionCoverageByRegion.has( sourceRegion.id );
+				const cacheKey = `cell-index\0${sourceRegion.id}\0${cellSize}\0${JSON.stringify( this.previewRegion )}\0${includesCollisionCoverage ? 1 : 0}\0${batch.join( ';' )}`;
 				let cellIndex = null;
 				let responseBytes = null;
 				try {
@@ -597,7 +597,7 @@ export class LocalRegionConnector {
 				}
 				const requestedSet = new Set( batch );
 				const validateCellIndex = value => {
-					requireValue( value?.sourceRevision === this.sourceRevision && value.cellSizeMeters === cellSize && Array.isArray( value.cells ) && value.cells.length <= batch.length && ( includesSourceInventory ? value.collisionSourceInventory && typeof value.collisionSourceInventory === 'object' : value.collisionSourceInventory == null ), 'Local provider returned an invalid cell response' );
+					requireValue( value?.sourceRevision === this.sourceRevision && value.cellSizeMeters === cellSize && Array.isArray( value.cells ) && value.cells.length <= batch.length && ( includesCollisionCoverage ? typeof value.collisionCoverage === 'boolean' : value.collisionCoverage == null ) && value.collisionSourceInventory == null, 'Local provider returned an invalid cell response' );
 					for ( const cell of value.cells ) {
 						requireValue( requestedSet.has( `${cell?.x},${cell?.y},${cell?.z}` ), 'Local provider returned an unrequested cell' );
 						const payloadAssets = cell.payloadAssets ?? [];
@@ -707,14 +707,11 @@ export class LocalRegionConnector {
 		const { baseURL: base, previewRegion } = this;
 		const sourceURL = new URL( sourceRegion.asset, `${base}/` );
 		const startupCellKeys = new Set( this.initialStartupCellKeys );
-		let sourceInventory = cellIndex.collisionSourceInventory;
-		if ( sourceInventory ) this.collisionSourceInventories.set( sourceRegion.id, sourceInventory );
-		else sourceInventory = this.collisionSourceInventories.get( sourceRegion.id );
-		requireValue( sourceInventory, 'Local provider omitted its initial collision source inventory' );
-		requireValue( Number.isSafeInteger( sourceInventory?.staticMeshComponents ) && sourceInventory.staticMeshComponents >= 0 && Number.isSafeInteger( sourceInventory.otherPrimitiveComponents ) && sourceInventory.otherPrimitiveComponents >= 0 && Number.isSafeInteger( sourceInventory.unclassifiedOtherPrimitiveComponents ) && sourceInventory.unclassifiedOtherPrimitiveComponents >= 0 && Number.isSafeInteger( sourceInventory.explicitlyNonQueryOtherPrimitiveComponents ) && sourceInventory.explicitlyNonQueryOtherPrimitiveComponents >= 0 && Number.isSafeInteger( sourceInventory.explicitlyNonBlockingForPawnOtherPrimitiveComponents ) && sourceInventory.explicitlyNonBlockingForPawnOtherPrimitiveComponents >= 0 && Number.isSafeInteger( sourceInventory.userVerifiedNonBlockingForPawnOtherPrimitiveComponents ) && sourceInventory.userVerifiedNonBlockingForPawnOtherPrimitiveComponents >= 0 && Number.isSafeInteger( sourceInventory.audioOnlyPolicyExcludedOtherPrimitiveComponents ) && sourceInventory.audioOnlyPolicyExcludedOtherPrimitiveComponents >= 0 && Number.isSafeInteger( sourceInventory.worldPolicyNonBlockingVolumeComponents ) && sourceInventory.worldPolicyNonBlockingVolumeComponents >= 0 && Number.isSafeInteger( sourceInventory.noSkeletalCollisionGeometryComponents ) && sourceInventory.noSkeletalCollisionGeometryComponents >= 0 && sourceInventory.unclassifiedOtherPrimitiveComponents + sourceInventory.explicitlyNonQueryOtherPrimitiveComponents + sourceInventory.explicitlyNonBlockingForPawnOtherPrimitiveComponents + sourceInventory.userVerifiedNonBlockingForPawnOtherPrimitiveComponents + sourceInventory.audioOnlyPolicyExcludedOtherPrimitiveComponents + sourceInventory.worldPolicyNonBlockingVolumeComponents + sourceInventory.noSkeletalCollisionGeometryComponents === sourceInventory.otherPrimitiveComponents && Number.isSafeInteger( sourceInventory.landscapeHeightfieldCollisionComponents ) && sourceInventory.landscapeHeightfieldCollisionComponents >= 0 && Number.isSafeInteger( sourceInventory.unresolvedInstancedMeshComponents ) && sourceInventory.unresolvedInstancedMeshComponents >= 0 && sourceInventory.otherPrimitiveStatuses && typeof sourceInventory.otherPrimitiveStatuses === 'object' && Object.values( sourceInventory.otherPrimitiveStatuses ).every( count => Number.isSafeInteger( count ) && count >= 0 ) && Object.values( sourceInventory.otherPrimitiveStatuses ).reduce( ( total, count ) => total + count, 0 ) === sourceInventory.otherPrimitiveComponents, 'Local provider returned invalid collision source inventory' );
-		requireValue( Number.isSafeInteger( sourceInventory.unindexedOtherPrimitiveComponents ) && sourceInventory.unindexedOtherPrimitiveComponents >= 0 && sourceInventory.unindexedOtherPrimitiveComponents <= sourceInventory.unclassifiedOtherPrimitiveComponents, 'Local provider returned invalid unindexed collision source count' );
-		requireValue( Number.isSafeInteger( sourceInventory.unindexedSpatialBoundsComponents ) && sourceInventory.unindexedSpatialBoundsComponents >= 0 && Array.isArray( sourceInventory.unindexedSpatialBoundsFailures ) && sourceInventory.unindexedSpatialBoundsFailures.length <= sourceInventory.unindexedSpatialBoundsComponents && sourceInventory.unindexedSpatialBoundsFailures.every( failure => typeof failure?.objectPath === 'string' && failure.objectPath.length > 0 && typeof failure.reason === 'string' && failure.reason.length > 0 ) && typeof sourceInventory.unindexedSpatialBoundsFailuresTruncated === 'boolean', 'Local provider returned invalid spatial-bounds indexing failures' );
-		const allCollisionSourcesIndexed = sourceInventory.unindexedOtherPrimitiveComponents === 0 && sourceInventory.unindexedSpatialBoundsComponents === 0 && sourceInventory.landscapeHeightfieldCollisionComponents === 0 && sourceInventory.unresolvedInstancedMeshComponents === 0;
+		let collisionCoverage = cellIndex.collisionCoverage;
+		if ( typeof collisionCoverage === 'boolean' ) this.collisionCoverageByRegion.set( sourceRegion.id, collisionCoverage );
+		else collisionCoverage = this.collisionCoverageByRegion.get( sourceRegion.id );
+		requireValue( typeof collisionCoverage === 'boolean', 'Local provider omitted its initial collision coverage summary' );
+		const allCollisionSourcesIndexed = collisionCoverage;
 		this.allCollisionSourcesIndexed = this.allCollisionSourcesIndexed && allCollisionSourcesIndexed;
 		this.emptyCollisionCellsAreVerified = this.emptyCollisionCellsAreVerified && allCollisionSourcesIndexed;
 		const cells = new Map();
@@ -801,7 +798,7 @@ export class LocalRegionConnector {
 						const descriptorURL = new URL( `${sourceURL.pathname}/cells`, this.#providerOrigin() );
 						descriptorURL.searchParams.set( 'size', String( previewRegion.cellSizeMeters ) );
 						descriptorURL.searchParams.set( 'cell', cellKey );
-						descriptorURL.searchParams.set( 'sourceInventory', this.collisionSourceInventories.has( sourceRegion.id ) ? '0' : '1' );
+						descriptorURL.searchParams.set( 'coverage', this.collisionCoverageByRegion.has( sourceRegion.id ) ? '0' : '1' );
 						if ( this.contentCapability ) descriptorURL.searchParams.set( 'scope', 'view' );
 						const latest = await fetchJSON( descriptorURL, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
 						requireValue( latest.sourceRevision === this.sourceRevision && latest.cellSizeMeters === previewRegion.cellSizeMeters && Array.isArray( latest.cells ), 'Local provider returned stale static-mesh instance metadata' );

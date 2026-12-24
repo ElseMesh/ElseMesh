@@ -725,7 +725,7 @@ func (gateway *regionProviderGateway) validateProviderResponse(response *http.Re
 		}
 	}
 	if response.Request != nil && strings.HasSuffix(response.Request.URL.Path, "/cells") {
-		if err := gateway.filterPublishedCellPayloads(response); err != nil {
+		if err := gateway.sanitizeCellIndexResponse(response); err != nil {
 			return err
 		}
 	}
@@ -1169,10 +1169,10 @@ func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPr
 	query := request.URL.Query()
 	if strings.HasSuffix(request.URL.Path, "/cells") {
 		scopes := query["scope"]
-		sourceInventories := query["sourceInventory"]
+		coverageRequests := query["coverage"]
 		size, err := strconv.Atoi(query.Get("size"))
 		cells := query["cell"]
-		if request.Method != http.MethodGet || err != nil || size != preview.CellSizeMeters || len(query["size"]) != 1 || len(scopes) != 1 || len(sourceInventories) != 1 || sourceInventories[0] != "0" && sourceInventories[0] != "1" || len(query["payloadAssets"]) != 0 || len(cells) == 0 || len(cells) > 512 || !regionQueryKeysAllowed(query, map[string]bool{"cell": true, "size": true, "scope": true, "sourceInventory": true}) {
+		if request.Method != http.MethodGet || err != nil || size != preview.CellSizeMeters || len(query["size"]) != 1 || len(scopes) != 1 || len(coverageRequests) != 1 || coverageRequests[0] != "0" && coverageRequests[0] != "1" || len(query["sourceInventory"]) != 0 || len(query["payloadAssets"]) != 0 || len(cells) == 0 || len(cells) > 512 || !regionQueryKeysAllowed(query, map[string]bool{"cell": true, "size": true, "scope": true, "coverage": true}) {
 			return false
 		}
 		seenCells := make(map[[3]int64]struct{}, len(cells))
@@ -1187,6 +1187,8 @@ func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPr
 			seenCells[coordinates] = struct{}{}
 		}
 		query.Del("scope") // scope is a worldd authorization hint, not provider input.
+		query.Del("coverage")
+		query.Set("sourceInventory", coverageRequests[0]) // provider-wide detail stays inside worldd.
 		if (gateway.contentDelivery == "hybrid" || gateway.contentDelivery == "public") && len(gateway.publishedCDNAssets) > 0 {
 			query.Set("payloadAssets", "1")
 		}
