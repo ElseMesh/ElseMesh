@@ -14,6 +14,7 @@ const (
 	maxBrowserGatewayProxyConnectsPerMinute = 300
 	maxWorldLookupRequestsPerMinute         = 60
 	maxWorldLookupProxyRequestsPerMinute    = 600
+	maxWorldProposalSubmissionsPerMinute    = 6
 	browserGatewayAdmissionWindow           = 5 * time.Minute
 	browserGatewayIdleWindow                = 2 * time.Minute
 	loopbackProxyClientKey                  = "loopback-proxy"
@@ -25,11 +26,12 @@ type gatewayRateWindow struct {
 }
 
 type gatewayLimitState struct {
-	mu           sync.Mutex
-	active       int
-	activeByIP   map[string]int
-	connectRates map[string]gatewayRateWindow
-	lookupRates  map[string]gatewayRateWindow
+	mu            sync.Mutex
+	active        int
+	activeByIP    map[string]int
+	connectRates  map[string]gatewayRateWindow
+	lookupRates   map[string]gatewayRateWindow
+	proposalRates map[string]gatewayRateWindow
 }
 
 func (d *daemon) gatewayLimitState() *gatewayLimitState {
@@ -65,6 +67,11 @@ func (s *gatewayLimitState) prune(now time.Time) {
 	for key, window := range s.lookupRates {
 		if now.Sub(window.started) >= time.Minute {
 			delete(s.lookupRates, key)
+		}
+	}
+	for key, window := range s.proposalRates {
+		if now.Sub(window.started) >= time.Minute {
+			delete(s.proposalRates, key)
 		}
 	}
 }
@@ -132,5 +139,24 @@ func (s *gatewayLimitState) allowLookup(client string, now time.Time) bool {
 	}
 	window.count++
 	s.lookupRates[client] = window
+	return true
+}
+
+func (s *gatewayLimitState) allowProposalSubmission(client string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.proposalRates == nil {
+		s.proposalRates = make(map[string]gatewayRateWindow)
+	}
+	s.prune(now)
+	window, exists := s.proposalRates[client]
+	if !exists && len(s.proposalRates) >= 10000 || window.count >= maxWorldProposalSubmissionsPerMinute {
+		return false
+	}
+	if !exists {
+		window = gatewayRateWindow{started: now}
+	}
+	window.count++
+	s.proposalRates[client] = window
 	return true
 }

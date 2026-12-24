@@ -47,6 +47,27 @@ func TestGatewayProxyLimitsAreBoundedButSeparateFromPerIPLimits(t *testing.T) {
 	}
 }
 
+func TestProposalSubmissionLimitUsesSocketIdentityAndBoundsProxyAggregate(t *testing.T) {
+	limits := &gatewayLimitState{}
+	now := time.Unix(1_800_000_000, 0)
+	request := httptest.NewRequest(http.MethodPost, "http://gateway.example/api/world/proposals", nil)
+	request.RemoteAddr = "127.0.0.1:45465"
+	request.Header.Set("X-Forwarded-For", "198.51.100.10")
+	proxyKey := requestClientKey(request)
+	for i := 0; i < maxWorldProposalSubmissionsPerMinute; i++ {
+		if !limits.allowProposalSubmission(proxyKey, now) {
+			t.Fatalf("proxied proposal %d was rate limited early", i+1)
+		}
+	}
+	request.Header.Set("X-Forwarded-For", "198.51.100.11")
+	if limits.allowProposalSubmission(requestClientKey(request), now) {
+		t.Fatal("changing X-Forwarded-For bypassed the aggregate proposal limit")
+	}
+	if !limits.allowProposalSubmission("192.0.2.5", now) {
+		t.Fatal("a direct peer incorrectly shared the proxy proposal limit")
+	}
+}
+
 func TestGatewayLimitsBoundConnectionsAndLookupsPerClient(t *testing.T) {
 	limits := &gatewayLimitState{}
 	now := time.Unix(1_800_000_000, 0)
