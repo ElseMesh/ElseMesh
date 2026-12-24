@@ -168,10 +168,11 @@ framing. No live browser or Flip7 report has yet been captured.
 
 On 2026-12-24, persistent local region cache eviction was updated to remove
 entries past its 30-day retention cap before comparing their priorities, and a
-successful rewrite now starts a fresh retention period. The focused cache test
-confirmed that unexpired visible data survives background admission, expired
-high-priority data can release capacity, and rewriting it refreshes retention.
-World-authored spatial zones and live scene selection remain unverified.
+successful rewrite now starts a fresh retention period. The focused cache and
+local-region connector tests passed. They confirm that unexpired visible data
+survives background admission, expired high-priority data can release
+capacity, and rewriting it refreshes retention. World-authored spatial zones
+and live scene selection remain unverified.
 
 ## CDN exporter check
 
