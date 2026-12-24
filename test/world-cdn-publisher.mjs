@@ -139,6 +139,7 @@ try {
 	assert.equal( publishPages.status, 0, publishPages.stderr || publishPages.stdout );
 	assert.equal( await readFile( path.join( pagesDirectory, '_headers' ), 'utf8' ), '/public/sha256/*\n  Cache-Control: public, max-age=31536000, immutable\n', 'Pages output applies immutable one-year caching to the signed CDN path' );
 	assert.equal( JSON.parse( await readFile( pagesReceiptPath, 'utf8' ) ).assets.length, 2, 'Pages staging emits the same worldd receipt only after all assets are staged' );
+	await assert.rejects( publishWorldCDNAssetsToDirectory( [ { ...generatedPlan[ 0 ], objectPath: `bad*/sha256/${assetID.slice( 'sha256:'.length )}` } ], path.join( directory, 'unsafe-pages-origin' ), { cloudflarePages: true } ), /segment unsafe for _headers rules/ );
 	await writeFile( staticAssetPath, 'corrupted immutable content' );
 	await assert.rejects( publishWorldCDNAssetsToDirectory( generatedPlan, staticDirectory ), /not the expected immutable asset/, 'static publication refuses to silently replace a corrupted digest path' );
 	const failureMarker = path.join( directory, 'wrangler-first-upload-complete' );

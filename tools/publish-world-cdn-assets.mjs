@@ -71,11 +71,13 @@ function cloudflarePagesHeaders( assets ) {
 		const segments = asset.objectPath.split( '/' );
 		const shaIndex = segments.lastIndexOf( 'sha256' );
 		if ( shaIndex !== segments.length - 2 || ! /^[0-9a-f]{64}$/.test( segments.at( -1 ) ) ) throw new Error( `Cloudflare Pages asset path is not a content-addressed SHA-256 URL: ${asset.objectPath}` );
+		if ( segments.slice( 0, shaIndex ).some( segment => ! /^[A-Za-z0-9._~-]+$/.test( segment ) ) ) throw new Error( 'Cloudflare Pages CDN base path contains a segment unsafe for _headers rules' );
 		prefixes.add( segments.slice( 0, shaIndex ).join( '/' ) );
 	}
 	if ( prefixes.size !== 1 ) throw new Error( 'Cloudflare Pages publication requires assets under one signed CDN base path' );
 	const prefix = [ ...prefixes ][ 0 ];
 	const route = `/${prefix ? `${prefix}/` : ''}sha256/*`;
+	if ( Buffer.byteLength( route, 'utf8' ) > 1_900 ) throw new Error( 'Cloudflare Pages CDN base path is too long for a safe _headers rule' );
 	return `${route}\n  Cache-Control: ${CACHE_CONTROL}\n`;
 }
 
