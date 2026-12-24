@@ -160,8 +160,9 @@ that work; public TCP/HTTPS connections do not carry a ZeroTier identity.
 On 2026-12-24, connection diagnostics schema v2 began reporting decoded asset
 payload bytes separately from exact UTF-8 bytes of serialized WebSocket,
 WebTransport, and WebRTC messages, split by transport and direction. Focused
-diagnostic, CDN, directory/WebSocket, and rendezvous/WebRTC tests passed in the
-external build tree. These application-message totals include JSON/base64
+diagnostic, CDN, directory/WebSocket, rendezvous/WebRTC, and WebTransport
+streaming/fallback tests passed in the external build tree. These
+application-message totals include JSON/base64
 overhead but cannot measure lower-level WebSocket, TLS, SCTP, QUIC, UDP, or IP
 framing. No live browser or Flip7 report has yet been captured.
 
