@@ -494,3 +494,11 @@ or bandwidth limit, but the sampled route does not satisfy the browser's
 cross-origin `fetch()` requirement. This excludes unproxied release assets as
 the current browser CDN target; it does not rule out a future CORS-enabled
 delivery path.
+
+At 2026-12-24 18:09 UTC, the production browser build passed from the external
+build tree after the World panel action was renamed to **Share
+registered-player invite**. The output bundle contains both that label and the
+share-sheet explanation that a provider identity registered to the world is
+required. A read-only fetch of the current `elsemesh.org` page and referenced
+bundle still showed the former **Share world invite** label. The source change
+is pushed but not deployed; the supervised invite service was left running.
