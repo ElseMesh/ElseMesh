@@ -31,7 +31,7 @@ Use the Flip7 as an additional real-device invite client: open and test the actu
 | Work item | Done | Progress summary and remaining work |
 | --- | ---: | --- |
 | Admission-aware, priority-based world streaming | **55%** | Server-side per-visitor selection and browser cache priorities are implemented. Remaining: configure world-authored spatial zones and verify movement, portal approach, and a usable rendered scene. |
-| Shared CDN for first-time visitors | **60%** | Private, hybrid, and public delivery policies, content-addressed publication tooling, browser verification/cache, and authorized-provider fallback are implemented. Remaining: publish opted-in assets and verify a live first-visit download through the selected no-running-cost static host. |
+| Shared CDN for first-time visitors | **65%** | Private, hybrid, and public delivery policies, content-addressed publication tooling, browser verification/cache, authorized-provider fallback, and owner-selected generated-region export are implemented. Remaining: select eligible assets in owner-signed configuration, publish them to the chosen no-running-cost host, and verify a live first-visit download. |
 | Connection-path diagnostics | **55%** | A bounded, redacted path and byte report is implemented. Remaining: verify it in live browsers, including Flip7, and account for protocol framing bytes. |
 | Shared ZeroTier fallback onboarding | **75%** | The loader prompts for the shared network after direct UDP failure or private-route unavailability. Remaining: verify the live recovery flow on a current browser and Flip7. |
 

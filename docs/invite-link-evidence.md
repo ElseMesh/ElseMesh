@@ -155,3 +155,14 @@ increased to 16,384, the live provider catalog was within that bound, and a
 regression test exercised a larger catalog without fetching payload bytes. This
 removed the tooling rejection; no assets were exported, published, or
 live-verified, so the shared CDN gate remained open.
+
+A live export then exposed that the deployed loopback bridge binary lacked the
+`payloadAssets` metadata already present in source. Installing the current
+bridge fixed that contract. A full export next exceeded the bridge worker's
+64 MiB internal index-response limit on one provider region, even after the
+owner tool switched to compact provider-only pages. The exporter now accepts an
+owner-selected region-ID file and verifies that every selection belongs to the
+pinned provider catalog. A local export of one selected region completed with
+two payloads totaling 320 bytes. This verifies selected-region export plumbing,
+not a useful world-sized transfer or a public CDN download. The world manifest
+remained in its default private mode; nothing was published.
