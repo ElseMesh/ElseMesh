@@ -420,3 +420,9 @@ issuer and nonce checks, Facebook app-scoped ID verification, Telegram OIDC
 state/claim/signature checks, origin enforcement, public provider config,
 browser proof construction, and invite route storage. They use local fixtures;
 real provider sign-in and callbacks remain unverified.
+
+At 2026-12-24 16:56 UTC, the accountd secret directory was mode `0700` and
+both `FACEBOOK_APP_SECRET` and `TELEGRAM_CLIENT_SECRET` were mode `0600`; no
+secret values were read. `tools/test_worldd_cloudflared_supervisor.py` passed,
+checking that private credentials are supplied to the supervised accountd
+child and omitted from the supervisor's environment summary.
