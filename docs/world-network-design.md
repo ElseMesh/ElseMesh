@@ -187,10 +187,14 @@ browser profile; worlds using the same ElseMesh client share entries when they
 name the same URL. A shared digest URL also gives the CDN one immutable object
 and edge-cache key regardless of how many world manifests reference it. The
 publisher at `tools/publish-world-cdn-assets.mjs` validates opted-in signed
-assets and publishes them to R2 with immutable cache metadata. A real upload and
-fetch through a deployed CDN, including reuse by two world manifests, remain
-unverified. The current Pages build does not publish the world package asset
-tree. This section is the single design reference for the distribution path.
+assets, stages them into a local directory for any operator-managed static
+host, and has optional R2 and Pages adapters. Remote Cloudflare publication
+requires an explicit Wrangler executable authenticated to a separately
+controlled world-operator account; the account used for ElseMesh services is
+not used for CDN publication. A real upload and fetch through a deployed CDN,
+including reuse by two world manifests, remain unverified. The current Pages
+build does not publish the world package asset tree. This section is the
+single design reference for the distribution path.
 First-time delivery of generated regions through a shared CDN, and a later
 evaluation of peer-assisted transfer, are tracked in the
 [implementation roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
