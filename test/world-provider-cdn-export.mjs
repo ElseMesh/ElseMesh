@@ -61,6 +61,28 @@ try {
 	assert.ok( requests.some( request => request.url.searchParams.get( 'payloadAssets' ) === '1' ) );
 	assert.deepEqual( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' ).map( request => request.url.searchParams.get( 'offset' ) ), [ '0', '512' ], 'the exporter pages a cell index without exposing a total count' );
 	assert.ok( requests.some( request => request.method === 'POST' && request.url.pathname.endsWith( '/release' ) ) );
+	const resumeRequestStart = requests.length;
+	const resumedInventory = await exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory, inventoryFile, fetchImpl: provider,
+	} );
+	assert.deepEqual( resumedInventory, inventory, 'an interrupted export can rebuild its inventory from previously verified digest files' );
+	assert.equal( requests.slice( resumeRequestStart ).some( request => request.method === 'POST' || request.url.pathname === `/v1/regions/${regionID}` ), false, 'resume does not lease or redownload already verified assets' );
+	await writeFile( path.join( assetsDirectory, digest ), 'incomplete interrupted payload' );
+	const repairRequestStart = requests.length;
+	await exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory, inventoryFile, fetchImpl: provider,
+	} );
+	assert.ok( requests.slice( repairRequestStart ).some( request => request.method === 'POST' ), 'resume replaces an incomplete regular file by downloading and verifying the expected bytes' );
+	await assert.rejects( exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory, requestTimeoutMs: 999, fetchImpl: provider,
+	} ), /request timeout/, 'request timeouts are bounded and validated before provider access' );
+	const timeoutProvider = async ( _url, init ) => await new Promise( ( _resolve, reject ) => {
+		init.signal.addEventListener( 'abort', () => reject( init.signal.reason ), { once: true } );
+	} );
+	await assert.rejects( exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'timeout-assets' ),
+		requestTimeoutMs: 1_000, fetchImpl: timeoutProvider,
+	} ), /GET \/v1\/descriptor timed out after 1000 ms/, 'timeouts identify the provider request that exceeded the configured bound' );
 	const staleProvider = async ( url, init ) => {
 		const response = await provider( url, init );
 		const headers = new Headers( response.headers );
