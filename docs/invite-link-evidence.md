@@ -401,3 +401,13 @@ public signed node-record endpoint and local `worldd` health both returned
 HTTP 200. The URL was delivered directly to the user for the Flip7 check; it
 is not stored in repository files. No service restart or CDN publication was
 performed.
+
+At 2026-12-24 16:47 UTC, the Player 7 invite was still unclaimed and
+unexpired. The public provider-config endpoint returned the configured Google,
+Facebook, and Telegram client IDs without exposing secrets. The public signed
+node-record endpoint and local `worldd` health returned HTTP 200; unauthenticated
+manifest and asset requests through the current Quick Tunnel both returned
+HTTP 401. `/api/world-identity` still returned HTTP 404 because the supervised
+service is running the older installed binary; the source allowlist fix is
+covered by `TestAccountdBrowserProxyForwardsWorldIdentity` but has not been
+deployed. No restart was made while the user-side invite check is pending.
