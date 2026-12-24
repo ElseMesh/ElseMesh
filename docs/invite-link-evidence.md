@@ -177,6 +177,9 @@ supports request timeouts up to ten minutes and reuses previously verified
 payload files on retry. A retry with a five-minute per-request timeout was
 stopped by its 30-minute service runtime limit after writing 1,247 verified
 payload files totaling about 2.5 GB; it did not write the final inventory.
-This remains an incomplete local export, not a complete world-sized transfer
-or public CDN download. No assets were published and the world manifest
+The next retry resumed from those digest-verified files and completed the
+selected preview-entry export: 1,268 immutable payloads totaling 2,530,187,444
+bytes, with a largest payload of 23,642,800 bytes. This establishes a complete
+export for the selected preview-entry regions, not the whole provider catalog
+or a public CDN download. No assets were published and the world manifest
 remained private.
