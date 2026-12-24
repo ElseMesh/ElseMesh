@@ -183,7 +183,7 @@ try {
 	const regionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' );
 	assert.equal( regionResponse.status, 200 );
 	assert.deepEqual( new Uint8Array( await regionResponse.arrayBuffer() ), largeRegionBytes, 'large region responses are reassembled from ordered WebRTC chunks' );
-	assert.equal( connector.getConnectionDiagnostics().transfers.bytes.worldd, largeRegionBytes.byteLength, 'dynamic-region payload bytes are included in the worldd total' );
+	assert.equal( connector.getConnectionDiagnostics().transfers.payloadBytes.worldd, largeRegionBytes.byteLength, 'dynamic-region payload bytes are included in the worldd total' );
 	omitRegionHeaders = true;
 	const notModifiedRegionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells', { headers: { 'If-None-Match': '"cached-region"' } } );
 	assert.equal( notModifiedRegionResponse.status, 304, 'valid cache revalidation may omit empty region headers on the wire' );

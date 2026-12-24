@@ -182,7 +182,7 @@ try {
 	assert.equal( JSON.stringify( connectionReport ).includes( second.peerId ), false, 'diagnostic export omits provider identities' );
 	assert.equal( JSON.stringify( connectionReport ).includes( 'elsemesh:directory-test' ), false, 'diagnostic export omits the world identity' );
 	assert.deepEqual( await connector.getAsset( assetIDs.get( 'mesh' ) ), assetBytes.get( 'mesh' ) );
-	assert.equal( connector.getConnectionDiagnostics().transfers.bytes.worldd, assetBytes.get( 'mesh' ).byteLength, 'provider asset bytes are included in the redacted transfer total' );
+	assert.equal( connector.getConnectionDiagnostics().transfers.payloadBytes.worldd, assetBytes.get( 'mesh' ).byteLength, 'provider asset bytes are included in the redacted payload total' );
 	assert.equal( connector.authorityLease.grantEpoch, grantEpoch, 'signed temporary authority lease binds to its owner grant revision' );
 	connector.close();
 	failoverProviderReachable = true;

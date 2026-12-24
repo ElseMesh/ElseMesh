@@ -307,6 +307,10 @@ export class WorldConnector {
 		this.connectionDiagnostics.recordTransfer( source, bytes );
 	}
 
+	#recordSerializedMessage( transport, direction, bytes ) {
+		this.connectionDiagnostics.recordSerializedMessage( transport, direction, bytes );
+	}
+
 	recordConnectionTransferFailure( source, error ) {
 		this.connectionDiagnostics.recordTransferFailure( source, error );
 	}
@@ -992,8 +996,8 @@ export class WorldConnector {
 		try {
 			await withTimeout( session.ready, 8000, 'WebTransport connection timed out', signal );
 			const stream = await waitWithAbort( session.createBidirectionalStream(), signal );
-			await writeJSONStream( stream.writable, { type: 'connect', worldId: this.worldId, targetPeerId: this.nodeId }, signal );
-			const response = await readJSONStream( stream.readable, signal );
+			await writeJSONStream( stream.writable, { type: 'connect', worldId: this.worldId, targetPeerId: this.nodeId }, signal, ( direction, bytes ) => this.#recordSerializedMessage( 'webtransport', direction, bytes ) );
+			const response = await readJSONStream( stream.readable, signal, ( direction, bytes ) => this.#recordSerializedMessage( 'webtransport', direction, bytes ) );
 			throwIfAborted( signal );
 			invariant( response.type === 'connected' && response.worldId === this.worldId, response.error || 'WebTransport world connection failed' );
 			return { kind: 'webtransport', session };
@@ -1034,12 +1038,19 @@ export class WorldConnector {
 			};
 			signal?.addEventListener( 'abort', abort, { once: true } );
 			socket.addEventListener( 'open', () => {
-				try { socket.send( JSON.stringify( { type: 'connect', worldId: this.worldId, targetPeerId: this.nodeId } ) ); }
+				try {
+					const message = JSON.stringify( { type: 'connect', worldId: this.worldId, targetPeerId: this.nodeId } );
+					socket.send( message );
+					this.#recordSerializedMessage( 'websocket', 'sent', new TextEncoder().encode( message ).byteLength );
+				}
 				catch ( error ) { failConnect( error ); }
 			}, { once: true } );
 			socket.addEventListener( 'message', ( event ) => {
 				let response;
-				try { response = JSON.parse( event.data ); } catch { failConnect( new Error( 'Invalid response from world gateway' ) ); return; }
+				try {
+					if ( typeof event.data === 'string' ) this.#recordSerializedMessage( 'websocket', 'received', new TextEncoder().encode( event.data ).byteLength );
+					response = JSON.parse( event.data );
+				} catch { failConnect( new Error( 'Invalid response from world gateway' ) ); return; }
 				if ( ! connected ) {
 					if ( response.type !== 'connected' || response.worldId !== this.worldId ) { failConnect( new Error( response.error || 'World connection failed' ) ); return; }
 					this.iceServers = validateICEServers( response.iceServers );
@@ -1093,7 +1104,7 @@ export class WorldConnector {
 		throwIfAborted( signal );
 		if ( directOnly && connection.kind !== 'webrtc' ) throw directWorldPathError( 'This world gateway is control-only; asset bytes require a direct WebRTC data channel or an available CDN', 'DIRECT_DATA_CHANNEL_REQUIRED' );
 		if ( connection.kind === 'webtransport' ) {
-			try { return await requestWebTransport( connection.session, { ...message, requestId }, signal ); }
+			try { return await requestWebTransport( connection.session, { ...message, requestId }, signal, ( direction, bytes ) => this.#recordSerializedMessage( 'webtransport', direction, bytes ) ); }
 			catch ( error ) {
 				if ( signal?.aborted ) throw signal.reason || error;
 				if ( error.gatewayResponse ) throw error;
@@ -1112,7 +1123,7 @@ export class WorldConnector {
 				if ( this.rendezvous ) throw new Error( `Direct WebRTC world request failed without a data-path fallback: ${error.message}` );
 				connection = await this.#connection( signal );
 				if ( connection.kind === 'webrtc' ) throw error;
-				if ( connection.kind === 'webtransport' ) return requestWebTransport( connection.session, { ...message, requestId }, signal );
+				if ( connection.kind === 'webtransport' ) return requestWebTransport( connection.session, { ...message, requestId }, signal, ( direction, bytes ) => this.#recordSerializedMessage( 'webtransport', direction, bytes ) );
 				return this.#requestSocket( connection.socket, { ...message, requestId }, signal );
 			}
 		}
@@ -1202,7 +1213,11 @@ export class WorldConnector {
 			const abort = () => { clearTimeout( timeout ); this.pending.delete( requestId ); cleanup(); reject( signal.reason || new DOMException( 'Aborted', 'AbortError' ) ); };
 			this.pending.set( requestId, { resolve: ( value ) => { cleanup(); resolve( value ); }, reject: ( error ) => { cleanup(); reject( error ); }, timeout } );
 			signal?.addEventListener( 'abort', abort, { once: true } );
-			try { socket.send( JSON.stringify( message ) ); }
+			try {
+				const serialized = JSON.stringify( message );
+				socket.send( serialized );
+				this.#recordSerializedMessage( 'websocket', 'sent', new TextEncoder().encode( serialized ).byteLength );
+			}
 			catch ( error ) { clearTimeout( timeout ); this.pending.delete( requestId ); reject( error ); }
 		} );
 	}
@@ -1225,7 +1240,9 @@ export class WorldConnector {
 			if ( candidate.candidate.length > 8 * 1024 || sentCandidates.size >= 64 || socket.readyState !== WebSocket.OPEN ) return;
 			sentCandidates.add( candidate.candidate );
 			try {
-				socket.send( JSON.stringify( { type: 'webrtc.candidate', signalSessionId: this.signalSessionId, candidate: candidate.toJSON?.() || candidate } ) );
+				const message = JSON.stringify( { type: 'webrtc.candidate', signalSessionId: this.signalSessionId, candidate: candidate.toJSON?.() || candidate } );
+				socket.send( message );
+				this.#recordSerializedMessage( 'websocket', 'sent', new TextEncoder().encode( message ).byteLength );
 			} catch ( error ) { console.warn( 'Could not trickle a WebRTC ICE candidate', error ); }
 		};
 		peer.addEventListener( 'icecandidate', ( event ) => {
@@ -1242,6 +1259,7 @@ export class WorldConnector {
 			try {
 				const data = typeof event.data === 'string' ? event.data : event.data instanceof ArrayBuffer ? new TextDecoder().decode( event.data ) : event.data instanceof Blob ? await event.data.text() : null;
 				if ( data === null ) throw new Error( 'Unsupported world data channel message' );
+				this.#recordSerializedMessage( 'webrtc', 'received', new TextEncoder().encode( data ).byteLength );
 				response = JSON.parse( data );
 			} catch { this.#failRTCPending( new Error( 'Invalid response from world data channel' ) ); return; }
 			const pending = this.rtcPending.get( response.requestId );
@@ -1320,18 +1338,24 @@ export class WorldConnector {
 			const cancelServerRequest = () => {
 				if ( message.type !== 'region.get' || channel.readyState !== 'open' ) return;
 				try {
-					channel.send( JSON.stringify( {
+					const serialized = JSON.stringify( {
 						type: 'region.cancel', worldId: this.worldId,
 						requestId: `cancel-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
 						cancelRequestId: requestId,
-					} ) );
+					} );
+					channel.send( serialized );
+					this.#recordSerializedMessage( 'webrtc', 'sent', new TextEncoder().encode( serialized ).byteLength );
 				} catch { /* The closed data channel cancels the request context. */ }
 			};
 			const timeout = setTimeout( () => { cancelServerRequest(); this.rtcPending.delete( requestId ); cleanup(); reject( new Error( 'World data channel request timed out' ) ); }, 30000 );
 			const abort = () => { cancelServerRequest(); this.rtcPending.delete( requestId ); cleanup(); reject( signal.reason || new DOMException( 'Aborted', 'AbortError' ) ); };
 			this.rtcPending.set( requestId, { resolve: ( value ) => { cleanup(); resolve( value ); }, reject: ( error ) => { cleanup(); reject( error ); }, timeout } );
 			signal?.addEventListener( 'abort', abort, { once: true } );
-			try { channel.send( JSON.stringify( message ) ); }
+			try {
+				const serialized = JSON.stringify( message );
+				channel.send( serialized );
+				this.#recordSerializedMessage( 'webrtc', 'sent', new TextEncoder().encode( serialized ).byteLength );
+			}
 			catch ( error ) { this.rtcPending.delete( requestId ); cleanup(); reject( error ); }
 		} );
 	}
@@ -1531,11 +1555,11 @@ function waitForAssetDownload( pending, signal ) {
 	} );
 }
 
-async function requestWebTransport( session, message, signal ) {
+async function requestWebTransport( session, message, signal, recordMessage ) {
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	const stream = await session.createBidirectionalStream();
-	await writeJSONStream( stream.writable, message, signal );
-	const response = await withTimeout( readJSONStream( stream.readable, signal ), 30000, 'World request timed out', signal );
+	await writeJSONStream( stream.writable, message, signal, recordMessage );
+	const response = await withTimeout( readJSONStream( stream.readable, signal, recordMessage ), 30000, 'World request timed out', signal );
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	if ( response.type === 'error' ) {
 		throw worldResponseError( response );
@@ -1556,13 +1580,15 @@ export function worldResponseError( response ) {
 	return error;
 }
 
-async function writeJSONStream( writable, value, signal ) {
+async function writeJSONStream( writable, value, signal, recordMessage ) {
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	const writer = writable.getWriter();
+	const bytes = new TextEncoder().encode( JSON.stringify( value ) );
 	const abort = () => { writer.abort( signal.reason ).catch( () => {} ); };
 	signal?.addEventListener( 'abort', abort, { once: true } );
 	try {
-		await writer.write( new TextEncoder().encode( JSON.stringify( value ) ) );
+		await writer.write( bytes );
+		recordMessage?.( 'sent', bytes.byteLength );
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 		await writer.close();
 	} finally {
@@ -1571,7 +1597,7 @@ async function writeJSONStream( writable, value, signal ) {
 	}
 }
 
-async function readJSONStream( readable, signal ) {
+async function readJSONStream( readable, signal, recordMessage ) {
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	const reader = readable.getReader();
 	const chunks = [];
@@ -1595,6 +1621,7 @@ async function readJSONStream( readable, signal ) {
 	const bytes = new Uint8Array( length );
 	let offset = 0;
 	for ( const chunk of chunks ) { bytes.set( chunk, offset ); offset += chunk.byteLength; }
+	recordMessage?.( 'received', length );
 	return JSON.parse( new TextDecoder().decode( bytes ) );
 }
 

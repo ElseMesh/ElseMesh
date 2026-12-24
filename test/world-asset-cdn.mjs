@@ -66,7 +66,7 @@ try {
 	cdnConnector.manifest = { contentDelivery: 'hybrid', assets: [ asset ] };
 	const connectorBytes = await cdnConnector.getAsset( id );
 	assert.deepEqual( connectorBytes, bytes, 'WorldConnector downloads opted-in assets directly from the shared CDN' );
-	assert.equal( cdnConnector.getConnectionDiagnostics().transfers.bytes.cdn, bytes.byteLength, 'CDN object bytes appear in the redacted transfer total' );
+	assert.equal( cdnConnector.getConnectionDiagnostics().transfers.payloadBytes.cdn, bytes.byteLength, 'CDN object bytes appear in the redacted payload total' );
 	assert.equal( fetchCalls.length, 2, 'WorldConnector uses the CDN without opening a world provider connection' );
 	cdnConnector.close();
 
@@ -77,7 +77,7 @@ try {
 	const fallback = await connector.getAsset( id );
 	assert.deepEqual( fallback, bytes, 'a CDN failure falls back to the signed world provider and verifies its bytes' );
 	assert.equal( connector.assets.has( id ), true );
-	assert.deepEqual( connector.getConnectionDiagnostics().transfers.bytes, { cdn: 0, worldd: bytes.byteLength }, 'fallback report distinguishes a CDN failure from successful provider bytes' );
+	assert.deepEqual( connector.getConnectionDiagnostics().transfers.payloadBytes, { cdn: 0, worldd: bytes.byteLength }, 'fallback report distinguishes a CDN failure from successful provider bytes' );
 	assert.equal( connector.getConnectionDiagnostics().transfers.failures.cdn, 1 );
 	connector.close();
 	assetRequests = 0;

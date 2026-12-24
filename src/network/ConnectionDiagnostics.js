@@ -1,5 +1,6 @@
 const ROUTES = new Set( [ 'invite-gateway', 'private-zerotier', 'signed-provider', 'directory-provider', 'rendezvous' ] );
 const TRANSPORTS = new Set( [ 'webrtc', 'webtransport', 'websocket' ] );
+const MESSAGE_DIRECTIONS = new Set( [ 'sent', 'received' ] );
 const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd' ] );
 const LOCAL_NETWORK_STATES = new Set( [ 'prompt', 'granted', 'denied', 'declined', 'unavailable' ] );
 const FAILURE_REASONS = new Set( [ 'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE' ] );
@@ -20,7 +21,8 @@ export class ConnectionDiagnostics {
 		this.gatewayDataPolicy = 'control-only';
 		this.localNetworkAccessState = null;
 		this.setupMs = null;
-		this.transferBytes = { cdn: 0, worldd: 0 };
+		this.payloadBytes = { cdn: 0, worldd: 0 };
+		this.serializedMessageBytes = Object.fromEntries( [ ...TRANSPORTS ].map( transport => [ transport, { sent: 0, received: 0 } ] ) );
 		this.transferFailures = { cdn: 0, worldd: 0 };
 	}
 
@@ -68,8 +70,14 @@ export class ConnectionDiagnostics {
 
 	recordTransfer( source, bytes ) {
 		if ( ! TRANSFER_SOURCES.has( source ) || ! Number.isSafeInteger( bytes ) || bytes < 0 ) return;
-		this.transferBytes[ source ] += bytes;
-		this.#event( { type: 'transfer', source, bytes } );
+		this.payloadBytes[ source ] += bytes;
+		this.#event( { type: 'payload-transfer', source, bytes } );
+	}
+
+	recordSerializedMessage( transport, direction, bytes ) {
+		if ( ! TRANSPORTS.has( transport ) || ! MESSAGE_DIRECTIONS.has( direction ) || ! Number.isSafeInteger( bytes ) || bytes < 0 ) return;
+		this.serializedMessageBytes[ transport ][ direction ] += bytes;
+		this.#event( { type: 'serialized-message', transport, direction, bytes } );
 	}
 
 	recordTransferFailure( source, error ) {
@@ -80,7 +88,7 @@ export class ConnectionDiagnostics {
 
 	snapshot() {
 		return {
-			protocol: 'elsemesh.connection-diagnostics/1',
+			protocol: 'elsemesh.connection-diagnostics/2',
 			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
 			selected: this.selectedRoute ? {
 				route: this.selectedRoute,
@@ -90,7 +98,10 @@ export class ConnectionDiagnostics {
 			} : null,
 			localNetworkAccessState: this.localNetworkAccessState,
 			transfers: {
-				bytes: { ...this.transferBytes },
+				payloadBytes: { ...this.payloadBytes },
+				// These exact UTF-8 JSON message sizes include ElseMesh framing and
+				// base64 expansion, but browser APIs do not expose lower-layer bytes.
+				serializedMessageBytes: Object.fromEntries( Object.entries( this.serializedMessageBytes ).map( ( [ transport, directions ] ) => [ transport, { ...directions } ] ) ),
 				failures: { ...this.transferFailures },
 			},
 			events: this.events.map( event => ( { ...event } ) ),
