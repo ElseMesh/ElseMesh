@@ -383,3 +383,12 @@ its stored expiry is 2026-12-25 16:01:10 UTC. The invite URL and bearer secret
 are intentionally not recorded here. This prepares the user-side Flip7 check;
 browser admission, the route through Pi3, and complete scene loading remain
 unverified. The Quick Tunnel is transport only; no CDN assets were published.
+
+Later on 2026-12-24, the supervised service and both local health endpoints
+were rechecked without restarting the service. The player-6 invite remained
+unclaimed and valid through its recorded expiry. The browser directory test
+now covers the bearer boundary directly: a correctly pinned signed gateway
+receives the compact ticket, while a validly signed gateway for a different
+owner receives no `invite.admit` request. `node test/world-directory.mjs`
+passed from the external build tree. The bearer itself cannot be reconstructed
+from `invites.json`, which stores only invite metadata and claim hashes.
