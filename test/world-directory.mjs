@@ -153,12 +153,13 @@ globalThis.WebSocket = class extends EventTarget {
 		const request = JSON.parse( value );
 		if ( request.type === 'connect' ) {
 			this.targetPeerId = request.targetPeerId;
+			this.connectedWorldId = request.worldId;
 			if ( this.url.includes( 'offline.example' ) && ! failoverProviderReachable || this.url.includes( '172.22.20.4' ) && ! privateGatewayReachable || request.targetPeerId === first.peerId && ! failoverProviderReachable ) emit( this, 'message', JSON.stringify( { type: 'error', error: 'world_unreachable' } ) );
 			else emit( this, 'message', JSON.stringify( { type: 'connected', worldId: request.worldId } ) );
 		}
 		else if ( request.type === 'invite.admit' ) {
 			gatewayAdmissionRequests.push( { gateway: this.url, ticket: request.inviteTicket } );
-			emit( this, 'message', JSON.stringify( { type: 'invite.admitted', worldId: request.worldId, requestId: request.requestId, contentCapability: 'a'.repeat( 64 ), contentCapabilityExpiresAt: now + 3600, identityAuthenticated: false } ) );
+			emit( this, 'message', JSON.stringify( { type: 'invite.admitted', worldId: this.connectedWorldId, requestId: request.requestId, contentCapability: 'a'.repeat( 64 ), contentCapabilityExpiresAt: now + 3600, identityAuthenticated: false } ) );
 		}
 		else if ( request.type === 'manifest.get' ) emit( this, 'message', JSON.stringify( { type: 'manifest', worldId: request.worldId, requestId: request.requestId, document: manifest, authorityLease } ) );
 		else if ( request.type === 'asset.get' && this.targetPeerId === first.peerId ) emit( this, 'message', JSON.stringify( { type: 'error', requestId: request.requestId, code: 'asset_not_found', error: 'failover delegate has no content-cache grant' } ) );
