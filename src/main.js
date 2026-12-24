@@ -5,6 +5,7 @@ import { AppUI } from './ui/AppUI.js';
 import { defaultHomeWorldURL, discoverLocalWorldURL } from './network/WorldLauncher.js';
 import { worldLinkFromLocation } from './network/WorldConnector.js';
 import { AccountClient, accountConfiguration } from './network/AccountClient.js';
+import { connectionHelpForError } from './network/ConnectionHelp.js';
 import { loadWorldProviders } from 'virtual:elsemesh-world-providers';
 
 const ASSET_RETRY_PARAM = '__elsemesh_asset_retry';
@@ -182,11 +183,7 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 	app.disposePendingWorldPresence?.();
 	console.error( e );
 	if ( retryStaleDynamicImport( e ) ) return;
-	const zeroTierNetworkId = app.worldConnector?.zeroTierNetworkId;
-	const privateGatewayAvailable = !! app.worldConnector?.zeroTierGateway;
-	const connectionHelp = ( e?.code === 'DIRECT_WORLD_PATH_UNAVAILABLE' || e?.code === 'WORLD_PUBLIC_PATH_UNAVAILABLE' && privateGatewayAvailable ) && /^[0-9a-f]{16}$/.test( zeroTierNetworkId || '' )
-		? { zeroTierNetworkId, reason: e.reason, privateGatewayAvailable, localNetworkAccessState: app.worldConnector?.localNetworkAccessState || '' }
-		: null;
+	const connectionHelp = connectionHelpForError( e, app.worldConnector );
 	const message = connectionHelp
 		? 'A connection to this world could not be established.'
 		: e?.code === 'WORLD_INVITE_REQUIRED'
