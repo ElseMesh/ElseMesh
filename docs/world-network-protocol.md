@@ -268,7 +268,7 @@ flowchart LR
     Meta[Facebook / Meta]
     Telegram[Telegram]
     Callback[elsemesh.org Telegram callback relay]
-    CDN[HTTPS CDN<br/>future, admission-gated]
+    CDN[Operator-selected HTTPS asset host or CDN<br/>private: none<br/>hybrid: signed allowlist<br/>public: all static assets]
 
     Browser -->|GET app| Pages
     Browser -->|GET private signed route metadata, before ticket disclosure| Worldd
@@ -294,7 +294,8 @@ flowchart LR
     Browser <-->|WebRTC data channel: world RPCs, invite proof and session token| Worldd
     Browser -->|optional direct ZeroTier TCP gateway| Worldd
     Worldd -->|signed manifest, asset IDs, URLs and streaming bounds| Browser
-    Browser -->|fetch public immutable asset bytes by SHA-256| CDN
+    Browser -->|fetch opted-in immutable asset bytes by SHA-256| CDN
+    Browser -->|private asset or CDN-failure fallback after admission| Worldd
 ```
 
 World content delivery defaults to private. Owners can configure hybrid
@@ -305,7 +306,7 @@ The manifest, dynamic selection, player identity, and live state remain invite-
 or portal-gated in every mode. A public asset URL or digest makes those bytes
 retrievable by anyone; it grants no access to the world itself. Browser hash
 verification and authorized-provider fallback remain required. Generated
-dynamic-region CDN delivery remains in progress (**55% done**). The browser
+dynamic-region CDN delivery remains in progress (**75% done**). The browser
 accepts content-addressed references only from cells in its current selected
 response, derives public-mode URLs from the signed CDN base, verifies bytes,
 and falls back to the admitted provider. Hybrid mode still requires an exact
