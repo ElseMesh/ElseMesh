@@ -179,6 +179,16 @@ try {
 	const tooLargeBackground = new TextEncoder().encode( '12345678' );
 	assert.equal( await priorityCache.put( 'oversized-background', tooLargeBackground, null, 4 ), false, 'low-priority data is declined when fitting it would require evicting more important content' );
 	assert.ok( files.has( `${priorityIDs.get( 'current-visible' )}.bin` ), 'higher-priority content survives rejected background admission' );
+	const expiredVisibleID = priorityIDs.get( 'current-visible' );
+	const expiredVisibleMetadata = priorityCache.entries.get( expiredVisibleID );
+	expiredVisibleMetadata.cachedAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
+	files.set( `${expiredVisibleID}.meta`, new TextEncoder().encode( JSON.stringify( expiredVisibleMetadata ) ) );
+	assert.equal( await priorityCache.put( 'current-visible', priorityBytes, priorityDigest, 2 ), true, 'redownloading an expired immutable object refreshes its retention time' );
+	assert.ok( priorityCache.entries.get( expiredVisibleID ).cachedAt > Date.now() - 60_000, 'a successful rewrite starts a fresh retention window' );
+	priorityCache.entries.get( expiredVisibleID ).cachedAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
+	files.set( `${expiredVisibleID}.meta`, new TextEncoder().encode( JSON.stringify( priorityCache.entries.get( expiredVisibleID ) ) ) );
+	assert.equal( await priorityCache.put( 'replacement-background', tooLargeBackground, null, 4 ), true, 'expired visible content is evicted before it can block a new background object' );
+	assert.equal( files.has( `${expiredVisibleID}.bin` ), false, 'expired high-priority content no longer occupies the cache indefinitely' );
 	console.log( 'local region disk cache tests passed' );
 } finally {
 	for ( const cache of openedCaches ) if ( cache?.indexWriteTimer !== null ) clearTimeout( cache.indexWriteTimer );

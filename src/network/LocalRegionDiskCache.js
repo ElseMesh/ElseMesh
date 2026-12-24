@@ -372,7 +372,7 @@ export class LocalRegionDiskCache {
 					for ( let attempts = 0; attempts < 3 && ! stored; attempts ++ ) {
 						try {
 							await writeFile( this.directory, `${id}.bin`, bytes );
-							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, cachedAt: existing?.cachedAt || Date.now(), lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ), priorityRank: Math.min( metadataPriorityRank( existing ), priorityRank ) };
+							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, cachedAt: Date.now(), lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ), priorityRank: Math.min( metadataPriorityRank( existing ), priorityRank ) };
 							await this.#writeMetadata( metadata );
 							this.entries.set( id, metadata );
 							this.cachedBytes = this.cachedBytes - ( existing?.bytes || 0 ) + bytes.byteLength;
@@ -469,7 +469,15 @@ export class LocalRegionDiskCache {
 	}
 
 	async #evictOldest( preserveId = '', incomingPriorityRank = DEFAULT_PRIORITY_RANK ) {
-		const minimumAgeCutoff = Date.now() - MIN_CACHE_AGE_MS;
+		const now = Date.now();
+		const expiredEntry = [ ...this.entries.entries() ]
+			.filter( ( [ id, metadata ] ) => id !== preserveId && expired( metadata, now ) )
+			.sort( ( a, b ) => a[ 1 ].cachedAt - b[ 1 ].cachedAt || a[ 1 ].lastUsed - b[ 1 ].lastUsed )[ 0 ];
+		if ( expiredEntry ) {
+			await this.#removeEntry( expiredEntry[ 0 ] );
+			return true;
+		}
+		const minimumAgeCutoff = now - MIN_CACHE_AGE_MS;
 		// A cache write can evict equal- or lower-importance entries, never a
 		// more important one. Within a priority band, fall back to LRU.
 		const oldest = [ ...this.entries.entries() ]
