@@ -14,6 +14,13 @@ was used. An attempted read-only Flip7 route check failed because its SSH
 handshake failed and its configured ADB device was absent, so Flip7 loading
 and Pi3-routed egress still require device-side verification.
 
+On 2026-12-24, the already-configured Tailscale Funnel also proxied to the
+loopback `worldd` gateway. Read-only requests from Pi3 returned 200 for
+`/healthz` and 401 for an unauthenticated manifest request. This verifies the
+public Funnel route reaches `worldd` from another host and preserves admission
+gating; it does not verify an invited browser session or Flip7 routing. No
+world assets were published to a CDN.
+
 On 2026-12-24, the live ElseMesh app and the active supervised world gateway
 both responded successfully. A fresh 24-hour bearer invite was generated for
 the next unassigned player. Local ticket validation confirmed the 47-byte
