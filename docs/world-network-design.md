@@ -145,11 +145,13 @@ worldd's local store. A world owner must opt the relevant assets in to the
 selected distribution target. The public-content decision is independent of
 whether the content came from a bridge or a static package.
 
-Cloudflare R2 behind a custom domain is the preferred first CDN target: the
-publisher uploads opted-in objects directly to R2, while browsers fetch them
-directly through Cloudflare's cache. Do not put the resolver Worker in this
-path. Public CDN assets are intentionally retrievable by anyone who knows or
-discovers their content hash. Private assets continue through an authorized
+Cloudflare R2 behind a custom domain is one possible CDN target, using an
+account controlled by the world operator. Never use the Cloudflare account
+that operates ElseMesh services or an individual developer's account for world
+asset publication. The publisher uploads opted-in objects directly to R2,
+while browsers fetch them through Cloudflare's cache. Do not put the resolver
+Worker in this path. Public CDN assets are intentionally retrievable by anyone
+who knows or discovers their content hash. Private assets continue through an authorized
 world provider. R2's public development URL is for testing and is not the
 production cache path. This target still has an unresolved cost-control gate:
 R2 storage and operations above the free allowance are billable, and Cloudflare
