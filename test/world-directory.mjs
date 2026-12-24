@@ -348,6 +348,17 @@ try {
 	await assert.rejects( mismatchedTicketGateway.getManifest(), /Invite gateway does not match the invited world and owner identity/ );
 	assert.equal( gatewayAdmissionRequests.length, admissionsBeforeMismatchedGateway, 'a validly signed gateway with the wrong pinned owner receives no bearer ticket' );
 	mismatchedTicketGateway.close();
+	const wrongWorldNodeRecord = await signedDocument( 'elsemesh.node/1', {
+		...ticketGatewayNodeRecord.payload, worldIds: [ 'elsemesh:fedcba9876543210' ],
+	}, second );
+	inviteGatewayNodeRecord = wrongWorldNodeRecord;
+	const mismatchedWorldGateway = new WorldConnector( {
+		worldId: ticketWorldId, inviteGateway: 'https://invite-gateway.example', inviteTicket: ownerPinnedTicket,
+	} );
+	const admissionsBeforeMismatchedWorld = gatewayAdmissionRequests.length;
+	await assert.rejects( mismatchedWorldGateway.getManifest(), /Invite gateway does not match the invited world and owner identity/ );
+	assert.equal( gatewayAdmissionRequests.length, admissionsBeforeMismatchedWorld, 'a correctly signed owner gateway for another world receives no bearer ticket' );
+	mismatchedWorldGateway.close();
 	inviteGatewayNodeRecord = previousGatewayNodeRecord;
 	manifest = previousManifest;
 	authorityLease = previousAuthorityLease;
