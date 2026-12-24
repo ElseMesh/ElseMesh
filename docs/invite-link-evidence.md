@@ -229,3 +229,17 @@ bytes, with a largest payload of 23,642,800 bytes. This establishes a complete
 export for the selected preview-entry regions, not the whole provider catalog
 or a public CDN download. No assets were published and the world manifest
 remained private.
+
+## Dynamic-region 304 response compatibility
+
+On 2026-12-24, the focused browser rendezvous test and Go region/WebRTC response
+tests passed from the external build tree. The browser test covers a chunked
+region response and a valid 304 response that omits empty `regionHeaders`.
+The live ElseMesh app bundle was also inspected and contains the corresponding
+normalization to an empty header map before response validation. This is the
+fix from `2c49bab5`; the reported `Worldd returned an invalid dynamic region
+response` is consistent with the earlier browser client rejecting a valid 304.
+The original response was not captured, so this does not prove that was the
+specific response the phone received. This verifies the current bundle and
+focused protocol contract; it does not reproduce the original phone session
+or verify the full world scene.
