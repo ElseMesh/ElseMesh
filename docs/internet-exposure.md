@@ -53,3 +53,40 @@ only the ports needed for that hosting mode in both the host firewall and
 edge router. A listening socket alone does not establish that it is reachable
 from the public Internet; verify the host firewall, router/NAT, and public
 address separately.
+
+## Live audit snapshot (2026-12-24)
+
+The public website returned HTTP 200 with one-year HSTS, the documented CSP,
+`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and
+`Referrer-Policy: no-referrer`. The Telegram callback's bare GET returned 400
+with `no-store`, `no-referrer`, `nosniff`, frame denial, and its restrictive
+CSP. The resolver's GET health check returned 200; a malformed world lookup
+returned 400 and a valid unknown WorldID returned an empty 200 response. A
+HEAD request to `/healthz` returns 404 because that Worker route accepts GET.
+
+Through the active public world gateway, the signed node-record route returned
+200, unauthenticated manifest and asset requests returned 401, and account
+challenge requests returned 200 for the configured ElseMesh origin and 403
+for an unrelated origin. The public provider configuration contained only its
+protocol and provider client-ID fields; it contained no secret or token field.
+No world assets were published to any CDN, and no Cloudflare account was used
+for world asset delivery.
+
+On the host, `worldd` HTTP, `accountd`, the region provider, and cloudflared's
+metrics listener were bound to loopback. The input firewall policy is drop;
+it separately admits the UDP socket used by libzt for ZeroTier peer transport.
+That is not a world HTTP listener, and the ZeroTier protocol authenticates
+peers, but unsolicited UDP reaches that transport and may consume resources.
+The router/NAT path was not tested from a separate network, so external
+reachability of that UDP socket is unresolved. The active HTTPS gateway is an
+accountless Quick Tunnel, used for transport rather than CDN delivery; it has
+no uptime guarantee.
+
+The Facebook and Telegram client secrets and the account database were mode
+`0600`; their containing directories were mode `0700`. Resolver, Telegram
+callback, accountd, invite-admission, region, response-chunking, and gateway
+limit tests passed in the external build tree. These checks found no
+unauthenticated manifest or asset response and no provider-secret exposure.
+They are not a full external penetration or load test: provider sign-in with
+real accounts, large-scale abuse resistance, router/NAT exposure, and the
+Flip7 invitation path remain unverified.
