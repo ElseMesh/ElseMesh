@@ -30,8 +30,10 @@ package would be accessible without an invite.
 
 ### World route links and invitation-gated launches
 
-**Share world invite** creates a compact route link for a reachable provider.
-The route format and lookup path are in the
+**Share registered-player invite** creates an owner-pinned route for a
+reachable provider. It requires the visitor to authenticate as a provider
+identity already registered to a world player; it does not contain a bearer
+ticket. The route format and lookup path are in the
 [invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
 For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` creates a
 versioned `i3-` ticket and prints a `https://elsemesh.org/#invite=...` URL.
@@ -236,7 +238,8 @@ The development backend binds to dynamically assigned loopback ports and is
 not accessible from a phone or from an HTTPS Pages client. Use the local links in
 [Testing two worlds](testing-two-worlds.md) for development.
 `?example=1` explicitly selects the complete offline procedural island.
-Use **Share world invite** in the World panel to construct a hosted invite.
+Use **Share registered-player invite** in the World panel to construct a
+hosted route for an identity already registered to a player.
 Browser home/visit preferences are origin-local. Preferences saved on the old
 `elsemesh.github.io` origin do not transfer to `elsemesh.org`.
 

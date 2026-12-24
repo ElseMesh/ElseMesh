@@ -439,7 +439,7 @@ Still open:
   isolated check, and client tests cover grant, denial, decline, failed
   permission queries, and public fallback. This did not exercise a live-site
   permission prompt or invite over the private route; pi3's Chromium 92 is too
-  old for that check. **Share world invite** remains a separate
+  old for that check. **Share registered-player invite** remains a separate
   identity-required link for a pre-registered provider identity; provider
   sign-in and phone testing remain open.
 - **85% done — Tailscale Funnel world hosting:** owner setup, Funnel-specific

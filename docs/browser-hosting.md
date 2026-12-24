@@ -85,7 +85,7 @@ for its implementation target.
    range requests. The gateway authenticates it with the fresh challenge and
    relays manifest and asset retrieval to visitors. It does not receive the
    owner's private key or acquire signing authority.
-4. The **Share world invite** control can construct a route URL, but it does
+4. The **Share registered-player invite** control can construct a route URL, but it does
    not currently create or validate an admission ticket for a browser-hosted
    world. Visitors cannot retrieve the manifest or assets through this route
    until gateway-side invite admission is implemented. When the tab closes or

@@ -87,7 +87,7 @@ An invite may create its pending player record in one operation when a named
 record is unnecessary. Owners should be able to see which providers the invite
 allows and its expiry before sharing it. The commands in the example above are
 design targets; only provider-identifier registration/revocation and the
-identity-required **Share world invite** route are currently implemented.
+identity-required **Share registered-player invite** route are currently implemented.
 
 ElseMesh connects these independently authored experiences into one traversable
 world network. A visitor can carry a verifiable identity between worlds, but
