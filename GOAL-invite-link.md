@@ -30,6 +30,8 @@ A narrow direct-connect check from Pi3 on 2026-12-24 timed out on the host's can
 
 The source audit also found that an admitted browser could fetch the complete signed role-revocation document, which may contain stable account-key fingerprints and is not needed by the browser. Source revision `b64c2887` removes the public HTTP read; `worldd` node synchronization remains on authenticated libp2p. The ZeroTier-enabled build was installed and the supervised service restarted. Local probes returned health `200`, manifest `401`, and role-revocation GET `404`; Pi3 observed the same statuses through both the Tailscale Funnel and Cloudflare Quick Tunnel. The installed `worldd` and `libzt.so` matched the build. The focused Go test was updated but not run. This closes the browser read exposure; it does not complete the broader host firewall and unrelated-service audit.
 
+On 2026-12-24, a public Funnel probe showed that changing client-supplied `X-Forwarded-For` values created fresh rate-limit identities for loopback-proxied requests: 59 of 61 invalid lookup requests returned `400`, none returned `429`, and two timed out. Revision `e783f2ee` makes `worldd` and `accountd` ignore forwarding headers when their socket peer is loopback and use bounded aggregate proxy buckets instead; direct socket peers retain per-IP limits. Focused regression tests passed from the external build tree. The source fix is pushed but has not yet been installed and rechecked through the public gateway, so the live rate-limit exposure remains unverified as closed.
+
 ## Implementation status (updated 2026-12-24)
 
 | Work item | Done | Current evidence and remaining work |
