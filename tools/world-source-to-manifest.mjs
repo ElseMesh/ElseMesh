@@ -126,7 +126,7 @@ async function main() {
 		...( source.entryPointPrompt === undefined || source.entryPointPrompt === '' ? {} : { entryPointPrompt: source.entryPointPrompt } ),
 		...( source.entryPointActionLabel === undefined || source.entryPointActionLabel === '' ? {} : { entryPointActionLabel: source.entryPointActionLabel } ),
 		rules: { ...source.rules, styleGuide: source.styleGuide },
-		assets: [ ...assets.values() ].map( asset => args[ 'cdn-base-url' ] ? { ...asset, cdnURL: worldAssetCDNURL( args[ 'cdn-base-url' ], asset.id ) } : asset ),
+		assets: [ ...assets.values() ],
 		objects: source.objects.map( ( { id, kind, label, assetId, priority, streamingBounds, transform, scale, collision, replacesObjectId, lods } ) => ( { id, kind, label, assetId, priority, streamingBounds, transform, scale, collision, replacesObjectId, lods } ) ),
 		components: source.components || [],
 		portals: source.portals,
