@@ -475,3 +475,10 @@ had filled a separate `127.0.0.1` bucket. The fixtures now fill the actual
 aggregate proxy bucket. Both affected tests and the full suite pass. The first
 unprivileged run also hit sandbox netlink permission failures; no source
 network behavior was changed to accommodate the sandbox.
+
+At 2026-12-24 17:40 UTC, the browser asset-cache check passed from the external
+build tree with host permissions. An earlier unprivileged attempt did not start
+Chromium's DevTools endpoint; its dedicated profile cleanup ran and a scoped
+process check found no leftover test browser. The passing run loaded the same
+immutable digest URL through two world records and observed one asset transfer.
+It used only a local HTTPS fixture; no CDN account or remote host was contacted.
