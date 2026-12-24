@@ -544,3 +544,10 @@ returned HTTP 200 without an `Access-Control-Allow-Origin` response header.
 The body was discarded rather than saved. That raw-file endpoint therefore
 does not satisfy the browser's cross-origin asset-fetch contract without a
 separate CORS-enabled proxy or host.
+
+The focused local `test/world-cdn-origin-verifier.mjs` fixture also passed from
+the external build tree. Its assertions cover CORS allow-origin matching,
+one-year `public, immutable` cache policy, exact byte count, SHA-256 integrity,
+non-200 responses, HTTPS origin validation, and omission of redirect following.
+It uses a stubbed `fetch`; this verifies the verifier's contract, not any live
+asset origin.
