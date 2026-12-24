@@ -337,7 +337,7 @@ try {
 	const admissionsBeforeVerifiedGateway = gatewayAdmissionRequests.length;
 	await verifiedTicketGateway.getManifest();
 	assert.deepEqual( gatewayAdmissionRequests.slice( admissionsBeforeVerifiedGateway ), [ {
-		gateway: 'wss://invite-gateway.example', ticket: ownerPinnedTicket.ticketCode,
+		gateway: 'wss://invite-gateway.example/gateway', ticket: ownerPinnedTicket.ticketCode,
 	} ], 'the bearer ticket is sent only after the invite gateway proves the pinned owner identity' );
 	verifiedTicketGateway.close();
 	const mismatchedOwnerTicket = await bearerTicket( first );
