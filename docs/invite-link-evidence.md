@@ -265,6 +265,12 @@ case and the existing 304 case passed from the external build tree. This
 confirms omitted optional headers are accepted for both response classes,
 while the original device-specific cause remains unconfirmed.
 
+At 2026-12-24 17:19 UTC, `test/world-asset-cdn-browser.mjs` once failed its
+Chromium DevTools startup assertion when run alongside other tests. No browser
+process remained after cleanup. A sequential rerun passed and confirmed one
+immutable digest response was reused across two world loads. The initial
+startup failure has not been reproduced or explained; no code change was made.
+
 ## Current supervised invite service and pre-admission gate
 
 On 2026-12-24, the local supervised invite service was updated to source
