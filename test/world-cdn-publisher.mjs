@@ -70,7 +70,7 @@ try {
 	const publicUnsigned = { ...unsigned, payload: publicPayload };
 	const publicManifest = { ...publicUnsigned, signature: signBytes( null, Buffer.from( canonicalJSON( publicUnsigned ) ), privateKey ).toString( 'base64' ) };
 	const generatedInventory = {
-		protocol: 'elsemesh.generated-assets/1', worldId: publicPayload.worldId, sourceRevision: 'provider-revision-fixture',
+		protocol: 'elsemesh.generated-assets/1', worldId: publicPayload.worldId, sourceRevision: 'provider-revision-fixture', cacheRevision: 'provider-revision-fixture:converter',
 		assets: [ { id: `sha256:${generatedDigest}`, bytes: generatedBytes.length, kind: 'glb' } ],
 	};
 	const generatedPlan = await collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
@@ -79,7 +79,7 @@ try {
 	await assert.rejects( collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL, generatedInventory } ), /requires public content delivery/, 'hybrid worlds cannot publish generated payloads outside the signed asset allowlist' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, worldId: 'elsemesh:other-fixture' } } ), /belongs to another world/, 'generated payload inventory must match the signed manifest world' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, assets: [ { ...generatedInventory.assets[ 0 ], bytes: generatedBytes.length + 1 } ] } } ), /wrong file type\/size/, 'generated payload length must match the local immutable object' );
-	console.log( 'CDN publisher accepts only owner-signed, opted-in, hash-verified assets and plans immutable R2 metadata' );
+	console.log( 'CDN publisher validates owner-signed assets and generated public inventory before planning immutable R2 uploads' );
 } finally {
 	await rm( directory, { recursive: true, force: true } );
 }

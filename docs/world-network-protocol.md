@@ -296,14 +296,16 @@ The manifest, dynamic selection, player identity, and live state remain invite-
 or portal-gated in every mode. A public asset URL or digest makes those bytes
 retrievable by anyone; it grants no access to the world itself. Browser hash
 verification and authorized-provider fallback remain required. Generated
-dynamic-region CDN delivery remains in progress (**35% done**). The browser
+dynamic-region CDN delivery remains in progress (**50% done**). The browser
 accepts content-addressed references only from cells in its current selected
 response, derives public-mode URLs from the signed CDN base, verifies bytes,
 and falls back to the admitted provider. Hybrid mode still requires an exact
-owner-manifest asset match. Current providers do not yet emit generated
-payload references. The publisher accepts an operator-side generated-asset
-inventory for public-delivery worlds, but providers do not yet export it and
-`worldd` does not yet validate references against the pinned provider revision.
+owner-manifest asset match. `worldd` requests references only for authorized
+cells in hybrid/public mode, and the provider hashes the bytes from its
+revision-pinned payload cache. The operator exporter walks the loopback
+provider in bounded batches and creates a digest-verified inventory. `worldd`
+does not yet confirm that referenced objects have been published, so deployed
+CDN delivery remains unverified.
 See the [shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
 Portal previews now obtain a short-lived, source-owner-signed grant from the
 visitor's active source presence before requesting destination content. The

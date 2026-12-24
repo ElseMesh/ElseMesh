@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+import { createHash, randomBytes } from 'node:crypto';
+import { lstat, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const MAX_ASSET_BYTES = 300 * 1024 * 1024;
+const MAX_JSON_BYTES = 32 * 1024 * 1024;
+const BATCH_SIZE = 64;
+
+function parseOptions( argv ) {
+	const options = {};
+	for ( let index = 0; index < argv.length; index ++ ) {
+		const argument = argv[ index ];
+		if ( ! [ '--provider', '--assets', '--inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
+		const key = argument.slice( 2 );
+		if ( options[ key ] !== undefined ) throw new Error( `Duplicate option: ${argument}` );
+		options[ key ] = argv[ ++ index ];
+	}
+	for ( const key of [ 'provider', 'assets', 'inventory' ] ) if ( ! options[ key ] ) throw new Error( `Missing --${key}` );
+	options.provider = validateLoopbackProviderURL( options.provider );
+	options.assets = path.resolve( options.assets );
+	options.inventory = path.resolve( options.inventory );
+	return options;
+}
+
+export function validateLoopbackProviderURL( value ) {
+	let url;
+	try { url = new URL( value ); } catch { throw new Error( 'Provider URL must be a loopback HTTP origin' ); }
+	if ( url.protocol !== 'http:' || ! [ '127.0.0.1', '[::1]' ].includes( url.hostname ) || ! url.port || url.username || url.password || url.pathname !== '/' || url.search || url.hash ) throw new Error( 'Provider URL must be a loopback HTTP origin with an explicit port' );
+	return url;
+}
+
+async function readLimitedResponse( response, limit, errorMessage ) {
+	const declaredLength = Number( response.headers.get( 'Content-Length' ) || 0 );
+	if ( Number.isFinite( declaredLength ) && declaredLength > limit ) {
+		await response.body?.cancel();
+		throw new Error( errorMessage );
+	}
+	if ( ! response.body ) return Buffer.alloc( 0 );
+	const reader = response.body.getReader();
+	const chunks = [];
+	let total = 0;
+	try {
+		while ( true ) {
+			const { done, value } = await reader.read();
+			if ( done ) break;
+			total += value.byteLength;
+			if ( total > limit ) {
+				await reader.cancel();
+				throw new Error( errorMessage );
+			}
+			chunks.push( Buffer.from( value ) );
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	return Buffer.concat( chunks, total );
+}
+
+async function fetchJSON( fetchImpl, url, init, revisions = null ) {
+	const response = await fetchImpl( url, { ...init, signal: AbortSignal.timeout( 60_000 ) } );
+	if ( ! response.ok ) throw new Error( `Provider ${init?.method || 'GET'} ${url.pathname} returned HTTP ${response.status}` );
+	if ( revisions ) {
+		if ( response.headers.get( 'X-ElseMesh-World-ID' ) !== revisions.worldId
+			|| response.headers.get( 'X-ElseMesh-Source-Revision' ) !== revisions.sourceRevision
+			|| response.headers.get( 'X-ElseMesh-Cache-Revision' ) !== revisions.cacheRevision ) throw new Error( 'Provider response changed its pinned world or cache revision during export' );
+	}
+	const bytes = await readLimitedResponse( response, MAX_JSON_BYTES, 'Provider JSON response exceeds the 32 MiB export limit' );
+	try { return JSON.parse( bytes.toString( 'utf8' ) ); } catch { throw new Error( 'Provider returned invalid JSON during CDN export' ); }
+}
+
+async function fetchAsset( fetchImpl, url, revisions ) {
+	const response = await fetchImpl( url, { signal: AbortSignal.timeout( 60_000 ) } );
+	if ( ! response.ok ) throw new Error( `Provider payload request returned HTTP ${response.status}` );
+	if ( response.headers.get( 'X-ElseMesh-World-ID' ) !== revisions.worldId
+		|| response.headers.get( 'X-ElseMesh-Source-Revision' ) !== revisions.sourceRevision
+		|| response.headers.get( 'X-ElseMesh-Cache-Revision' ) !== revisions.cacheRevision ) throw new Error( 'Provider payload changed its pinned world or cache revision during export' );
+	const bytes = await readLimitedResponse( response, MAX_ASSET_BYTES, 'Provider payload exceeds the publisher 300 MiB limit' );
+	return bytes;
+}
+
+async function storeDigestFile( assetsDirectory, id, bytes ) {
+	const digest = id.slice( 'sha256:'.length );
+	const filename = path.join( assetsDirectory, digest );
+	try {
+		const info = await lstat( filename );
+		if ( ! info.isFile() || info.isSymbolicLink() ) throw new Error( `Existing generated asset ${digest} is not a regular file` );
+		const existing = await readFile( filename );
+		if ( existing.length !== bytes.length || createHash( 'sha256' ).update( existing ).digest( 'hex' ) !== digest ) throw new Error( `Existing generated asset ${digest} does not match its content ID` );
+		return;
+	} catch ( error ) {
+		if ( error?.code !== 'ENOENT' ) throw error;
+	}
+	const handle = await open( filename, 'wx', 0o600 );
+	try { await handle.writeFile( bytes ); } finally { await handle.close(); }
+}
+
+function validateAssetReference( asset ) {
+	if ( ! asset || typeof asset !== 'object' || Array.isArray( asset )
+		|| Object.keys( asset ).some( key => ! [ 'payload', 'id', 'bytes', 'kind' ].includes( key ) )
+		|| ! [ 'collision', 'visual' ].includes( asset.payload )
+		|| ! /^sha256:[0-9a-f]{64}$/.test( asset.id || '' )
+		|| ! Number.isSafeInteger( asset.bytes ) || asset.bytes <= 0 || asset.bytes > MAX_ASSET_BYTES
+		|| typeof asset.kind !== 'string' || ! /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind ) ) throw new Error( 'Provider returned an invalid generated payload reference' );
+}
+
+export async function exportGeneratedWorldAssets( { provider, assetsDirectory, inventoryFile, fetchImpl = globalThis.fetch } ) {
+	const providerURL = provider instanceof URL ? provider : validateLoopbackProviderURL( provider );
+	if ( typeof fetchImpl !== 'function' ) throw new Error( 'This Node runtime does not provide fetch' );
+	await mkdir( assetsDirectory, { recursive: true, mode: 0o700 } );
+	const descriptorURL = new URL( '/v1/descriptor', providerURL );
+	const descriptor = await fetchJSON( fetchImpl, descriptorURL );
+	const worldId = descriptor?.worldId;
+	const sourceRevision = descriptor?.sourceRevision;
+	const cacheRevision = descriptor?.cacheRevision;
+	const cellSize = descriptor?.entrySelection?.previewRegion?.cellSizeMeters;
+	if ( descriptor?.schema !== 'elsemesh.dynamic-region-provider/1' || descriptor.readOnly !== true
+		|| typeof worldId !== 'string' || ! /^elsemesh:[0-9a-f]{16}$/.test( worldId )
+		|| typeof sourceRevision !== 'string' || sourceRevision.length < 1 || sourceRevision.length > 512
+		|| typeof cacheRevision !== 'string' || cacheRevision.length < 1 || cacheRevision.length > 512
+		|| ! Number.isSafeInteger( cellSize ) || cellSize < 8 || cellSize > 256 ) throw new Error( 'Provider descriptor lacks a valid world ID, pinned revisions, or preview cell size' );
+	const revisions = { worldId, sourceRevision, cacheRevision };
+	const regionsURL = new URL( '/v1/regions', providerURL );
+	const catalog = await fetchJSON( fetchImpl, regionsURL, undefined, revisions );
+	if ( catalog?.sourceRevision !== sourceRevision || ! Array.isArray( catalog?.regions ) || catalog.regions.length > 2048 ) throw new Error( 'Provider returned an invalid or oversized region catalog' );
+	const regionIDs = catalog.regions.map( region => region?.id );
+	if ( regionIDs.some( id => typeof id !== 'string' || ! /^[0-9a-f]{64}$/.test( id ) ) || new Set( regionIDs ).size !== regionIDs.length ) throw new Error( 'Provider returned invalid or duplicate region IDs' );
+	const assets = new Map();
+	for ( const regionID of regionIDs ) {
+		const indexURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );
+		indexURL.searchParams.set( 'size', String( cellSize ) );
+		indexURL.searchParams.set( 'sourceInventory', '0' );
+		const fullIndex = await fetchJSON( fetchImpl, indexURL, undefined, revisions );
+		if ( fullIndex?.sourceRevision !== sourceRevision || fullIndex.cellSizeMeters !== cellSize || ! Array.isArray( fullIndex.cells ) || fullIndex.cells.length > 50_000 ) throw new Error( `Provider returned an invalid cell catalog for region ${regionID}` );
+		const coordinates = fullIndex.cells.map( cell => [ cell?.x, cell?.y, cell?.z ] );
+		if ( coordinates.some( values => values.some( value => ! Number.isSafeInteger( value ) ) ) ) throw new Error( `Provider returned invalid cell coordinates for region ${regionID}` );
+		for ( let offset = 0; offset < coordinates.length; offset += BATCH_SIZE ) {
+			const batch = coordinates.slice( offset, offset + BATCH_SIZE );
+			const batchURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );
+			batchURL.searchParams.set( 'size', String( cellSize ) );
+			batchURL.searchParams.set( 'sourceInventory', '0' );
+			batchURL.searchParams.set( 'payloadAssets', '1' );
+			for ( const [ x, y, z ] of batch ) batchURL.searchParams.append( 'cell', `${x},${y},${z}` );
+			const selected = await fetchJSON( fetchImpl, batchURL, undefined, revisions );
+			if ( selected?.sourceRevision !== sourceRevision || selected.cellSizeMeters !== cellSize || ! Array.isArray( selected.cells ) || selected.cells.length > batch.length ) throw new Error( `Provider returned an invalid selected-cell response for region ${regionID}` );
+			const requested = new Set( batch.map( values => values.join( ',' ) ) );
+			for ( const cell of selected.cells ) {
+				const key = [ cell?.x, cell?.y, cell?.z ].join( ',' );
+				if ( ! requested.has( key ) || ! Array.isArray( cell.payloadAssets ) || cell.payloadAssets.length > 2 ) throw new Error( `Provider returned an unrequested cell or invalid payload list for region ${regionID}` );
+				requested.delete( key );
+				const payloads = new Set();
+				for ( const reference of cell.payloadAssets ) {
+					validateAssetReference( reference );
+					if ( payloads.has( reference.payload ) ) throw new Error( `Provider repeated the ${reference.payload} payload for a cell` );
+					payloads.add( reference.payload );
+					const previous = assets.get( reference.id );
+					if ( previous && ( previous.bytes !== reference.bytes || previous.kind !== reference.kind ) ) throw new Error( `Provider reused ${reference.id} with conflicting metadata` );
+					if ( previous ) continue;
+					const leaseURL = new URL( `/v1/regions/${regionID}/leases`, providerURL );
+					leaseURL.searchParams.set( 'cell', `${cell.x},${cell.y},${cell.z},${cellSize}` );
+					leaseURL.searchParams.set( 'payload', reference.payload );
+					const lease = await fetchJSON( fetchImpl, leaseURL, { method: 'POST' }, revisions );
+					if ( typeof lease?.leaseId !== 'string' || lease.leaseId.length < 16 || lease.leaseId.length > 256 ) throw new Error( 'Provider returned an invalid payload lease' );
+					try {
+						const payloadURL = new URL( `/v1/regions/${regionID}`, providerURL );
+						payloadURL.searchParams.set( 'cell', `${cell.x},${cell.y},${cell.z},${cellSize}` );
+						payloadURL.searchParams.set( 'payload', reference.payload );
+						payloadURL.searchParams.set( 'lease', lease.leaseId );
+						const bytes = await fetchAsset( fetchImpl, payloadURL, revisions );
+						const digest = createHash( 'sha256' ).update( bytes ).digest( 'hex' );
+						if ( bytes.length !== reference.bytes || `sha256:${digest}` !== reference.id ) throw new Error( `Provider payload ${reference.id} failed its declared digest/size check` );
+						await storeDigestFile( assetsDirectory, reference.id, bytes );
+						assets.set( reference.id, { id: reference.id, bytes: bytes.length, kind: reference.kind } );
+					} finally {
+						const releaseURL = new URL( `/v1/leases/${encodeURIComponent( lease.leaseId )}/release`, providerURL );
+						await fetchImpl( releaseURL, { method: 'POST', signal: AbortSignal.timeout( 5000 ) } ).catch( () => {} );
+					}
+				}
+			}
+		}
+	}
+	const inventory = {
+		protocol: 'elsemesh.generated-assets/1',
+		worldId,
+		sourceRevision,
+		cacheRevision,
+		assets: [ ...assets.values() ].sort( ( left, right ) => left.id.localeCompare( right.id ) ),
+	};
+	if ( inventory.assets.length === 0 ) throw new Error( 'Provider contained no generated collision or visual payloads to export' );
+	if ( inventoryFile ) {
+		await mkdir( path.dirname( inventoryFile ), { recursive: true, mode: 0o700 } );
+		const temporaryFile = `${inventoryFile}.${process.pid}.${randomBytes( 6 ).toString( 'hex' )}.tmp`;
+		await writeFile( temporaryFile, `${JSON.stringify( inventory, null, 2 )}\n`, { mode: 0o600, flag: 'wx' } );
+		await rename( temporaryFile, inventoryFile );
+	}
+	return inventory;
+}
+
+async function main() {
+	const options = parseOptions( process.argv.slice( 2 ) );
+	const inventory = await exportGeneratedWorldAssets( { provider: options.provider, assetsDirectory: options.assets, inventoryFile: options.inventory } );
+	console.log( `Exported ${inventory.assets.length} immutable payloads for ${inventory.worldId} at provider revision ${inventory.sourceRevision}.` );
+}
+
+if ( process.argv[ 1 ] && path.resolve( process.argv[ 1 ] ) === fileURLToPath( import.meta.url ) ) {
+	main().catch( error => { console.error( error.message ); process.exitCode = 1; } );
+}

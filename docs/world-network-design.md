@@ -216,52 +216,53 @@ request, and routes eligible generated collision or visual payloads through
 the existing SHA-256 CDN verifier with provider fallback. `worldd` still gates
 the cell-index request against the visitor's selection and pinned provider
 revision, but does not yet cross-check these payload references against an
-internal provider inventory. The publisher accepts an operator-side
-`elsemesh.generated-assets/1` inventory for a public-delivery world. It checks
-the WorldID against the signed manifest and verifies each digest and byte
-length against a digest-named local file before planning immutable uploads.
-The declared kind chooses the upload content type. The inventory stays with the operator and is not included in the
-browser manifest. Its `sourceRevision` field is not yet bound to the revision
-loaded by `worldd`, so this does not establish stale-inventory protection.
-Current dynamic-region providers do not emit the new references or export this
-inventory, and `worldd` does not yet check payload references against an
-internal revision-pinned inventory; generated-region CDN delivery is therefore
-not available end to end. The browser can also reuse an eligible selected
-asset from the owner-signed static manifest when a dynamic region references
-the same digest, size, and CDN URL.
+internal provider inventory. `worldd` adds an internal provider query flag only
+after it has checked the visitor's selected cells and the world's delivery
+mode. Private delivery never requests payload references; hybrid and public
+delivery do. The provider computes collision and visual references from the
+same cached bytes used by its payload route. `worldd` verifies the provider's
+response headers against its startup-pinned source and cache revisions. The
+owner-run exporter walks the loopback provider's cell catalogs in bounded
+batches, fetches each unique payload through its provider lease, and creates
+the operator-side `elsemesh.generated-assets/1` inventory with digest-named
+files. It pins the provider's WorldID, source revision, and cache revision and
+verifies each downloaded payload against the selected-cell reference. The
+inventory stays with the operator and is not included in the browser manifest.
+`worldd` does not yet confirm that each referenced object has been published,
+so CDN misses still rely on the authorized-provider fallback. The browser can
+also reuse an eligible selected asset from the owner-signed static manifest
+when a dynamic region references the same digest, size, and CDN URL.
 
-The provider contract for generated payloads should separate three records.
-The provider maintains an internal content inventory keyed by its pinned
-`cacheRevision`, with `{ id, bytes, kind, providerPath }` for each immutable
-payload; `id` is `sha256:<64 lowercase hex digits>`. This inventory is used by
-`worldd` and the owner-run publisher and is never returned wholesale to a
-browser. A selected-cell response may include `payloadAssets` entries containing
-only `{ payload, id, bytes, kind }` for the collision, visual, mesh-LOD, or
-texture bytes needed for that selected cell. `worldd` checks each reference
-against the pinned internal inventory and the current visitor selection. It
-adds a CDN URL only when the world owner's private/hybrid/public delivery
-policy permits that exact digest and the publisher has made the immutable
-object available. The provider does not choose its own public URL or public
-policy. The browser validates the selected metadata, verifies the complete
-object against `id` and `bytes`, and falls back to the authorized provider
-path. Keep cell indexes, collision inventory evidence, provider-wide asset
-lists, candidate totals, and unselected region IDs inside the authorized
-`worldd` path.
+Generated payload flow has three records. The provider returns only
+`payloadAssets` entries `{ payload, id, bytes, kind }` for each selected cell
+that `worldd` authorized. The owner-run exporter creates a complete operator
+inventory keyed by the provider's pinned source and cache revisions. The
+browser receives only the selected cell's references, never the operator
+inventory. In hybrid mode, the browser uses the CDN only for an exact match in
+the owner-signed asset allowlist; in public mode, it derives the digest URL
+from the signed CDN base. The provider does not choose the public URL or
+delivery policy. The browser verifies the complete object against `id` and
+`bytes` and falls back to the authorized provider path. Keep cell indexes,
+collision evidence, provider-wide asset lists, candidate totals, and
+unselected region IDs inside the authorized `worldd` path.
 
 The current publisher input shape is an operator-side JSON document with
-`protocol: "elsemesh.generated-assets/1"`, the matching `worldId`, a non-empty
-`sourceRevision`, and an `assets` array of `{ id, bytes, kind }`. Each `id` is
+`protocol: "elsemesh.generated-assets/1"`, the matching `worldId`, non-empty
+`sourceRevision` and `cacheRevision` values, and an `assets` array of
+`{ id, bytes, kind }`. Each `id` is
 `sha256:<64 lowercase hex digits>` and the corresponding local file is named
 by that digest in the supplied assets directory. The inventory option is
 accepted only for a public-delivery manifest; hybrid generated payloads must
-already be present in the owner-signed asset allowlist. Example:
+already be present in the owner-signed asset allowlist. Use
+`tools/export-world-provider-cdn-assets.mjs` against the loopback provider to
+create the inventory and digest-named files, then pass them to
+`tools/publish-world-cdn-assets.mjs` with `--generated-inventory`. For example:
+`node tools/export-world-provider-cdn-assets.mjs --provider http://127.0.0.1:PORT/ --assets build/cdn-assets --inventory build/generated-assets.json`;
 `node tools/publish-world-cdn-assets.mjs --manifest world.json --assets build/cdn-assets --generated-inventory build/generated-assets.json --bucket shared-world-assets --cdn-base-url https://assets.example.net/worlds --upload`.
-This establishes a publisher contract, not provider export or activation.
-The next step is for a provider to create the inventory from the exact cache
-revision pinned by `worldd`, then for `worldd` to validate selected-cell
-references against that same internal inventory. It should advertise a CDN
-URL only after the corresponding immutable object is available, or omit it so
-the browser uses the authorized provider. Tests must cover selected versus
+The exporter pins source and cache revisions, verifies provider response
+headers, and checks each downloaded payload against the provider reference.
+`worldd` still needs to confirm that referenced CDN objects have been published
+before it exposes their IDs to the browser. Tests must cover selected versus
 unselected cells, private, hybrid, and public policy, stale provider revisions,
 mismatched digest/size, missing CDN objects, and authorized-provider fallback.
 In particular, a provider response must not make a cell payload public merely

@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { exportGeneratedWorldAssets, validateLoopbackProviderURL } from '../tools/export-world-provider-cdn-assets.mjs';
+
+const root = process.env.PREFIX ? path.join( process.env.PREFIX, 'tmp' ) : '/var/tmp';
+const directory = await mkdtemp( path.join( root, 'elsemesh-provider-cdn-export-' ) );
+try {
+	const assetsDirectory = path.join( directory, 'assets' );
+	const inventoryFile = path.join( directory, 'generated-assets.json' );
+	const payload = Buffer.from( 'selected provider payload' );
+	const digest = createHash( 'sha256' ).update( payload ).digest( 'hex' );
+	const worldId = 'elsemesh:0123456789abcdef';
+	const sourceRevision = 'source-revision-test';
+	const cacheRevision = 'source-revision-test:converter-test';
+	const regionID = 'a'.repeat( 64 );
+	const requests = [];
+	const provider = async ( url, init = {} ) => {
+		const parsed = new URL( url );
+		requests.push( { url: parsed, method: init.method || 'GET' } );
+		const headers = new Headers( {
+			'X-ElseMesh-World-ID': worldId,
+			'X-ElseMesh-Source-Revision': sourceRevision,
+			'X-ElseMesh-Cache-Revision': cacheRevision,
+		} );
+		if ( parsed.pathname === '/v1/descriptor' ) return new Response( JSON.stringify( {
+			schema: 'elsemesh.dynamic-region-provider/1', readOnly: true, worldId, sourceRevision, cacheRevision,
+			entrySelection: { previewRegion: { cellSizeMeters: 16 } },
+		} ), { headers } );
+		if ( parsed.pathname === '/v1/regions' ) return new Response( JSON.stringify( { sourceRevision, regions: [ { id: regionID } ] } ), { headers } );
+		if ( parsed.pathname === `/v1/regions/${regionID}/cells` && ! parsed.searchParams.has( 'cell' ) ) return new Response( JSON.stringify( {
+			sourceRevision, cellSizeMeters: 16, cells: [ { x: 0, y: 1, z: 2 } ],
+		} ), { headers } );
+		if ( parsed.pathname === `/v1/regions/${regionID}/cells` && parsed.searchParams.get( 'payloadAssets' ) === '1' ) return new Response( JSON.stringify( {
+			sourceRevision, cellSizeMeters: 16, cells: [ { x: 0, y: 1, z: 2, payloadAssets: [ { payload: 'visual', id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ] } ],
+		} ), { headers } );
+		if ( parsed.pathname === `/v1/regions/${regionID}/leases` && init.method === 'POST' ) return new Response( JSON.stringify( { leaseId: '0123456789abcdef' } ), { headers } );
+		if ( parsed.pathname === `/v1/regions/${regionID}` ) return new Response( payload, { headers } );
+		if ( parsed.pathname === '/v1/leases/0123456789abcdef/release' ) return new Response( null, { status: 204, headers } );
+		return new Response( 'missing mock route', { status: 404, headers } );
+	};
+	const inventory = await exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory, inventoryFile, fetchImpl: provider,
+	} );
+	assert.deepEqual( inventory, {
+		protocol: 'elsemesh.generated-assets/1', worldId, sourceRevision, cacheRevision,
+		assets: [ { id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ],
+	} );
+	assert.deepEqual( await readFile( path.join( assetsDirectory, digest ) ), payload );
+	assert.deepEqual( JSON.parse( await readFile( inventoryFile, 'utf8' ) ), inventory );
+	assert.ok( requests.some( request => request.url.searchParams.get( 'payloadAssets' ) === '1' ) );
+	assert.ok( requests.some( request => request.method === 'POST' && request.url.pathname.endsWith( '/release' ) ) );
+	const staleProvider = async ( url, init ) => {
+		const response = await provider( url, init );
+		const headers = new Headers( response.headers );
+		if ( new URL( url ).pathname === '/v1/regions' ) headers.set( 'X-ElseMesh-Cache-Revision', 'stale-cache' );
+		return new Response( await response.arrayBuffer(), { status: response.status, headers } );
+	};
+	await assert.rejects( exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'stale-assets' ), fetchImpl: staleProvider,
+	} ), /pinned world or cache revision/, 'the exporter rejects a provider that changed its pinned cache revision' );
+	const mismatchedPayloadProvider = async ( url, init ) => {
+		const response = await provider( url, init );
+		if ( new URL( url ).pathname === `/v1/regions/${regionID}` ) return new Response( 'changed bytes', { headers: response.headers } );
+		return response;
+	};
+	await assert.rejects( exportGeneratedWorldAssets( {
+		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'mismatched-assets' ), fetchImpl: mismatchedPayloadProvider,
+	} ), /failed its declared digest\/size check/, 'the exporter rejects payload bytes that do not match selected-cell references' );
+	assert.throws( () => validateLoopbackProviderURL( 'http://example.org:41234/' ), /loopback/ );
+	console.log( 'Provider CDN exporter pins revisions, verifies payload bytes, and writes the operator inventory.' );
+} finally {
+	await rm( directory, { recursive: true, force: true } );
+}

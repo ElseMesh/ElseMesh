@@ -85,6 +85,7 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 		if ( document.payload.contentDelivery !== 'public' ) throw new Error( 'Generated payload inventory publishing requires public content delivery; hybrid payloads must be listed in the owner-signed manifest' );
 		if ( generatedInventory.protocol !== 'elsemesh.generated-assets/1' || generatedInventory.worldId !== document.payload.worldId
 			|| typeof generatedInventory.sourceRevision !== 'string' || generatedInventory.sourceRevision.length < 1 || generatedInventory.sourceRevision.length > 512
+			|| typeof generatedInventory.cacheRevision !== 'string' || generatedInventory.cacheRevision.length < 1 || generatedInventory.cacheRevision.length > 512
 			|| ! Array.isArray( generatedInventory.assets ) || generatedInventory.assets.length > 100000 ) throw new Error( 'Generated payload inventory is invalid or belongs to another world' );
 		const generatedIDs = new Set();
 		for ( const asset of generatedInventory.assets ) {
