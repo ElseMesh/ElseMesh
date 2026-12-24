@@ -124,7 +124,7 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 	return result;
 }
 
-export async function writePublishedInventory( filename, document, cdnBaseURL, generatedInventory, selectedAssets ) {
+async function writePublishedInventory( filename, document, cdnBaseURL, generatedInventory, selectedAssets ) {
 	const inventory = {
 		protocol: 'elsemesh.published-assets/1',
 		worldId: document.payload.worldId,
