@@ -19,7 +19,7 @@ function parseOptions( argv ) {
 	for ( let index = 0; index < argv.length; index ++ ) {
 		const argument = argv[ index ];
 		if ( argument === '--upload' ) { options.upload = true; continue; }
-		if ( ! [ '--manifest', '--assets', '--bucket', '--cdn-base-url', '--wrangler' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
+		if ( ! [ '--manifest', '--assets', '--bucket', '--cdn-base-url', '--wrangler', '--generated-inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
 		const key = argument.slice( 2 );
 		if ( options[ key ] !== undefined ) throw new Error( `Duplicate option: ${argument}` );
 		options[ key ] = argv[ ++ index ];
@@ -28,6 +28,7 @@ function parseOptions( argv ) {
 	if ( ! /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test( options.bucket ) ) throw new Error( '--bucket must be a valid R2 bucket name' );
 	options.manifest = path.resolve( options.manifest );
 	options.assets = path.resolve( options.assets );
+	if ( options[ 'generated-inventory' ] ) options[ 'generated-inventory' ] = path.resolve( options[ 'generated-inventory' ] );
 	options.cdnBaseURL = normalizeWorldAssetCDNBase( options[ 'cdn-base-url' ] );
 	options.wrangler = options.wrangler ? path.resolve( options.wrangler ) : process.env.ELSEMESH_WRANGLER || PINNED_WRANGLER;
 	return options;
@@ -51,12 +52,13 @@ export function wranglerUploadArguments( bucket, asset ) {
 	return [ 'r2', 'object', 'put', `${bucket}/${asset.objectPath}`, '--file', asset.file, '--remote', '--content-type', asset.contentType, '--cache-control', asset.cacheControl ];
 }
 
-export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBaseURL } ) {
+export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBaseURL, generatedInventory = null } ) {
 	await verifySignedDocument( document, 'elsemesh.world/1' );
 	if ( document.payload.protocol !== 'elsemesh.world/1' || document.payload.ownerPeerId !== document.signer ) throw new Error( 'CDN publishing requires a valid owner-signed world manifest' );
 	const assets = validateWorldAssets( document.payload.assets, document.payload.contentDelivery ?? 'private' );
 	const optedIn = assets.filter( asset => asset.cdnURL !== undefined );
-	if ( optedIn.length === 0 ) throw new Error( 'Signed manifest contains no explicitly public CDN assets' );
+	if ( optedIn.length === 0 && ! generatedInventory ) throw new Error( 'Signed manifest contains no explicitly public CDN assets' );
+	if ( ( optedIn.length > 0 || generatedInventory ) && document.payload.cdnBaseURL !== cdnBaseURL ) throw new Error( 'Signed manifest does not authorize the selected shared CDN base URL' );
 	const result = [];
 	for ( const asset of optedIn ) {
 		const expectedURL = worldAssetCDNURL( cdnBaseURL, asset.id );
@@ -79,6 +81,41 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 			cacheControl: CACHE_CONTROL,
 		} );
 	}
+	if ( generatedInventory ) {
+		if ( document.payload.contentDelivery !== 'public' ) throw new Error( 'Generated payload inventory publishing requires public content delivery; hybrid payloads must be listed in the owner-signed manifest' );
+		if ( generatedInventory.protocol !== 'elsemesh.generated-assets/1' || generatedInventory.worldId !== document.payload.worldId
+			|| typeof generatedInventory.sourceRevision !== 'string' || generatedInventory.sourceRevision.length < 1 || generatedInventory.sourceRevision.length > 512
+			|| ! Array.isArray( generatedInventory.assets ) || generatedInventory.assets.length > 100000 ) throw new Error( 'Generated payload inventory is invalid or belongs to another world' );
+		const generatedIDs = new Set();
+		for ( const asset of generatedInventory.assets ) {
+			if ( ! asset || typeof asset !== 'object' || Array.isArray( asset )
+				|| Object.keys( asset ).some( key => ! [ 'id', 'bytes', 'kind' ].includes( key ) )
+				|| ! /^sha256:[0-9a-f]{64}$/.test( asset.id || '' )
+				|| ! Number.isSafeInteger( asset.bytes ) || asset.bytes <= 0 || asset.bytes > MAX_WRANGLER_UPLOAD_BYTES
+				|| typeof asset.kind !== 'string' || ! /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind ) ) throw new Error( 'Generated payload inventory contains an invalid asset reference' );
+			if ( generatedIDs.has( asset.id ) ) throw new Error( `Generated payload inventory repeats ${asset.id}` );
+			generatedIDs.add( asset.id );
+			const signedAsset = optedIn.find( candidate => candidate.id === asset.id );
+			if ( signedAsset ) {
+				if ( signedAsset.bytes !== asset.bytes || signedAsset.kind !== asset.kind ) throw new Error( `Generated payload ${asset.id} conflicts with its signed manifest metadata` );
+				continue;
+			}
+			const digest = asset.id.slice( 'sha256:'.length );
+			const filename = path.join( assetsDirectory, digest );
+			const info = await lstat( filename );
+			if ( ! info.isFile() || info.isSymbolicLink() || info.size !== asset.bytes ) throw new Error( `Generated payload ${asset.id} is missing or has the wrong file type/size` );
+			if ( await hashFile( filename ) !== digest ) throw new Error( `Generated payload ${asset.id} does not match its content hash` );
+			const basePath = new URL( cdnBaseURL ).pathname.replace( /^\/+|\/+$/g, '' );
+			result.push( {
+				...asset,
+				url: worldAssetCDNURL( cdnBaseURL, asset.id ),
+				file: filename,
+				objectPath: [ basePath, 'sha256', digest ].filter( Boolean ).join( '/' ),
+				contentType: contentType( asset.kind ),
+				cacheControl: CACHE_CONTROL,
+			} );
+		}
+	}
 	return result;
 }
 
@@ -92,7 +129,8 @@ function runWrangler( binary, bucket, asset ) {
 async function main() {
 	const options = parseOptions( process.argv.slice( 2 ) );
 	const document = JSON.parse( await readFile( options.manifest, 'utf8' ) );
-	const selectedAssets = await collectWorldCDNAssets( document, { assetsDirectory: options.assets, cdnBaseURL: options.cdnBaseURL } );
+	const generatedInventory = options[ 'generated-inventory' ] ? JSON.parse( await readFile( options[ 'generated-inventory' ], 'utf8' ) ) : null;
+	const selectedAssets = await collectWorldCDNAssets( document, { assetsDirectory: options.assets, cdnBaseURL: options.cdnBaseURL, generatedInventory } );
 	const plan = selectedAssets.map( ( { id, kind, bytes, url, objectPath, contentType: type } ) => ( { id, kind, bytes, url, objectPath, contentType: type, cacheControl: CACHE_CONTROL } ) );
 	if ( ! options.upload ) {
 		console.log( JSON.stringify( { mode: 'dry-run', bucket: options.bucket, objects: plan }, null, 2 ) );

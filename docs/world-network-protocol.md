@@ -301,8 +301,10 @@ accepts content-addressed references only from cells in its current selected
 response, derives public-mode URLs from the signed CDN base, verifies bytes,
 and falls back to the admitted provider. Hybrid mode still requires an exact
 owner-manifest asset match. Current providers do not yet emit generated
-payload references and the publisher still lacks their revision-pinned
-inventory/export path. See the [shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
+payload references. The publisher accepts an operator-side generated-asset
+inventory for public-delivery worlds, but providers do not yet export it and
+`worldd` does not yet validate references against the pinned provider revision.
+See the [shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
 Portal previews now obtain a short-lived, source-owner-signed grant from the
 visitor's active source presence before requesting destination content. The
 grant binds the visitor's browser-key fingerprint and exact reciprocal portal

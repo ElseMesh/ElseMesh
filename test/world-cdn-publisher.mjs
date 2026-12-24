@@ -37,7 +37,7 @@ try {
 	const publicKey = protobufKey.toString( 'base64' );
 	const signer = base58( Buffer.concat( [ Buffer.from( [ 0, protobufKey.length ] ), protobufKey ] ) );
 	const payload = {
-		protocol: 'elsemesh.world/1', worldId: 'elsemesh:cdn-publisher-fixture', ownerPeerId: signer, contentDelivery: 'hybrid',
+		protocol: 'elsemesh.world/1', worldId: 'elsemesh:cdn-publisher-fixture', ownerPeerId: signer, contentDelivery: 'hybrid', cdnBaseURL,
 		assets: [
 			{ id: assetID, bytes: bytes.length, kind: 'glb', priority: 'visible', cdnURL: worldAssetCDNURL( cdnBaseURL, assetID ) },
 			{ id: `sha256:${'a'.repeat( 64 )}`, bytes: 2, kind: 'glb', priority: 'background' },
@@ -59,6 +59,26 @@ try {
 	await assert.rejects( collectWorldCDNAssets( { ...manifest, signature: Buffer.alloc( 64 ).toString( 'base64' ) }, { assetsDirectory, cdnBaseURL } ), /signature/i, 'publisher rejects an altered owner signature' );
 	const changedBase = 'https://other.example.net/public';
 	await assert.rejects( collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL: changedBase } ), /shared CDN base URL/, 'publisher refuses to upload a URL signed for a different public location' );
+	const generatedBytes = Buffer.from( 'generated cell payload' );
+	const generatedDigest = createHash( 'sha256' ).update( generatedBytes ).digest( 'hex' );
+	await writeFile( path.join( assetsDirectory, generatedDigest ), generatedBytes );
+	const publicPayload = {
+		...payload,
+		contentDelivery: 'public',
+		assets: [ { id: assetID, bytes: bytes.length, kind: 'glb', priority: 'visible', cdnURL: worldAssetCDNURL( cdnBaseURL, assetID ) } ],
+	};
+	const publicUnsigned = { ...unsigned, payload: publicPayload };
+	const publicManifest = { ...publicUnsigned, signature: signBytes( null, Buffer.from( canonicalJSON( publicUnsigned ) ), privateKey ).toString( 'base64' ) };
+	const generatedInventory = {
+		protocol: 'elsemesh.generated-assets/1', worldId: publicPayload.worldId, sourceRevision: 'provider-revision-fixture',
+		assets: [ { id: `sha256:${generatedDigest}`, bytes: generatedBytes.length, kind: 'glb' } ],
+	};
+	const generatedPlan = await collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
+	assert.equal( generatedPlan.length, 2, 'public generated payload inventory joins owner-approved static assets at publication time' );
+	assert.equal( generatedPlan[ 1 ].objectPath, `public/sha256/${generatedDigest}` );
+	await assert.rejects( collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL, generatedInventory } ), /requires public content delivery/, 'hybrid worlds cannot publish generated payloads outside the signed asset allowlist' );
+	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, worldId: 'elsemesh:other-fixture' } } ), /belongs to another world/, 'generated payload inventory must match the signed manifest world' );
+	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, assets: [ { ...generatedInventory.assets[ 0 ], bytes: generatedBytes.length + 1 } ] } } ), /wrong file type\/size/, 'generated payload length must match the local immutable object' );
 	console.log( 'CDN publisher accepts only owner-signed, opted-in, hash-verified assets and plans immutable R2 metadata' );
 } finally {
 	await rm( directory, { recursive: true, force: true } );

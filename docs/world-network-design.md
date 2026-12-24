@@ -216,11 +216,19 @@ request, and routes eligible generated collision or visual payloads through
 the existing SHA-256 CDN verifier with provider fallback. `worldd` still gates
 the cell-index request against the visitor's selection and pinned provider
 revision, but does not yet cross-check these payload references against an
-internal provider inventory. Current dynamic-region providers do not emit the
-new references, and the publisher still accepts only signed-manifest assets;
-therefore generated-region CDN delivery is not yet available end to end. The
-browser can also reuse an eligible selected asset from the owner-signed static
-manifest when a dynamic region references the same digest, size, and CDN URL.
+internal provider inventory. The publisher accepts an operator-side
+`elsemesh.generated-assets/1` inventory for a public-delivery world. It checks
+the WorldID against the signed manifest and verifies each digest and byte
+length against a digest-named local file before planning immutable uploads.
+The declared kind chooses the upload content type. The inventory stays with the operator and is not included in the
+browser manifest. Its `sourceRevision` field is not yet bound to the revision
+loaded by `worldd`, so this does not establish stale-inventory protection.
+Current dynamic-region providers do not emit the new references or export this
+inventory, and `worldd` does not yet check payload references against an
+internal revision-pinned inventory; generated-region CDN delivery is therefore
+not available end to end. The browser can also reuse an eligible selected
+asset from the owner-signed static manifest when a dynamic region references
+the same digest, size, and CDN URL.
 
 The provider contract for generated payloads should separate three records.
 The provider maintains an internal content inventory keyed by its pinned
@@ -240,14 +248,24 @@ path. Keep cell indexes, collision inventory evidence, provider-wide asset
 lists, candidate totals, and unselected region IDs inside the authorized
 `worldd` path.
 
-The prepublication tool should consume the provider's revision-pinned internal
-inventory and local content-addressed files, reject missing/changed bytes, and
-upload only owner-permitted entries. `worldd` should advertise a CDN URL only
-after the corresponding object is available, or leave it absent so the browser
-uses the provider. Tests must cover selected versus unselected cells, private,
-hybrid, and public policy, stale provider revisions, mismatched digest/size,
-missing CDN objects, and authorized-provider fallback. In particular, a
-provider response must not make a cell payload public merely by adding an ETag
+The current publisher input shape is an operator-side JSON document with
+`protocol: "elsemesh.generated-assets/1"`, the matching `worldId`, a non-empty
+`sourceRevision`, and an `assets` array of `{ id, bytes, kind }`. Each `id` is
+`sha256:<64 lowercase hex digits>` and the corresponding local file is named
+by that digest in the supplied assets directory. The inventory option is
+accepted only for a public-delivery manifest; hybrid generated payloads must
+already be present in the owner-signed asset allowlist. Example:
+`node tools/publish-world-cdn-assets.mjs --manifest world.json --assets build/cdn-assets --generated-inventory build/generated-assets.json --bucket shared-world-assets --cdn-base-url https://assets.example.net/worlds --upload`.
+This establishes a publisher contract, not provider export or activation.
+The next step is for a provider to create the inventory from the exact cache
+revision pinned by `worldd`, then for `worldd` to validate selected-cell
+references against that same internal inventory. It should advertise a CDN
+URL only after the corresponding immutable object is available, or omit it so
+the browser uses the authorized provider. Tests must cover selected versus
+unselected cells, private, hybrid, and public policy, stale provider revisions,
+mismatched digest/size, missing CDN objects, and authorized-provider fallback.
+In particular, a provider response must not make a cell payload public merely
+by adding an ETag
 or an arbitrary `cdnURL`.
 
 Treat `WorldContentProvider` as an additive engine boundary, not a new
