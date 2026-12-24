@@ -551,3 +551,13 @@ one-year `public, immutable` cache policy, exact byte count, SHA-256 integrity,
 non-200 responses, HTTPS origin validation, and omission of redirect following.
 It uses a stubbed `fetch`; this verifies the verifier's contract, not any live
 asset origin.
+
+At 2026-12-24 18:37 UTC, `test/world-rendezvous.mjs`,
+`test/world-streaming.mjs`, and `test/world-cdn-publisher.mjs` passed in the
+external build tree. The relevant connector and test files matched the source
+tree byte-for-byte. Running the first test directly in the source tree could
+not resolve the declared `@noble/ed25519` dependency because source
+`node_modules` is absent; the existing build-tree dependency was available.
+These results cover rendezvous/region response handling, view-streaming and
+recovery behavior, and local publisher policy. They do not prove a live CDN
+publication or browser download.

@@ -91,8 +91,12 @@ authorized scope and assigns an importance such as `nearby` or
 against the visitor's server-accepted pose, a two-second movement envelope,
 and proximity to an enabled signed portal. It sends a versioned snapshot of
 only that visitor's currently selected IDs and their importance, and only
-when the selection changes. The current bridge provider does not yet emit
-spatial zones, so its live behavior still uses its fixed entry-region set.
+when the selection changes. Bridge-backed providers can pass world-authored
+spatial selection zones to `worldd` without exposing those rules to the
+browser. A bridge must emit zones only when the owning world has validated
+the regions' world-space placement; candidate relationships alone do not
+establish safe spatial bounds. Until a world supplies that evidence and
+configuration, its provider remains on its entry-region selection.
 The browser may fetch metadata and cells only for IDs in its current
 server-issued selection; it cannot broaden that selection or choose an
 arbitrary region. `worldd` checks catalog and content requests against the
