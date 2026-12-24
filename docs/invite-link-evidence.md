@@ -263,3 +263,22 @@ existing Quick Tunnel used for HTTPS transport; no world assets were published
 to a CDN. A new 24-hour player-4 invite was issued for a client check. Its
 successful browser admission, complete scene load, and the requested Flip7
 route-through-Pi3 behavior remain unverified.
+
+## Authenticated ZeroTier identity propagation
+
+On 2026-12-24, the current libzt fork (`25c4315`) was inspected end to end:
+authenticated origin NodeID and observed hop metadata travel from the verified
+ZeroTier packet into the LWIP pbuf, then onto the TCP child PCB at passive
+open, and `zts_getpeerinfo()` reads it from an accepted socket. `worldd` calls
+that API in its accepted-connection path and ignores zero or out-of-range
+NodeIDs. The ZeroTierOne `exp3` source (`b4cfc88b3`) keys the existing
+IP/ZeroTier-address and endpoint statistics by the authenticated packet
+origin; the CLI retains its IP/ZeroTier-address view.
+
+The libzt selftest now asserts a nonzero authenticated NodeID after accepted
+IPv4 and IPv6 overlay connections. The `selftest-c` target compiled in a
+dedicated external CMake build. It has not been run with a separate ZeroTier
+client. A read-only Pi3 route check selected Wi-Fi for the world’s private
+overlay address, so Pi3 can verify the public HTTPS gateway but cannot serve
+as the overlay peer for this test. Runtime same-IP concurrency, local-origin
+unknown identity, and direct/relayed path cases remain unverified.
