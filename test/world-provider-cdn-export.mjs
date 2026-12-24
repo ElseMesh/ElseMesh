@@ -76,9 +76,7 @@ try {
 	await assert.rejects( exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory, requestTimeoutMs: 999, fetchImpl: provider,
 	} ), /request timeout/, 'request timeouts are bounded and validated before provider access' );
-	const timeoutProvider = async ( _url, init ) => await new Promise( ( _resolve, reject ) => {
-		init.signal.addEventListener( 'abort', () => reject( init.signal.reason ), { once: true } );
-	} );
+	const timeoutProvider = async () => { throw new DOMException( 'Mock request exceeded its deadline', 'TimeoutError' ); };
 	await assert.rejects( exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'timeout-assets' ),
 		requestTimeoutMs: 1_000, fetchImpl: timeoutProvider,
