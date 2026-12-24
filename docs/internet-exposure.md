@@ -78,6 +78,14 @@ This verifies the HTTPS gateway from outside the hosting LAN; it does not
 verify the Flip7 route through that host or the router/NAT path for the
 ZeroTier UDP socket.
 
+The host's Tailscale Funnel also proxies to the loopback worldd listener. From
+Pi3, `/healthz` and the signed node-record route returned 200; unauthenticated
+manifest, asset, and `/api/me` requests returned 401; public provider config
+returned 200; and GET `/api/world/proposals` returned 405. The Funnel endpoint
+is public transport, not player authentication. This checks selected paths
+through Funnel from a second host; it is not an exhaustive route, load, or
+penetration test.
+
 On the host, `worldd` HTTP, `accountd`, the region provider, and cloudflared's
 metrics listener were bound to loopback. The input firewall policy is drop;
 it separately admits the UDP socket used by libzt for ZeroTier peer transport.
