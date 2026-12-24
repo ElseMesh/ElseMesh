@@ -18,10 +18,9 @@ import (
 
 func TestBrowserHostRejectsWhenSharedGatewayConnectionLimitIsFull(t *testing.T) {
 	d := &daemon{}
-	for i := 0; i < maxBrowserGatewayConnectionsPerIP; i++ {
-		if !d.gatewayLimitState().reserveConnection("127.0.0.1", time.Now()) {
-			t.Fatal("could not fill test connection limit")
-		}
+	for d.gatewayLimitState().reserveConnection(loopbackProxyClientKey, time.Now()) {
+		// Loopback requests share the proxy bucket, whose per-client limit is
+		// the global gateway limit.
 	}
 	server := httptest.NewServer(http.HandlerFunc(d.handleBrowserHost))
 	defer server.Close()

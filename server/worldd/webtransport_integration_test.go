@@ -154,9 +154,9 @@ func TestBrowserWebTransportGatewayServesSignedManifest(t *testing.T) {
 	if left.Type != "presence" || len(left.Players) != 1 || left.Players[0].ID != snapshot.PlayerID {
 		t.Fatalf("WebTransport leave removed wrong player: %+v", left)
 	}
-	for d.gatewayLimitState().reserveConnection("127.0.0.1", time.Now()) {
-		// Fill the remaining per-IP slots, including the concurrent WebSocket
-		// session established earlier in this integration test.
+	for d.gatewayLimitState().reserveConnection(loopbackProxyClientKey, time.Now()) {
+		// Fill the remaining aggregate proxy slots, including the concurrent
+		// WebSocket session established earlier in this integration test.
 	}
 	limitedResponse, _, limitedErr := dialer.Dial(ctx, endpoint, nil)
 	if limitedErr == nil || limitedResponse == nil || limitedResponse.StatusCode != http.StatusTooManyRequests {
