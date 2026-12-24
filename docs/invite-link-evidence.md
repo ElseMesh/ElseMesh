@@ -166,6 +166,13 @@ application-message totals include JSON/base64
 overhead but cannot measure lower-level WebSocket, TLS, SCTP, QUIC, UDP, or IP
 framing. No live browser or Flip7 report has yet been captured.
 
+On 2026-12-24, persistent local region cache eviction was updated to remove
+entries past its 30-day retention cap before comparing their priorities, and a
+successful rewrite now starts a fresh retention period. The focused cache test
+confirmed that unexpired visible data survives background admission, expired
+high-priority data can release capacity, and rewriting it refreshes retention.
+World-authored spatial zones and live scene selection remain unverified.
+
 ## CDN exporter check
 
 On 2026-12-24, the provider CDN exporter rejected the active local provider
