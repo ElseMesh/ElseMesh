@@ -530,3 +530,10 @@ part of the ordinary full-suite run above. On 2026-12-24 at 18:19 UTC,
 the external build tree with the documented Linux amd64 libzt header and
 library paths. This is focused protocol evidence, not a live ZeroTier invite
 redemption from Flip7.
+
+At 2026-12-24 18:22 UTC, focused `worldd` tests passed for pre-admission
+manifest/asset/region denial, missing and expired HTTP capabilities, selected
+cell CDN-reference filtering, and publication-receipt pinning to the signed
+manifest and provider cache revision. These checks verify local gateway and
+provider protocol behavior; they do not prove a live CDN response or replace
+the pending Flip7 invite check.
