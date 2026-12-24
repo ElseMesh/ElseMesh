@@ -174,5 +174,9 @@ timeout before it wrote its inventory, after 79 verified payload files
 totaling 153,352,760 bytes had been written to local scratch. Treat this as a
 lower bound only, not a measured total or a successful export. The exporter now
 supports request timeouts up to ten minutes and reuses previously verified
-payload files on retry; that retry has not yet been run. No assets were
-published and the world manifest remained private.
+payload files on retry. A retry with a five-minute per-request timeout was
+stopped by its 30-minute service runtime limit after writing 1,247 verified
+payload files totaling about 2.5 GB; it did not write the final inventory.
+This remains an incomplete local export, not a complete world-sized transfer
+or public CDN download. No assets were published and the world manifest
+remained private.
