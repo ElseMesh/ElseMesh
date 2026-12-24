@@ -23,6 +23,12 @@ owner pin, WorldID, public gateway, and matching private gateway. The ticket
 remains 47 bytes and contains no ZeroTier network ID or NodeID. Flip7 has not
 yet exercised the direct path or public fallback.
 
+On 2026-12-24, Pi3's route lookup for the private gateway selected Wi-Fi rather
+than its ZeroTier interface, which was down; a bounded private `/healthz`
+request timed out. A separate `/healthz` request from Pi3 through the public
+Quick Tunnel returned 200. This verifies the public fallback from Pi3 only,
+not the Flip7 egress route or direct private path.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
