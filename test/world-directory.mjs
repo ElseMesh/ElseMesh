@@ -107,6 +107,7 @@ let directoryProviders = providers;
 let zeroTierLookups = 0;
 let directNodeRecordRequests = 0;
 const directGatewayAttempts = [];
+const gatewayAdmissionRequests = [];
 globalThis.fetch = async ( input, init = {} ) => {
 	const url = new URL( input );
 	if ( url.pathname === '/.well-known/elsemesh/node' ) {
@@ -152,6 +153,10 @@ globalThis.WebSocket = class extends EventTarget {
 			this.targetPeerId = request.targetPeerId;
 			if ( this.url.includes( 'offline.example' ) && ! failoverProviderReachable || this.url.includes( '172.22.20.4' ) && ! privateGatewayReachable || request.targetPeerId === first.peerId && ! failoverProviderReachable ) emit( this, 'message', JSON.stringify( { type: 'error', error: 'world_unreachable' } ) );
 			else emit( this, 'message', JSON.stringify( { type: 'connected', worldId: request.worldId } ) );
+		}
+		else if ( request.type === 'invite.admit' ) {
+			gatewayAdmissionRequests.push( { gateway: this.url, ticket: request.inviteTicket } );
+			emit( this, 'message', JSON.stringify( { type: 'invite.admitted', worldId: request.worldId, requestId: request.requestId, contentCapability: 'a'.repeat( 64 ), contentCapabilityExpiresAt: now + 3600, identityAuthenticated: false } ) );
 		}
 		else if ( request.type === 'manifest.get' ) emit( this, 'message', JSON.stringify( { type: 'manifest', worldId: request.worldId, requestId: request.requestId, document: manifest, authorityLease } ) );
 		else if ( request.type === 'asset.get' && this.targetPeerId === first.peerId ) emit( this, 'message', JSON.stringify( { type: 'error', requestId: request.requestId, code: 'asset_not_found', error: 'failover delegate has no content-cache grant' } ) );
@@ -297,6 +302,32 @@ try {
 	await directGatewayInviteConnector.getManifest();
 	assert.equal( directGatewayInviteConnector.gatewayDataPolicy, 'world-data', 'a link-supplied gateway policy is accepted only from its verified signed node record' );
 	directGatewayInviteConnector.close();
+	const ownerHash = async ( id ) => {
+		const digest = new Uint8Array( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( `elsemesh.world-invite-owner.v1\n${id.peerId}` ) ) );
+		return Buffer.from( digest.slice( 0, 16 ) ).toString( 'base64url' );
+	};
+	const bearerTicket = async ( id ) => ( {
+		worldId: 'elsemesh:directory-test', ownerPeerIdHash: await ownerHash( id ), secret: Buffer.alloc( 16, 7 ).toString( 'base64url' ),
+		ticketCode: `i3-${'A'.repeat( 63 )}`,
+	} );
+	const ownerPinnedTicket = await bearerTicket( second );
+	const verifiedTicketGateway = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', inviteGateway: 'https://invite-gateway.example', inviteTicket: ownerPinnedTicket,
+	} );
+	const admissionsBeforeVerifiedGateway = gatewayAdmissionRequests.length;
+	await verifiedTicketGateway.getManifest();
+	assert.deepEqual( gatewayAdmissionRequests.slice( admissionsBeforeVerifiedGateway ), [ {
+		gateway: 'wss://invite-gateway.example', ticket: ownerPinnedTicket.ticketCode,
+	} ], 'the bearer ticket is sent only after the invite gateway proves the pinned owner identity' );
+	verifiedTicketGateway.close();
+	const mismatchedOwnerTicket = await bearerTicket( first );
+	const mismatchedTicketGateway = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', inviteGateway: 'https://invite-gateway.example', inviteTicket: mismatchedOwnerTicket,
+	} );
+	const admissionsBeforeMismatchedGateway = gatewayAdmissionRequests.length;
+	await assert.rejects( mismatchedTicketGateway.getManifest(), /Invite gateway does not match the invited world and owner identity/ );
+	assert.equal( gatewayAdmissionRequests.length, admissionsBeforeMismatchedGateway, 'a validly signed gateway with the wrong pinned owner receives no bearer ticket' );
+	mismatchedTicketGateway.close();
 	assert.throws( () => new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 		zeroTierGateway: 'http://172.22.20.4:43127', directory: 'https://thruhold.org',
