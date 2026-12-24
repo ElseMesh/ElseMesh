@@ -78,6 +78,18 @@ try {
 	assert.equal( generatedPlan[ 1 ].objectPath, `public/sha256/${generatedDigest}` );
 	const hybridPlan = await collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
 	assert.equal( hybridPlan.length, 1, 'hybrid mode does not publish generated payloads outside the signed asset allowlist' );
+	const hybridPublicPayload = {
+		...payload,
+		assets: [
+			payload.assets[ 0 ],
+			{ id: `sha256:${generatedDigest}`, bytes: generatedBytes.length, kind: 'glb', priority: 'visible', cdnURL: worldAssetCDNURL( cdnBaseURL, `sha256:${generatedDigest}` ) },
+			payload.assets[ 1 ],
+		],
+	};
+	const hybridUnsigned = { ...unsigned, payload: hybridPublicPayload };
+	const hybridManifest = { ...hybridUnsigned, signature: signBytes( null, Buffer.from( canonicalJSON( hybridUnsigned ) ), privateKey ).toString( 'base64' ) };
+	const hybridGeneratedPlan = await collectWorldCDNAssets( hybridManifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
+	assert.equal( hybridGeneratedPlan.length, 2, 'hybrid mode publishes a generated payload only when the owner signed it into the allowlist' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, worldId: 'elsemesh:other-fixture' } } ), /belongs to another world/, 'generated payload inventory must match the signed manifest world' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, assets: [ { ...generatedInventory.assets[ 0 ], bytes: generatedBytes.length + 1 } ] } } ), /wrong file type\/size/, 'generated payload length must match the local immutable object' );
 	const publishedInventoryPath = path.join( directory, 'published-cdn-assets.json' );
