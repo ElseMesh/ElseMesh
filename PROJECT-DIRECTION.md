@@ -248,13 +248,17 @@ in `docs/`.
   [browser hosting](docs/browser-hosting.md),
   [direct WebRTC](docs/browser-direct-webrtc.md), and
   [relay deployment](docs/relay-deployment.md#publish-a-browser-gateway-with-tls).
-  **Connection-path diagnostics TODO — 0% done:** show and capture whether a
-  session used the private route, direct WebRTC, or a fallback; record why
-  preferred paths failed, connection timing, and transferred byte counts without recording
-  invite secrets or identity tokens. Do not silently send world assets through
-  a Cloudflare Tunnel: it may carry bounded lookup/signaling only. If direct
-  data transfer is unavailable, explain the failure and stop until another
-  approved data path exists.
+  **Connection-path diagnostics — 70% done:** the client keeps a bounded,
+  redacted report of selected route and transport, provider attempts, safe
+  failure categories, local-network permission outcome, setup duration,
+  decoded CDN/worldd payload bytes, and exact UTF-8 bytes for serialized
+  WebSocket, WebTransport, and WebRTC messages. Remaining: verify the report
+  flow in live browsers, including Flip7. Do not silently send world assets
+  through a Cloudflare Tunnel; it may carry bounded lookup and signaling. Use
+  direct WebRTC or an explicitly configured CDN for asset bytes. A public
+  gateway may carry world data only when its signed policy explicitly permits
+  it. See [direct browser WebRTC](docs/browser-direct-webrtc.md) and
+  [invite-link evidence](docs/invite-link-evidence.md).
 - **ZeroTier (60%):** use the dedicated ElseMesh network
   `e3918db4832a3056` with the single `worldd` world server and
   optional embedded libzt membership configured at runtime. The former
