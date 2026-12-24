@@ -389,9 +389,10 @@ were rechecked without restarting the service. The player-6 invite remained
 unclaimed and valid through its recorded expiry. The browser directory test
 now covers the bearer boundary directly: a correctly pinned signed gateway
 receives the compact ticket, while a validly signed gateway for a different
-owner receives no `invite.admit` request. `node test/world-directory.mjs`
-passed from the external build tree. The bearer itself cannot be reconstructed
-from `invites.json`, which stores only invite metadata and claim hashes.
+owner or a different WorldID receives no `invite.admit` request.
+`node test/world-directory.mjs` passed from the external build tree. The
+bearer itself cannot be reconstructed from `invites.json`, which stores only
+invite metadata and claim hashes.
 
 At 2026-12-24 16:46 UTC, the previous Player 6 ticket had expired. A new
 Player 7 ticket was created with the current `172.22.251.0:42901` locator and
