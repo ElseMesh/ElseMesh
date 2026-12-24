@@ -174,6 +174,8 @@ try {
 	connector = new WorldConnector( { zeroTierNodeId: '0123456789', zeroTierNetworkId: 'e3918db4832a3056', directory: 'https://resolver.example' } );
 	const loaded = await connector.getManifest();
 	assert.equal( loaded.worldId, worldId );
+	assert.equal( connector.getConnectionDiagnostics().selected.route, 'rendezvous', 'diagnostics report the selected signaling route category' );
+	assert.equal( connector.getConnectionDiagnostics().selected.transport, 'webrtc', 'diagnostics report that world data moved over direct WebRTC' );
 	assert.equal( connector.nodeId, owner.peerId );
 	assert.equal( connector.gateway, '', 'a gateway-less record uses the signaling rendezvous' );
 	assert.deepEqual( socketURLs, [ `wss://resolver.example/v1/signal/e3918db4832a3056/0123456789/${encodeURIComponent( worldId )}` ] );
@@ -181,6 +183,7 @@ try {
 	const regionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' );
 	assert.equal( regionResponse.status, 200 );
 	assert.deepEqual( new Uint8Array( await regionResponse.arrayBuffer() ), largeRegionBytes, 'large region responses are reassembled from ordered WebRTC chunks' );
+	assert.equal( connector.getConnectionDiagnostics().transfers.bytes.worldd, largeRegionBytes.byteLength, 'dynamic-region payload bytes are included in the worldd total' );
 	omitRegionHeaders = true;
 	const notModifiedRegionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells', { headers: { 'If-None-Match': '"cached-region"' } } );
 	assert.equal( notModifiedRegionResponse.status, 304, 'valid cache revalidation may omit empty region headers on the wire' );
