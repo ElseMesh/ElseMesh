@@ -360,6 +360,23 @@ func TestRegionContentGatewayScopesCatalogAndRequiresPresenceForCells(t *testing
 		w.Header().Set("X-ElseMesh-World-ID", worldID)
 		w.Header().Set("X-ElseMesh-Source-Revision", sourceRevision)
 		w.Header().Set("X-ElseMesh-Cache-Revision", cacheRevision)
+		if strings.HasSuffix(r.URL.Path, "/cells") {
+			cells := make([]map[string]int64, 0, len(r.URL.Query()["cell"]))
+			for _, value := range r.URL.Query()["cell"] {
+				coordinates, ok := parseRegionCell(value, 16, false)
+				if !ok {
+					t.Errorf("gateway forwarded invalid cell coordinate %q", value)
+					continue
+				}
+				cells = append(cells, map[string]int64{"x": coordinates[0], "y": coordinates[1], "z": coordinates[2]})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"sourceRevision": sourceRevision, "cellSizeMeters": 16,
+				"collisionSourceInventory": map[string]int{"unindexedOtherPrimitiveComponents": 0, "unindexedSpatialBoundsComponents": 0, "landscapeHeightfieldCollisionComponents": 0, "unresolvedInstancedMeshComponents": 0},
+				"cells":                    cells,
+			})
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer upstream.Close()
