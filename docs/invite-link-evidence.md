@@ -243,3 +243,23 @@ The original response was not captured, so this does not prove that was the
 specific response the phone received. This verifies the current bundle and
 focused protocol contract; it does not reproduce the original phone session
 or verify the full world scene.
+
+## Current supervised invite service and pre-admission gate
+
+On 2026-12-24, the local supervised invite service was updated to source
+revision `0b180bd3`. `worldd` and `accountd` built successfully with the current
+libzt library, the invite store remained on protocol v6, and the pre-existing
+unexpired invites and identity records were preserved. The first restart probe
+ran before `worldd` opened its listener and triggered rollback; after checking
+startup logs, the deployment was repeated with a bounded readiness wait. Both
+local health endpoints then returned HTTP 200 and both installed binaries
+reported the intended revision.
+
+Unauthenticated requests through the new public HTTPS gateway returned HTTP
+401 for both `/api/world/manifest` and a syntactically valid `/api/assets/`
+request. This verifies that those routes reject a request without a visitor
+content capability before returning manifest or asset bytes. The gateway is an
+existing Quick Tunnel used for HTTPS transport; no world assets were published
+to a CDN. A new 24-hour player-4 invite was issued for a client check. Its
+successful browser admission, complete scene load, and the requested Flip7
+route-through-Pi3 behavior remain unverified.
