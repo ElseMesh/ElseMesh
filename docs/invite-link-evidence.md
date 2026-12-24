@@ -279,6 +279,12 @@ It also verifies that a record more than 30 days old is excluded even when a
 stale index key remains. No Worker deployment or Cloudflare credentials were
 used.
 
+At 2026-12-24 17:30 UTC, `TestDirectoryPublicationTracksChangesAndRefreshesBeforeExpiry`
+passed from the external build tree. It checks immediate publication when the
+signed route changes, no early duplicate publication, and refresh at the
+29-day deadline, before the Worker TTL expires. The live worldd service was
+not restarted.
+
 ## Current supervised invite service and pre-admission gate
 
 On 2026-12-24, the local supervised invite service was updated to source
