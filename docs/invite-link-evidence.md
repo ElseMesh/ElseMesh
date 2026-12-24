@@ -498,7 +498,7 @@ delivery path.
 At 2026-12-24 18:09 UTC, the production browser build passed from the external
 build tree after the World panel action was renamed to **Share
 registered-player invite**. The output bundle contains both that label and the
-share-sheet explanation that a provider identity registered to the world is
+share-sheet explanation that an identity registered to the world is
 required. A read-only fetch of the current `elsemesh.org` page and referenced
 bundle still showed the former **Share world invite** label. The source change
 is pushed but not deployed; the supervised invite service was left running.
@@ -506,6 +506,6 @@ is pushed but not deployed; the supervised invite service was left running.
 At 2026-12-24 18:11 UTC, GitHub Pages run `51640986090` completed both its
 production build and deploy jobs successfully. A fresh read-only request to
 `elsemesh.org` referenced `assets/index-BtKPH2iE.js`; that live bundle contains
-**Share registered-player invite** and the explanation that a provider
-identity registered to the world is required. This verifies the UI wording is
+**Share registered-player invite** and the explanation that an identity
+registered to the world is required. This verifies the UI wording is
 deployed. The `worldd` invite service was not restarted.

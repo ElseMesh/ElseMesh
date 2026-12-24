@@ -31,8 +31,8 @@ package would be accessible without an invite.
 ### World route links and invitation-gated launches
 
 **Share registered-player invite** creates an owner-pinned route for a
-reachable provider. It requires the visitor to authenticate as a provider
-identity already registered to a world player; it does not contain a bearer
+reachable provider. It requires the visitor to authenticate with an identity
+already registered to a world player; it does not contain a bearer
 ticket. The route format and lookup path are in the
 [invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
 For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` creates a

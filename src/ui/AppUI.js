@@ -188,7 +188,7 @@ export class AppUI {
 			} );
 			try {
 				const title = connector.manifest.title;
-				if ( navigator.share ) await navigator.share( { title, text: `Visit ${title} in ElseMesh. A provider identity registered to this world is required.`, url } );
+				if ( navigator.share ) await navigator.share( { title, text: `Visit ${title} in ElseMesh. An identity registered to this world is required.`, url } );
 				else {
 					if ( ! navigator.clipboard?.writeText ) throw new Error( 'This browser does not allow sharing or copying links' );
 					await navigator.clipboard.writeText( url );
