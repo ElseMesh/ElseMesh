@@ -177,7 +177,7 @@ class FakeWebSocket {
 try {
 	globalThis.WebTransport = FakeWebTransport;
 	globalThis.WebSocket = FakeWebSocket;
-	const retryConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', chunkBytes: 3 } );
+	const retryConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', gatewayDataPolicy: 'world-data', chunkBytes: 3 } );
 	retryConnector.manifest = { assets: [ { id: assetId, bytes: bytes.length } ] };
 	const downloaded = await retryConnector.getAsset( assetId );
 	assert.deepEqual( downloaded, bytes, 'interrupted WebTransport asset chunks recover over WebSocket' );
@@ -191,7 +191,7 @@ try {
 	transportStream = 0;
 	webTransportRequests.length = 0;
 	transportMode = 'shared-download';
-	const sharedConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', chunkBytes: 3 } );
+	const sharedConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', gatewayDataPolicy: 'world-data', chunkBytes: 3 } );
 	sharedConnector.manifest = { assets: [ { id: assetId, bytes: bytes.length } ] };
 	const firstCallerAbort = new AbortController();
 	const firstCaller = sharedConnector.getAsset( assetId, { signal: firstCallerAbort.signal } );
@@ -208,7 +208,7 @@ try {
 	transportStream = 0;
 	transportMode = 'gateway-error';
 	const requestCount = webSocketRequests.length;
-	const errorConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', chunkBytes: 3 } );
+	const errorConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', gatewayDataPolicy: 'world-data', chunkBytes: 3 } );
 	errorConnector.manifest = { assets: [ { id: assetId, bytes: bytes.length } ] };
 	await assert.rejects( errorConnector.getAsset( assetId ), /asset is not available/, 'a gateway error response remains an application error' );
 	assert.equal( webSocketRequests.length, requestCount, 'gateway errors do not trigger transport fallback' );
