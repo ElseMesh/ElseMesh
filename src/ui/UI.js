@@ -3526,7 +3526,7 @@ export class UI {
 		heading.textContent = 'Try the private ZeroTier route?';
 		panel.setAttribute( 'aria-labelledby', heading.id );
 		const explanation = document.createElement( 'p' );
-		explanation.textContent = 'Your browser may ask whether elsemesh.org can access your local network. Allowing it lets ElseMesh check the private address in this invite before sending the invite credential. You can continue over the public internet route instead.';
+		explanation.textContent = 'Your browser may ask whether elsemesh.org can access your local network. Allowing it lets ElseMesh fetch and verify this world’s signed provider record over its private address before sending the invite credential. You can continue over the public internet route instead.';
 		const tryButton = document.createElement( 'button' );
 		tryButton.type = 'button';
 		tryButton.textContent = 'Try private route';
