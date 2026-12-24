@@ -23,6 +23,12 @@ owner pin, WorldID, public gateway, and matching private gateway. The ticket
 remains 47 bytes and contains no ZeroTier network ID or NodeID. Flip7 has not
 yet exercised the direct path or public fallback.
 
+On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
+that runs its startup cleanup against an expired invite, an expired unbound
+claim, and an expired identity-linked claim. The first two were removed from
+`invites.json`; the identity-linked claim remained. Focused invite lifecycle
+tests passed in the external build tree.
+
 On 2026-12-24, unauthenticated probes found `worldd`, `accountd`, the region
 provider, and cloudflared's metrics listener bound to loopback. The supervised
 public Quick Tunnel forwarded to the `worldd` gateway, not directly to
