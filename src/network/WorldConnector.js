@@ -10,6 +10,7 @@ import { worldComponentAssetIDs } from './WorldComponentRegistry.js';
 import { loadWorldManifestProviders } from './WorldProviderLoader.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isCompactWorldID, isWorldInviteTicketCode, worldInviteCodesFromLocation, worldInviteOwnerMatches, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
 import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL, normalizeWorldAssetCDNBase } from './WorldAssetCDN.js';
+import { ConnectionDiagnostics } from './ConnectionDiagnostics.js';
 
 export { verifySignedDocument } from './SignedDocument.js';
 
@@ -273,6 +274,7 @@ export class WorldConnector {
 		this.directory = directory;
 		this.chunkBytes = chunkBytes;
 		this.loadWorldProviders = loadWorldProviders;
+		this.connectionDiagnostics = new ConnectionDiagnostics();
 		this.manifest = null;
 		this.contentCapability = contentCapability;
 		this.contentCapabilityExpiresAt = contentCapabilityExpiresAt;
@@ -297,6 +299,18 @@ export class WorldConnector {
 		this.iceServers = [];
 	}
 
+	getConnectionDiagnostics() {
+		return this.connectionDiagnostics.snapshot();
+	}
+
+	recordConnectionTransfer( source, bytes ) {
+		this.connectionDiagnostics.recordTransfer( source, bytes );
+	}
+
+	recordConnectionTransferFailure( source, error ) {
+		this.connectionDiagnostics.recordTransferFailure( source, error );
+	}
+
 	async getManifest( { signal, excludeProviders = this.unavailableProviders } = {} ) {
 		throwIfAborted( signal );
 		let lastError = null;
@@ -316,11 +330,16 @@ export class WorldConnector {
 				this.zeroTierNodeId = locator.zeroTierNodeId;
 				this.zeroTierNetworkId = locator.zeroTierNetworkId;
 			}
+			const route = rendezvous ? 'rendezvous' : validZeroTierGateway( gateway ) ? 'private-zerotier' : this.inviteGateway && gateway === this.inviteGateway ? 'invite-gateway' : this.directory ? 'directory-provider' : 'signed-provider';
+			const diagnosticAttempt = this.connectionDiagnostics.startAttempt( route );
 			try {
 				await this.#ensureInviteAuthorization( providerSignal );
-				return await this.#fetchManifest( providerSignal );
+				const manifest = await this.#fetchManifest( providerSignal );
+				this.connectionDiagnostics.finishAttempt( diagnosticAttempt, { success: true, gatewayDataPolicy: this.gatewayDataPolicy } );
+				return manifest;
 			}
 			catch ( error ) {
+				this.connectionDiagnostics.finishAttempt( diagnosticAttempt, { success: false, error } );
 				if ( signal?.aborted ) throw signal.reason || error;
 				lastError = error;
 				this.close();
@@ -720,9 +739,12 @@ export class WorldConnector {
 		let lastError;
 		if ( asset.cdnURL ) {
 			try {
-				return await fetchWorldAssetFromCDN( asset, { signal } );
+				const bytes = await fetchWorldAssetFromCDN( asset, { signal } );
+				this.connectionDiagnostics.recordTransfer( 'cdn', bytes.byteLength );
+				return bytes;
 			} catch ( error ) {
 				if ( signal?.aborted ) throw signal.reason || error;
+				this.connectionDiagnostics.recordTransferFailure( 'cdn', error );
 				lastError = error;
 			}
 		}
@@ -737,6 +759,7 @@ export class WorldConnector {
 				return await this.#downloadAssetFromCurrentProvider( assetId, asset, signal );
 			} catch ( error ) {
 				if ( signal?.aborted ) throw signal.reason || error;
+				this.connectionDiagnostics.recordTransferFailure( 'worldd', error );
 				lastError = error;
 				this.unavailableProviders.add( providerKey );
 				try {
@@ -781,6 +804,7 @@ export class WorldConnector {
 		const bytes = concatenate( parts, asset.bytes );
 		const digest = hex( await crypto.subtle.digest( 'SHA-256', bytes ) );
 		invariant( `sha256:${digest}` === assetId, 'Downloaded asset failed its content hash check' );
+		this.connectionDiagnostics.recordTransfer( 'worldd', bytes.byteLength );
 		const rate = bytes.byteLength * 1000 / Math.max( 1, performance.now() - startedAt );
 		this.transferRateBytesPerSecond = this.transferRateBytesPerSecond === null ? rate : this.transferRateBytesPerSecond * 0.65 + rate * 0.35;
 		return bytes;
@@ -884,27 +908,33 @@ export class WorldConnector {
 		this.inviteIdentityAuthenticated = true;
 	}
 
+	#recordConnection( connection ) {
+		this.connectionDiagnostics.recordTransport( connection.kind );
+		return connection;
+	}
+
 	async #connection( signal ) {
 		throwIfAborted( signal );
-		if ( this.rtcChannel?.readyState === 'open' ) return { kind: 'webrtc', channel: this.rtcChannel };
-		if ( this.webTransport?.state === 'connected' ) return { kind: 'webtransport', session: this.webTransport };
+		if ( this.rtcChannel?.readyState === 'open' ) return this.#recordConnection( { kind: 'webrtc', channel: this.rtcChannel } );
+		if ( this.webTransport?.state === 'connected' ) return this.#recordConnection( { kind: 'webtransport', session: this.webTransport } );
 		if ( this.socketPromise ) return waitWithAbort( this.socketPromise, signal );
 		if ( this.socket?.readyState === WebSocket.OPEN ) {
 			if ( ! this.rtcAttempted && typeof globalThis.RTCPeerConnection === 'function' ) {
 				try { await this.#openRTC( this.socket, signal ); }
 				catch ( error ) {
 					if ( signal?.aborted ) throw signal.reason || error;
+					this.connectionDiagnostics.recordTransportFailure( 'webrtc', error );
 					if ( this.rendezvous ) throw directWorldPathError( `Direct WebRTC through the signaling rendezvous failed: ${error.message}`, 'ICE_FAILED', error );
 				}
 			}
-			if ( this.rtcChannel?.readyState === 'open' ) return { kind: 'webrtc', channel: this.rtcChannel };
+			if ( this.rtcChannel?.readyState === 'open' ) return this.#recordConnection( { kind: 'webrtc', channel: this.rtcChannel } );
 			if ( this.rendezvous ) throw directWorldPathError(
 				typeof globalThis.RTCPeerConnection === 'function'
 					? 'Signaling rendezvous has no world-data fallback; direct WebRTC is required'
 					: 'This browser does not support WebRTC required by the signaling rendezvous',
 				typeof globalThis.RTCPeerConnection === 'function' ? 'ICE_FAILED' : 'WEBRTC_UNSUPPORTED',
 			);
-			return { kind: 'websocket', socket: this.socket };
+			return this.#recordConnection( { kind: 'websocket', socket: this.socket } );
 		}
 		const promise = ( async () => {
 			const base = this.rendezvous ? new URL( this.directory ) : this.#httpBaseURL();
@@ -913,28 +943,34 @@ export class WorldConnector {
 				socket = await this.#openWebSocket( base, signal );
 				try {
 					await this.#openRTC( socket, signal );
-					return { kind: 'webrtc', channel: this.rtcChannel };
+					return this.#recordConnection( { kind: 'webrtc', channel: this.rtcChannel } );
 				} catch ( error ) {
 					if ( signal?.aborted ) throw signal.reason || error;
+					this.connectionDiagnostics.recordTransportFailure( 'webrtc', error );
 					if ( this.rendezvous ) throw directWorldPathError( `Direct WebRTC through the signaling rendezvous failed: ${error.message}`, 'ICE_FAILED', error );
 					console.info( 'Direct WebRTC unavailable; trying the world gateway.', error );
 				}
 			}
 			if ( this.rendezvous ) throw directWorldPathError( 'This browser does not support WebRTC required by the signaling rendezvous', 'WEBRTC_UNSUPPORTED' );
 			if ( ! this.webTransportFailed && base.protocol === 'https:' && typeof globalThis.WebTransport === 'function' ) {
-				try { return await this.#openWebTransport( base, signal ); }
+				try { return this.#recordConnection( await this.#openWebTransport( base, signal ) ); }
 				catch ( error ) {
 					this.webTransport?.close();
 					this.webTransport = null;
 					if ( signal?.aborted ) throw signal.reason || error;
+					this.connectionDiagnostics.recordTransportFailure( 'webtransport', error );
 					this.webTransportFailed = true;
 					console.info( 'WebTransport unavailable; using the WebSocket gateway.', error );
 				}
 			}
-			return { kind: 'websocket', socket: socket || await this.#openWebSocket( base, signal ) };
+			return this.#recordConnection( { kind: 'websocket', socket: socket || await this.#openWebSocket( base, signal ) } );
 		} )();
 		this.socketPromise = promise;
 		try { return await promise; }
+		catch ( error ) {
+			if ( ! signal?.aborted ) this.connectionDiagnostics.recordTransportFailure( this.rendezvous ? 'webrtc' : 'websocket', error );
+			throw error;
+		}
 		finally { if ( this.socketPromise === promise ) this.socketPromise = null; }
 	}
 
@@ -1087,14 +1123,20 @@ export class WorldConnector {
 		const send = async range => {
 			const requestHeaders = { ...regionHeaders };
 			if ( range !== undefined ) requestHeaders.Range = range;
-			const reply = await this.#request( {
-				type: 'region.get', regionMethod: method, regionPath: url.pathname,
-				regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
-			}, { signal, directOnly: true } );
-			const responseHeaders = reply.regionHeaders === undefined ? {} : reply.regionHeaders;
-			invariant( reply.type === 'region.response' && reply.worldId === this.worldId && Number.isInteger( reply.regionStatus ) && reply.regionStatus >= 200 && reply.regionStatus <= 599 && responseHeaders && typeof responseHeaders === 'object' && ! Array.isArray( responseHeaders ) && typeof reply.regionBody === 'string', 'Worldd returned an invalid dynamic region response' );
-			const body = decodeBase64( reply.regionBody );
-			return new Response( [ 204, 304 ].includes( reply.regionStatus ) ? null : body, { status: reply.regionStatus, headers: responseHeaders } );
+			try {
+				const reply = await this.#request( {
+					type: 'region.get', regionMethod: method, regionPath: url.pathname,
+					regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
+				}, { signal, directOnly: true } );
+				const responseHeaders = reply.regionHeaders === undefined ? {} : reply.regionHeaders;
+				invariant( reply.type === 'region.response' && reply.worldId === this.worldId && Number.isInteger( reply.regionStatus ) && reply.regionStatus >= 200 && reply.regionStatus <= 599 && responseHeaders && typeof responseHeaders === 'object' && ! Array.isArray( responseHeaders ) && typeof reply.regionBody === 'string', 'Worldd returned an invalid dynamic region response' );
+				const body = decodeBase64( reply.regionBody );
+				this.connectionDiagnostics.recordTransfer( 'worldd', body.byteLength );
+				return new Response( [ 204, 304 ].includes( reply.regionStatus ) ? null : body, { status: reply.regionStatus, headers: responseHeaders } );
+			} catch ( error ) {
+				if ( ! signal?.aborted ) this.connectionDiagnostics.recordTransferFailure( 'worldd', error );
+				throw error;
+			}
 		};
 		const rangeValue = regionHeaders.Range;
 		if ( method !== 'GET' || rangeValue && ! /^bytes=\d+-\d+$/.test( rangeValue ) ) return send();

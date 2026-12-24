@@ -210,7 +210,7 @@ async function parseByteRangeResponse( response ) {
 }
 
 export class LocalRegionConnector {
-	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, createWorldConnector = options => new WorldConnector( options ) } ) {
+	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, onConnectionTransfer = null, onConnectionTransferFailure = null, createWorldConnector = options => new WorldConnector( options ) } ) {
 		this.localOnly = ! remoteRequest;
 		this.presenceEnabled = Boolean( worldId );
 		this.dynamicRegions = true;
@@ -233,6 +233,8 @@ export class LocalRegionConnector {
 		this.zeroTierGateway = zeroTierGateway;
 		this.zeroTierNodeRecord = zeroTierNodeRecord;
 		this.remoteRequest = remoteRequest;
+		this.onConnectionTransfer = typeof onConnectionTransfer === 'function' ? onConnectionTransfer : null;
+		this.onConnectionTransferFailure = typeof onConnectionTransferFailure === 'function' ? onConnectionTransferFailure : null;
 		this.regionTransport = null;
 		this.ownerManifest = ownerManifest;
 		this.directory = directory;
@@ -1069,7 +1071,13 @@ export class LocalRegionConnector {
 	}
 
 	async #loadPublicCDNAsset( asset, signal, cachePriorityRank, cacheAssetId = asset.id ) {
-		const bytes = await fetchWorldAssetFromCDN( asset, { signal } );
+		let bytes;
+		try { bytes = await fetchWorldAssetFromCDN( asset, { signal } ); }
+		catch ( error ) {
+			this.onConnectionTransferFailure?.( 'cdn', error );
+			throw error;
+		}
+		this.onConnectionTransfer?.( 'cdn', bytes.byteLength );
 		this.#persistDiskEntries( [ { assetId: cacheAssetId, bytes, digest: asset.id.slice( 'sha256:'.length ), priorityRank: cachePriorityRank } ], 'local-region shared CDN asset' );
 		if ( asset.kind === 'glb' || asset.kind === 'model/gltf-binary' ) this.#registerExternalTextureAssets( cacheAssetId, bytes );
 		return bytes;

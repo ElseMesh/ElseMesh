@@ -1898,6 +1898,7 @@ export class UI {
 		this.onPanelToggle = null; // ( open )
 		this.onHelpToggle = null; // ( open )
 		this.worldExperience = null;
+		this.connectionDiagnosticsProvider = null;
 		// Opening the panel exits pointer lock so the cursor can reach it.
 		this.releasePointerOnPanel = true;
 
@@ -2182,11 +2183,14 @@ export class UI {
 			const b = h( 'button', 'em-icon-btn', { type: 'button', 'aria-label': tip, 'data-tip': tip, html: icon( name ) } );
 			b.addEventListener( 'click', fn );
 			actions.append( b );
+			return b;
 
 		};
 
 		action( 'viewfinder', 'Photo mode (P)', () => this.setPhotoMode( true ) );
 		action( 'help', 'Controls (F1)', () => this.toggleHelp() );
+		this.connectionDiagnosticsButton = action( 'info', 'Download connection report', () => this.#downloadConnectionDiagnostics() );
+		this.connectionDiagnosticsButton.hidden = true;
 		action( 'chevrons-right', 'Collapse (H)', () => this.togglePanel( false ) );
 		head.append( actions );
 
@@ -2226,6 +2230,28 @@ export class UI {
 
 		this.root.append( rail, panel );
 
+	}
+
+	setConnectionDiagnosticsProvider( provider ) {
+		this.connectionDiagnosticsProvider = typeof provider === 'function' ? provider : null;
+		if ( this.connectionDiagnosticsButton ) this.connectionDiagnosticsButton.hidden = ! this.connectionDiagnosticsProvider;
+	}
+
+	#downloadConnectionDiagnostics() {
+		let report;
+		try { report = this.connectionDiagnosticsProvider?.(); } catch { report = null; }
+		if ( ! report ) {
+			this.toast( 'Connection report is not available yet' );
+			return;
+		}
+		const blob = new Blob( [ `${JSON.stringify( report, null, 2 )}\n` ], { type: 'application/json' } );
+		const url = URL.createObjectURL( blob );
+		const link = document.createElement( 'a' );
+		link.href = url;
+		link.download = 'elsemesh-connection-diagnostics.json';
+		link.click();
+		setTimeout( () => URL.revokeObjectURL( url ), 1000 );
+		this.toast( 'Connection report downloaded' );
 	}
 
 	_buildHelp() {

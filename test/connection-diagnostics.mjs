@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { ConnectionDiagnostics } from '../src/network/ConnectionDiagnostics.js';
+
+const diagnostics = new ConnectionDiagnostics();
+const failed = diagnostics.startAttempt( 'raw-hostname-and-invite-secret' );
+diagnostics.finishAttempt( failed, { success: false, error: Object.assign( new Error( 'invite=do-not-export-me' ), { code: 'raw-secret-code' } ) } );
+const selected = diagnostics.startAttempt( 'private-zerotier' );
+diagnostics.recordTransport( 'webrtc' );
+diagnostics.finishAttempt( selected, { success: true, gatewayDataPolicy: 'world-data' } );
+diagnostics.recordTransfer( 'cdn', 1024 );
+diagnostics.recordTransfer( 'worldd', 256 );
+diagnostics.recordTransferFailure( 'cdn', new Error( 'Authorization: secret-token' ) );
+diagnostics.recordTransfer( 'raw-url', 9999 );
+
+const snapshot = diagnostics.snapshot();
+assert.equal( snapshot.protocol, 'elsemesh.connection-diagnostics/1' );
+assert.equal( snapshot.selected.route, 'private-zerotier' );
+assert.equal( snapshot.selected.transport, 'webrtc' );
+assert.equal( snapshot.selected.gatewayDataPolicy, 'world-data' );
+assert.ok( snapshot.selected.setupMs >= 0 );
+assert.deepEqual( snapshot.transfers.bytes, { cdn: 1024, worldd: 256 } );
+assert.deepEqual( snapshot.transfers.failures, { cdn: 1, worldd: 0 } );
+assert.equal( snapshot.events[ 1 ].reason, 'request-failed' );
+const exported = JSON.stringify( snapshot );
+assert.equal( exported.includes( 'do-not-export-me' ), false, 'error messages must not enter the exported diagnostic' );
+assert.equal( exported.includes( 'secret-token' ), false, 'credentials must not enter the exported diagnostic' );
+assert.equal( exported.includes( 'raw-hostname' ), false, 'route names must be fixed redacted categories' );
+
+for ( let index = 0; index < 100; index ++ ) diagnostics.recordTransportFailure( 'webtransport', new Error( 'opaque' ) );
+assert.equal( diagnostics.snapshot().events.length, 64, 'diagnostic history is bounded' );
+console.log( 'connection diagnostics retain only bounded route categories, safe failure codes, timings, and byte totals' );

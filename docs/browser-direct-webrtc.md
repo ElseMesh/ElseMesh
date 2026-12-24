@@ -146,12 +146,17 @@ not make a browser join the overlay.
   bound to the selected world and PeerConnection. It is not a bearer token.
 - Do not report a direct connection until ICE reaches `connected` or
   `completed` and a request/reply round trip succeeds.
-- **TODO — 15% done — connection-path diagnostics:** the signed
+- **TODO — 55% done — connection-path diagnostics:** the signed
   `gatewayDataPolicy` defaults to `control-only`; the client blocks static
-  asset fallback over that path and shows the reason in connection help.
-  Still expose the selected data path, attempts, failure reasons, setup time,
-  and transferred bytes in a redacted exportable client log. Never include
-  invite codes, account tokens, or credentials.
+  asset fallback over that path and shows the reason in connection help. The
+  browser now keeps a bounded client-side report with selected route category,
+  transport, gateway data policy, provider attempts, safe failure categories,
+  setup time, and CDN/worldd content-byte totals. The report can be downloaded
+  from Settings and does not include invite codes, account tokens, provider
+  IDs, hostnames, raw error messages, or credentials. Verify the control and
+  error report flow visually in a live browser, exercise it on Flip7, and
+  decide whether protocol framing bytes are needed beyond verified content
+  bytes and transfer outcomes.
 - When a rendezvous answers but direct ICE cannot establish the world-data
   channel, show an actionable fallback for the shared ElseMesh ZeroTier
   network. Also show it when the public WebSocket path cannot be opened and the

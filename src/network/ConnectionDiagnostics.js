@@ -1,0 +1,90 @@
+const ROUTES = new Set( [ 'invite-gateway', 'private-zerotier', 'signed-provider', 'directory-provider', 'rendezvous' ] );
+const TRANSPORTS = new Set( [ 'webrtc', 'webtransport', 'websocket' ] );
+const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd' ] );
+const FAILURE_REASONS = new Set( [ 'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE' ] );
+const MAX_EVENTS = 64;
+
+export function connectionFailureReason( error ) {
+	if ( error?.name === 'AbortError' ) return 'aborted';
+	const candidate = error?.reason || error?.code;
+	return FAILURE_REASONS.has( candidate ) ? candidate : 'request-failed';
+}
+
+export class ConnectionDiagnostics {
+	constructor() {
+		this.startedAt = performance.now();
+		this.events = [];
+		this.selectedRoute = null;
+		this.transport = null;
+		this.gatewayDataPolicy = 'control-only';
+		this.setupMs = null;
+		this.transferBytes = { cdn: 0, worldd: 0 };
+		this.transferFailures = { cdn: 0, worldd: 0 };
+	}
+
+	#event( event ) {
+		this.events.push( { atMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ), ...event } );
+		if ( this.events.length > MAX_EVENTS ) this.events.splice( 0, this.events.length - MAX_EVENTS );
+	}
+
+	startAttempt( route ) {
+		const safeRoute = ROUTES.has( route ) ? route : 'signed-provider';
+		const startedAt = performance.now();
+		this.#event( { type: 'route-attempt', route: safeRoute, result: 'started' } );
+		return { route: safeRoute, startedAt };
+	}
+
+	finishAttempt( attempt, { success, error, gatewayDataPolicy = 'control-only' } = {} ) {
+		if ( ! attempt || ! ROUTES.has( attempt.route ) ) return;
+		const result = success ? 'connected' : 'failed';
+		const event = { type: 'route-attempt', route: attempt.route, result, elapsedMs: Math.round( Math.max( 0, performance.now() - attempt.startedAt ) ) };
+		if ( ! success ) event.reason = connectionFailureReason( error );
+		this.#event( event );
+		if ( success ) {
+			this.selectedRoute = attempt.route;
+			this.gatewayDataPolicy = gatewayDataPolicy === 'world-data' ? 'world-data' : 'control-only';
+			this.setupMs ??= Math.round( Math.max( 0, performance.now() - this.startedAt ) );
+		}
+	}
+
+	recordTransport( transport ) {
+		if ( ! TRANSPORTS.has( transport ) || this.transport === transport ) return;
+		this.transport = transport;
+		this.#event( { type: 'transport-selected', transport } );
+	}
+
+	recordTransportFailure( transport, error ) {
+		if ( ! TRANSPORTS.has( transport ) ) return;
+		this.#event( { type: 'transport-failed', transport, reason: connectionFailureReason( error ) } );
+	}
+
+	recordTransfer( source, bytes ) {
+		if ( ! TRANSFER_SOURCES.has( source ) || ! Number.isSafeInteger( bytes ) || bytes < 0 ) return;
+		this.transferBytes[ source ] += bytes;
+		this.#event( { type: 'transfer', source, bytes } );
+	}
+
+	recordTransferFailure( source, error ) {
+		if ( ! TRANSFER_SOURCES.has( source ) ) return;
+		this.transferFailures[ source ] ++;
+		this.#event( { type: 'transfer-failed', source, reason: connectionFailureReason( error ) } );
+	}
+
+	snapshot() {
+		return {
+			protocol: 'elsemesh.connection-diagnostics/1',
+			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
+			selected: this.selectedRoute ? {
+				route: this.selectedRoute,
+				transport: this.transport,
+				gatewayDataPolicy: this.gatewayDataPolicy,
+				setupMs: this.setupMs,
+			} : null,
+			transfers: {
+				bytes: { ...this.transferBytes },
+				failures: { ...this.transferFailures },
+			},
+			events: this.events.map( event => ( { ...event } ) ),
+		};
+	}
+}

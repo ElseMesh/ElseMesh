@@ -366,6 +366,8 @@ export class App {
 						zeroTierNodeId: routeConnector.zeroTierNodeId, zeroTierNetworkId: routeConnector.zeroTierNetworkId,
 						zeroTierGateway: routeConnector.zeroTierGateway, zeroTierNodeRecord: routeConnector.zeroTierNodeRecord,
 						ownerManifest: manifest, remoteRequest: ( input, options ) => routeConnector.requestRegionProvider( input, options ),
+						onConnectionTransfer: ( source, bytes ) => routeConnector.recordConnectionTransfer( source, bytes ),
+						onConnectionTransferFailure: ( source, error ) => routeConnector.recordConnectionTransferFailure( source, error ),
 					} );
 					try {
 						const dynamicManifest = await connector.getManifest();

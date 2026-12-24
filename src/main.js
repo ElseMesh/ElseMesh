@@ -125,6 +125,7 @@ const app = new App( {
 } );
 app.hud = ui;
 window.__ui = ui;
+if ( inviteLink && ! inviteLink.localProvider ) ui.setConnectionDiagnosticsProvider( () => app.worldConnector?.getConnectionDiagnostics?.() || null );
 
 function reportConnection() {
 	if ( ! globalThis.crypto?.randomUUID || ! navigator.sendBeacon ) return;
