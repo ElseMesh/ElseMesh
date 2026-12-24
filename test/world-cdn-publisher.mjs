@@ -151,7 +151,7 @@ try {
 	], { encoding: 'utf8', env: { ...process.env, ELSEMESH_TEST_UPLOAD_MARKER: failureMarker } } );
 	assert.notEqual( failedPublish.status, 0, 'a failed R2 upload must fail the publishing command' );
 	await assert.rejects( readFile( failedReceiptPath ), { code: 'ENOENT' }, 'a partial upload must not produce a worldd publication receipt' );
-	console.log( 'CDN publisher validates owner-signed assets for immutable R2 and static-origin publication' );
+	console.log( 'CDN publisher validates owner-signed assets for immutable R2, static-origin, and Cloudflare Pages publication' );
 } finally {
 	await rm( directory, { recursive: true, force: true } );
 }
