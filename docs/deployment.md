@@ -242,12 +242,12 @@ Browser home/visit preferences are origin-local. Preferences saved on the old
 
 ### Personal home world and ZeroTier identity
 
-A bare visit to `https://elsemesh.org/` starts the built-in Example
-Island. A user can open a hosted invite, then choose **Set as home** in the
-World picker; the client stores that invite in this browser's local storage and
-redirects later bare visits to it. An explicit `?worldId=...` invite or
-`?example=1` takes precedence over the saved home. This preference is local to
-the current browser and Pages origin, not a server-side account setting.
+A bare visit to `https://elsemesh.org/` starts the built-in Example Island.
+Invite and portal links open their selected world directly, and `?example=1`
+selects the built-in island explicitly. The current app does not show a world
+picker or a **Set as home** control. A validated home route, if already stored
+in the browser profile, is local to that browser and Pages origin rather than
+a server-side account setting.
 
 The `nodeId` query argument is a **libp2p PeerID**, not a ZeroTier node ID.
 ZeroTier's stable 10-hex node ID identifies the daemon's overlay identity; it

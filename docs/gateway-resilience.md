@@ -59,10 +59,10 @@ private gateway once, then connects directly to the provider's public
 HTTPS/WSS gateway. A visitor without ZeroTier can use that public fallback;
 ZeroTier is not required. An invite without a ZeroTier locator tries its
 explicit HTTPS/WSS provider pairs, then resolves `worldId` through
-`worldResolver`. A bare 10-character ZeroTier ID in the world picker is a
-convenience for known overlay users and uses `worldResolver`; if that node
-advertises several worlds, provide a ThruHold ID too. The client verifies the
-same signed ThruHold manifest whichever route succeeds. Up to eight explicit
+`worldResolver`. The client has no world picker accepting a bare ZeroTier
+NodeID; a NodeID is not a world identity and is not included in an invite. An
+invite or portal supplies the stable WorldID, and the client verifies the same
+owner-signed manifest whichever provider route succeeds. Up to eight explicit
 candidates are accepted. Secure pages reject arbitrary HTTP/WS gateways; the
 separate ZeroTier gateway field accepts only IPv4 literals from the shared
 ElseMesh `172.22.0.0/16` range and is subject to browser Local Network Access
