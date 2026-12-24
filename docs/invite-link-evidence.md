@@ -335,3 +335,14 @@ as did the browser-side `test/world-launcher.mjs` and
 checks cover admission denial and route behavior. The account-client protocol
 test and a full production browser build also passed. A live browser invite to
 a loopback-only daemon is intentionally not claimed as supported or verified.
+
+## Fresh invite prepared for Flip7
+
+On 2026-12-24, the supervised gateway was active. Its public health and signed
+node-record endpoints returned HTTP 200, and an unauthenticated manifest
+request returned HTTP 401. A fresh player-6 bearer invite was created with the
+current ZeroTier locator `172.22.251.0:42901` and an HTTPS Quick Tunnel route;
+its stored expiry is 2026-12-25 16:01:10 UTC. The invite URL and bearer secret
+are intentionally not recorded here. This prepares the user-side Flip7 check;
+browser admission, the route through Pi3, and complete scene loading remain
+unverified. The Quick Tunnel is transport only; no CDN assets were published.
