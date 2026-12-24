@@ -67,6 +67,7 @@ try {
 	const [ first, second ] = await Promise.all( outputs.map( output => readFile( path.join( root, output ) ) ) );
 	assert.deepEqual( first, second, 'generic manifest conversion is byte deterministic' );
 	const manifest = JSON.parse( first );
+	assert.equal( manifest.discoverable, false, 'a new world remains outside public discovery unless the owner explicitly opts in' );
 	assert.deepEqual( manifest.components, source.components, 'component envelope and opaque data survive conversion unchanged' );
 	assert.deepEqual( manifest.avatarOptions, source.avatarOptions, 'world-authored registered avatar options survive source-to-manifest conversion' );
 	assert.deepEqual( manifest.entryPoints, source.entryPoints, 'entry points retain their selected avatar option reference' );
