@@ -209,7 +209,7 @@ func TestDirectoryRejectsUntrustedWorldClaims(t *testing.T) {
 		"issuedAt": now.Unix(), "expiresAt": now.Add(time.Hour).Unix(),
 	}, owner)
 	if _, _, err := validateAnnouncement(announcement{Node: nodeRecord, Manifest: privateManifest}, now); err != nil {
-		t.Fatalf("private world route could not be registered for invite resolution: %v", err)
+		t.Fatalf("invite-only world route could not be registered for invite resolution: %v", err)
 	}
 	store := &directory{path: filepath.Join(t.TempDir(), "providers.json"), entries: make(map[string]provider)}
 	body, err := json.Marshal(announcement{Node: nodeRecord, Manifest: privateManifest})
@@ -219,7 +219,7 @@ func TestDirectoryRejectsUntrustedWorldClaims(t *testing.T) {
 	announcementResponse := httptest.NewRecorder()
 	store.handleAnnounce(announcementResponse, httptest.NewRequest(http.MethodPost, "/v1/announce", bytes.NewReader(body)))
 	if announcementResponse.Code != http.StatusAccepted {
-		t.Fatalf("directory rejected private world's invite route: %d %s", announcementResponse.Code, announcementResponse.Body.String())
+		t.Fatalf("directory rejected invite-only world's route: %d %s", announcementResponse.Code, announcementResponse.Body.String())
 	}
 	lookup := httptest.NewRecorder()
 	store.handleWorld(lookup, httptest.NewRequest(http.MethodGet, "/v1/worlds/elsemesh:private", nil))

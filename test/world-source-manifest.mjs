@@ -80,7 +80,7 @@ try {
 	assert.throws( () => execFileSync( process.execPath, [
 		'tools/world-source-to-manifest.mjs', '--source', path.join( root, 'world-source.json' ),
 		'--owner', 'owner-peer', '--assets', assetsPath, '--out', cdnOutput, '--cdn-base-url', 'https://assets.example.net/shared-content',
-	], { stdio: 'pipe' } ), error => error.stderr.toString().includes( 'private world cannot set --cdn-base-url' ), 'private is the default and blocks accidental public publication' );
+	], { stdio: 'pipe' } ), error => error.stderr.toString().includes( 'Private asset delivery cannot set --cdn-base-url' ), 'private asset delivery is the default and blocks accidental public publication' );
 	source.contentDelivery = { mode: 'hybrid', publicAssetIds: [ assetId ] };
 	await writeFile( path.join( root, 'world-source.json' ), JSON.stringify( source ) );
 	execFileSync( process.execPath, [

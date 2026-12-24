@@ -14,7 +14,7 @@ dedicated browser Workers and do not receive renderer objects.
 
 World repositories are independent Git repositories checked out beneath the
 local `worlds/` directory. That directory is ignored by the ElseMesh engine
-repository, so world content and private world names do not become engine
+repository, so world content and world-specific names do not become engine
 history. Clone each required world repository there. A world owner may select a
 default package at build time with `ELSEMESH_DEFAULT_WORLD_DIR`, pointing at
 one of those directories. ElseMesh loads the conventional

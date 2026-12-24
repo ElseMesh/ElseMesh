@@ -328,9 +328,9 @@ export class App {
 		}
 		if ( ! worldLink && ! this.worldPackage ) {
 			this.loadingExperience = null;
-			this.loadingTitle = 'Private world';
+			this.loadingTitle = 'Admission required';
 			globalThis.__ui?.setLoadingPresentation( this.loadingTitle, this.loadingExperience );
-			const error = new Error( 'Open an invite link to enter this private world.' );
+			const error = new Error( 'Open an invite link or enter through an accepted portal to access this world.' );
 			error.code = 'WORLD_INVITE_REQUIRED';
 			throw error;
 		}

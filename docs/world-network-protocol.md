@@ -124,9 +124,9 @@ record. `worldd` stores only a SHA-256 verifier with the player number,
 expiration, revocation state, optional world-scoped provider subject, and the
 fingerprint of a browser key linked to that verified identity. The default
 ticket lifetime is 24 hours; an owner may choose a shorter period but cannot
-extend it. Every hosted world is private from startup; there is no
-public-by-default mode. `worldd` gates manifest, package, region and
-presence requests behind an issued capability. During its 24-hour lifetime,
+extend it. Every hosted world requires admission from startup. `worldd` gates
+manifest, package, region and presence requests behind an issued capability.
+During its 24-hour lifetime,
 the bearer ticket itself authorizes admission and package delivery. After
 expiry, `worldd` requires the verified identity bound to the claim or a fresh
 challenge signed by the browser key already linked to that identity; an
@@ -176,7 +176,7 @@ The compact-ticket redesign is **85% done**: `worldd --new-world-id` creates
 the chosen fixed-width ID, and `i3-` bearer tickets now encode that ID, the
 optional private locator, player number, owner pin, and bearer secret. Browser
 parsing tries the private route first and retains WorldID resolver fallback.
-The local `directoryd` now accepts route records for private worlds and returns
+The local `directoryd` now accepts route records for invite-only worlds and returns
 only signed provider records from WorldID lookup. A world registers this route
 only after its first invite has been created; the registration persists after
 the bearer ticket expires. The Cloudflare Worker accepts non-discoverable world

@@ -95,7 +95,7 @@ node tools/portal-link.mjs export \
   --gateway https://alice.example --node-id ALICE_NODE_PEER_ID
 ```
 
-Use the actual reachable gateway and PeerID; omit those two options when discovery is sufficient. `--side back` exports the independently configured back route instead. Send the JSON file to the destination owner through your chosen messaging/file-sharing channel. It uses the data-only `elsemesh.portal-link/1` protocol and carries world IDs, source portal ID/side, source entry frame, intended destination exit frame and optional source provider. It carries no signing keys, publication authority, scripts, or permission grants, and is not an invitation token granting access to a private world.
+Use the actual reachable gateway and PeerID; omit those two options when discovery is sufficient. `--side back` exports the independently configured back route instead. Send the JSON file to the destination owner through your chosen messaging/file-sharing channel. It uses the data-only `elsemesh.portal-link/1` protocol and carries world IDs, source portal ID/side, source entry frame, intended destination exit frame and optional source provider. It carries no signing keys, publication authority, scripts, or permission grants, and is not an invitation token or destination admission proof.
 
 Bob imports it against his exact source snapshot:
 

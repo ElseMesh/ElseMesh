@@ -1026,7 +1026,7 @@ func TestInviteOnlyWorldPublishesResolverRouteWithoutPublicDiscovery(t *testing.
 		}
 		var payload worldManifest
 		if err := json.Unmarshal(document.Payload, &payload); err != nil || payload.Discoverable {
-			http.Error(w, "private-world manifest was changed", http.StatusBadRequest)
+			http.Error(w, "non-discoverable manifest was changed", http.StatusBadRequest)
 			return
 		}
 		select {
@@ -1052,16 +1052,16 @@ func TestInviteOnlyWorldPublishesResolverRouteWithoutPublicDiscovery(t *testing.
 	}()
 	select {
 	case <-publisherDone:
-		t.Fatal("private-world resolver publisher stopped before sending its route")
+		t.Fatal("invite-only resolver publisher stopped before sending its route")
 	case <-announced:
 	case <-time.After(5 * time.Second):
-		t.Fatal("private-world resolver publisher did not register its route")
+		t.Fatal("invite-only resolver publisher did not register its route")
 	}
 	cancel()
 	select {
 	case <-publisherDone:
 	case <-time.After(time.Second):
-		t.Fatal("private-world resolver publisher did not stop after cancellation")
+		t.Fatal("invite-only resolver publisher did not stop after cancellation")
 	}
 }
 

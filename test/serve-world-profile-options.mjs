@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseArguments } from '../tools/serve-world-profile.mjs';
+import { manifestDiscoverabilityArguments, parseArguments } from '../tools/serve-world-profile.mjs';
 
 const options = parseArguments( [
 	'--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'forest-2',
@@ -18,10 +18,13 @@ assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir'
 assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--source', 'world.json' ] ), /supplied together/ );
 assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--directory-url', 'https://thruhold.org' ] ), /requires --public-gateway or --rendezvous/ );
 assert.equal( parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--directory-url', 'https://thruhold.org', '--rendezvous' ] )[ '--rendezvous' ], true, 'a signaling-only provider can be announced without a public data gateway' );
+assert.equal( parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--directory-url', 'https://thruhold.org', '--public-gateway', 'https://world.example', '--discoverable', 'false' ] )[ '--discoverable' ], 'false', 'resolver route publishing does not require public discovery' );
+assert.deepEqual( manifestDiscoverabilityArguments( parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--directory-url', 'https://thruhold.org', '--public-gateway', 'https://world.example' ] ) ), [], 'resolver configuration does not silently opt a new world into public discovery' );
+assert.deepEqual( manifestDiscoverabilityArguments( parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--discoverable', 'false' ] ) ), [ '--discoverable', 'false' ] );
+assert.deepEqual( manifestDiscoverabilityArguments( parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--discoverable', 'true' ] ) ), [ '--discoverable', 'true' ] );
 assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--rendezvous' ] ), /requires --directory-url/ );
 assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--discoverable', 'yes' ] ), /discoverable must/ );
 assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--dht-mode', 'peer' ] ), /dht-mode must/ );
-assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--directory-url', 'https://thruhold.org', '--public-gateway', 'https://world.example', '--discoverable', 'false' ] ), /cannot be combined/ );
 assert.throws( () => parseArguments( [ '--worldd', '/bin/worldd', '--worlds-dir', '/tmp/worlds', '--profile', 'ok', '--p2p-port', '65536' ] ), /p2p-port/ );
 
 console.log( 'world profile hosting options passed' );

@@ -104,12 +104,12 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	if me.Code != http.StatusOK {
 		t.Fatalf("authenticated account lookup status %d: %s", me.Code, me.Body.String())
 	}
-	identity := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Aprivate-world", http.MethodGet, "", "Bearer "+sessionResult.SessionToken, nil)
+	identity := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Ainvite-world", http.MethodGet, "", "Bearer "+sessionResult.SessionToken, nil)
 	if identity.Code != http.StatusOK {
 		t.Fatalf("authenticated world identity status %d: %s", identity.Code, identity.Body.String())
 	}
 	var firstIdentity worldIdentityResponse
-	if err := json.Unmarshal(identity.Body.Bytes(), &firstIdentity); err != nil || firstIdentity.WorldID != "elsemesh:private-world" || !strings.HasPrefix(firstIdentity.Subject, "sha256:") {
+	if err := json.Unmarshal(identity.Body.Bytes(), &firstIdentity); err != nil || firstIdentity.WorldID != "elsemesh:invite-world" || !strings.HasPrefix(firstIdentity.Subject, "sha256:") {
 		t.Fatalf("invalid scoped world identity %+v: %v", firstIdentity, err)
 	}
 	wantEmailHash, err := worldidentity.Hash(firstIdentity.WorldID, worldidentity.Identifier{Provider: "google", Kind: "email", Value: "friend@example.com"})
@@ -129,7 +129,7 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	if err := json.Unmarshal(unverifiedResponse.Body.Bytes(), &unverifiedSession); err != nil {
 		t.Fatal(err)
 	}
-	unverifiedIdentityResponse := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Aprivate-world", http.MethodGet, "", "Bearer "+unverifiedSession.SessionToken, nil)
+	unverifiedIdentityResponse := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Ainvite-world", http.MethodGet, "", "Bearer "+unverifiedSession.SessionToken, nil)
 	var unverifiedIdentity worldIdentityResponse
 	if unverifiedIdentityResponse.Code != http.StatusOK || json.Unmarshal(unverifiedIdentityResponse.Body.Bytes(), &unverifiedIdentity) != nil || len(unverifiedIdentity.Identifiers) != 1 {
 		t.Fatalf("unverified Google email was exposed as a provider match: status=%d identity=%+v", unverifiedIdentityResponse.Code, unverifiedIdentity)
@@ -139,7 +139,7 @@ func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	if otherWorld.Code != http.StatusOK || json.Unmarshal(otherWorld.Body.Bytes(), &secondIdentity) != nil || secondIdentity.Subject == firstIdentity.Subject {
 		t.Fatalf("world identity was not scoped to its audience: first=%+v second=%+v", firstIdentity, secondIdentity)
 	}
-	if unauthenticated := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Aprivate-world", http.MethodGet, "", "", nil); unauthenticated.Code != http.StatusUnauthorized {
+	if unauthenticated := doRequest(t, server.URL+"/api/world-identity?worldId=elsemesh%3Ainvite-world", http.MethodGet, "", "", nil); unauthenticated.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated world identity status = %d, want 401", unauthenticated.Code)
 	}
 	// The same challenge cannot establish a second session.

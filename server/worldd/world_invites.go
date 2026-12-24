@@ -340,10 +340,10 @@ func encodeWorldInviteTicket(ticket worldInviteTicket) (string, error) {
 	if ticket.PrivateIPv4 != "" {
 		address = net.ParseIP(ticket.PrivateIPv4).To4()
 		if address == nil || address[0] != 172 || address[1] != 22 || address[2] == 0 && address[3] == 0 || address[2] == 255 && address[3] == 255 || ticket.Port == 0 {
-			return "", errors.New("invalid private world invite locator")
+			return "", errors.New("invalid private-address invite locator")
 		}
 	} else if ticket.Port != 0 {
-		return "", errors.New("invalid private world invite locator")
+		return "", errors.New("invalid private-address invite locator")
 	}
 	payload := make([]byte, worldInviteTicketBytes)
 	payload[0] = 1 // bearer ticket mode
@@ -763,7 +763,7 @@ func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInv
 				return errors.New("world invite store is invalid")
 			}
 			// Old bearer tickets are intentionally invalidated when the new
-			// protocol is first read. Private-world enforcement is independent
+			// protocol is first read. Invite admission is independent
 			// of this persisted invite data.
 			store = worldInviteStore{Protocol: worldInviteProtocol, Invites: map[string]worldInviteRecord{}, Claims: map[string]worldInviteRecord{}, VisitorIdentities: map[string]worldVisitorIdentityRecord{}}
 		}

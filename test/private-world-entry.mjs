@@ -21,11 +21,11 @@ const app = new App( {
 
 await assert.rejects( app.init(), error => {
 	assert.equal( error.code, 'WORLD_INVITE_REQUIRED' );
-	assert.equal( error.message, 'Open an invite link to enter this private world.' );
+	assert.equal( error.message, 'Open an invite link or enter through an accepted portal to access this world.' );
 	return true;
 } );
-assert.deepEqual( presentations, [ { title: 'Private world', experience: null } ] );
+assert.deepEqual( presentations, [ { title: 'Admission required', experience: null } ] );
 assert.equal( providersLoaded, false, 'a page without an invite or configured default world does not load world content' );
 assert.equal( app.engine, undefined, 'a private landing page does not initialize the renderer' );
 
-console.log( 'unconfigured public entry requires an invite without initializing a world' );
+console.log( 'unconfigured world entry requires admission without initializing a world' );

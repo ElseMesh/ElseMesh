@@ -44,9 +44,12 @@ export function parseArguments( argv ) {
 	if ( options[ '--directory-url' ] && ! options[ '--public-gateway' ] && ! options[ '--rendezvous' ] ) throw new Error( '--directory-url requires --public-gateway or --rendezvous' );
 	if ( options[ '--rendezvous' ] && ! options[ '--directory-url' ] ) throw new Error( '--rendezvous requires --directory-url' );
 	if ( options[ '--discoverable' ] && ! [ 'true', 'false' ].includes( options[ '--discoverable' ] ) ) throw new Error( '--discoverable must be true or false' );
-	if ( options[ '--directory-url' ] && options[ '--discoverable' ] === 'false' ) throw new Error( '--directory-url cannot be combined with --discoverable false' );
 	if ( options[ '--dht-mode' ] && ! [ 'auto', 'client', 'server' ].includes( options[ '--dht-mode' ] ) ) throw new Error( '--dht-mode must be auto, client, or server' );
 	return options;
+}
+
+export function manifestDiscoverabilityArguments( options ) {
+	return options[ '--discoverable' ] === undefined ? [] : [ '--discoverable', options[ '--discoverable' ] ];
 }
 
 function run( command, args, options = {} ) {
@@ -86,8 +89,7 @@ async function serve( options ) {
 			const signedPath = path.join( tempDir, 'world.signed.json' );
 			const source = JSON.parse( await readFile( sourcePath, 'utf8' ) );
 			const converterArgs = [ path.join( repositoryRoot, 'tools/world-source-to-manifest.mjs' ), '--source', sourcePath, '--owner', peerId, '--assets', assetsPath, '--out', unsignedPath ];
-			const discoverable = options[ '--directory-url' ] ? 'true' : options[ '--discoverable' ];
-			if ( discoverable ) converterArgs.push( '--discoverable', discoverable );
+			converterArgs.push( ...manifestDiscoverabilityArguments( options ) );
 			run( process.execPath, converterArgs );
 			run( worldd, worlddArgs( options, [ '--sign-manifest', unsignedPath, '--manifest-out', signedPath ] ) );
 			run( worldd, worlddArgs( options, [ '--manifest', signedPath, '--verify-package', assetsPath, '--world-name', source.title ] ) );

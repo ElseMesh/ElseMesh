@@ -115,7 +115,7 @@ func presenceTestSpawnCandidates() [][]float64 {
 	return [][]float64{{0, 1.38, 8}, {0.6, 1.38, 8}, {-0.6, 1.38, 8}, {0, 1.38, 8.6}}
 }
 
-func TestPrivateWorldDeniesContentBeforeInviteAdmission(t *testing.T) {
+func TestWorldDeniesContentBeforeInviteAdmission(t *testing.T) {
 	d := &daemon{world: worldManifest{WorldID: "elsemesh:private-content-test"}}
 	for _, requestType := range []string{"manifest.get", "asset.get", "role-revocations.get", "region.get"} {
 		t.Run(requestType, func(t *testing.T) {

@@ -167,8 +167,9 @@ hostname hides changes to the owner's public IP, so those do not require a
 resolver write. The invite's ticket expiry and any host-grant expiry remain
 independent from the provider locator.
 
-Hosted worlds are private by default. `worldd` requires an invite content
-capability before returning a manifest or asset, and requires recognized
+All hosted worlds require invite or verified portal admission. `worldd`
+requires an invite content capability before returning a manifest or asset,
+and requires recognized
 identity before admitting gameplay presence. A plain world URL or a route
 record cannot unlock content. Signed portal admission is implemented in source:
 the destination verifies the source-session grant, reciprocal route, owner pin,
@@ -179,12 +180,12 @@ and [trusted-neighbor identity introduction](world-network-protocol.md#trusted-n
 
 GitHub Pages serves the app files; it does not resolve a changing world
 address. The configured HTTPS resolver looks up the ticket's stable WorldID
-and returns current signed provider records only. Private worlds may publish
-these route records for invite resolution even when public discovery is off,
+and returns current signed provider records only. Worlds may publish
+invite-only route records for WorldID invite resolution even when public discovery is off,
 but only after the first invite is created. `worldd` persists that registration
 state and refreshes the route before its 30-day resolver expiry. A running
 daemon publishes within about one second of invite creation; an offline daemon
-publishes when it next starts. The deployed Worker accepts private route
+publishes when it next starts. The deployed Worker accepts invite-only route
 records for exact WorldID lookup and omits them from broader ZeroTier NodeID
 discovery; live lookup verified that behavior. The lookup does not return the
 manifest, and `worldd` still gates all world content on admission. For ordinary browser visitors, use a

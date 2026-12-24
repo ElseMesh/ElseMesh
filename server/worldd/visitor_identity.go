@@ -66,8 +66,8 @@ func (d *daemon) revokeInviteBearerCapabilities(claimKey string) {
 }
 
 func (d *daemon) inviteProtectionEnabled() bool {
-	// Every hosted world is private by default. A missing invite store must
-	// never turn a world into a public content server.
+	// Every hosted world requires invite or portal admission. A missing invite
+	// store must never turn a world into an unauthenticated content server.
 	return true
 }
 

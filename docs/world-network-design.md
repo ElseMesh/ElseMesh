@@ -842,10 +842,13 @@ URL is a short root URL such as `https://elsemesh.org/#invite=<opaque-ticket>`. 
 including expiry, revocation, replay, and account requirements. A player
 number or route claim supplied separately by the browser is not authority. A
 path-form URL may be supported as an alias. The compact ticket work below is a
-roadmap item (**40% done**: the 8-byte ID generator and `i3-` ticket encoding
-exist, and local `directoryd` resolves private worlds by ID without returning
-their manifests; production Worker support and live browser flow remain
-unverified).
+roadmap item (**85% done**: the 8-byte ID generator and `i3-` ticket encoding
+exist, and local `directoryd` plus the deployed Worker resolve invite-only
+worlds by known WorldID without returning manifests. The Worker supports
+non-discoverable announcements and omits them from ZeroTier NodeID lookup.
+The public-only pi3 browser completed admission and loaded manifest and dynamic
+region responses through a signed public gateway. Live resolver fallback and
+the optional private locator still need independent browser verification).
 
 #### Compact route-first ticket roadmap
 
@@ -966,9 +969,9 @@ Facebook, Google, and Telegram, linked through a verified account key. IP
 addresses, including ZeroTier addresses, are routing
 information, not account identity. An invitation without a provable static
 identity is single-use. Reuse, inactivity expiry, revocation, and replay
-protection are enforced by durable admission state. Hosted worlds are private
-by default and require an invite or destination-approved portal handoff. The
-invitation is separate from account roles and does not replace owner-signed
+protection are enforced by durable admission state. Every hosted world requires
+an invite or destination-approved portal handoff. The invitation is separate
+from account roles and does not replace owner-signed
 manifest/provider validation.
 
 An invitation can allow Facebook, Google, Telegram, or any selected subset of

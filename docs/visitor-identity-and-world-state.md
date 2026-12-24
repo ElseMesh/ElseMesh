@@ -196,8 +196,8 @@ profile or persist gameplay state across sessions. A visitor admitted by a
 valid invite or verified portal may remain a guest without linking an external
 account; a bare world URL does not grant guest access.
 
-Every hosted world is private by default. `worldd` requires a valid
-24-hour invite content capability before returning the signed
+Every hosted world requires invite or verified portal admission. `worldd`
+requires a valid 24-hour invite content capability before returning the signed
 manifest, package chunks, role state, dynamic regions, or presence. During its
 validity window, bearer-issued content capabilities, including those attached
 to an active presence, expire at the ticket's original deadline; presence
@@ -497,7 +497,7 @@ Provider-specific matching rules:
   See [Telegram Login](https://core.telegram.org/bots/telegram-login).
 
 Pre-registered contact identifiers and the provider subjects learned after a
-successful match are private world/account data. Do not place them in the
+successful match are account data. Do not place them in the
 invite URL or expose them when reporting an unknown identity.
 
 After authentication, the visitor must be asked which one of their verified
@@ -594,8 +594,8 @@ and retain replay/revocation state only as long as required by policy.
 **Implementation gap:** trusted-neighbor identity introductions, signed
 cross-world account assertions, destination known-player records, and
 no-reprompt portal handoff are design requirements only. Current portal
-presence carries no verified account identity between worlds. Because hosted
-worlds are private by default, a portal route alone does not grant access:
+presence carries no verified account identity between worlds. A portal route
+alone does not grant access:
 until the handoff is implemented, a destination must reject manifest, asset,
 and presence requests that lack a valid invite or other recognized admission.
 

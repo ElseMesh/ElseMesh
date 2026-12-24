@@ -221,7 +221,7 @@ func run() error {
 	webTransportCert := flag.String("webtransport-tls-cert", "", "TLS certificate for the optional WebTransport listener")
 	webTransportKey := flag.String("webtransport-tls-key", "", "TLS private key for the optional WebTransport listener")
 	publicGateway := flag.String("public-gateway", "", "public HTTPS/WSS gateway origin included in signed node records")
-	directoryURL := flag.String("directory-url", "", "optional HTTPS resolver URL; publishes this private world's route after its first invite is created")
+	directoryURL := flag.String("directory-url", "", "optional HTTPS resolver URL; publishes this world's route after its first invite is created")
 	rendezvous := flag.Bool("rendezvous", false, "connect to the directory's signaling-only WebRTC rendezvous (requires embedded ZeroTier and --directory-url)")
 	var allowedBrowserOriginsFlags stringFlags
 	var webrtcSTUNServers stringFlags
