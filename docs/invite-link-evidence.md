@@ -1,0 +1,157 @@
+# Invite link verification notes
+
+This document records dated implementation and runtime observations for the
+invite-link work. These are point-in-time results, not current-state guarantees;
+rerun checks before relying on live service or device state.
+
+## Gateway exposure and service checks
+
+On 2026-12-24, unauthenticated probes found `worldd`, `accountd`, the region
+provider, and cloudflared's metrics listener bound to loopback. The supervised
+public Quick Tunnel forwarded to the `worldd` gateway, not directly to
+`accountd`. The pre-admission node record returned route identity but no
+manifest. Public health returned 200; manifest and fake asset requests returned
+401; invalid lookup returned 400; provider configuration returned public client
+settings; `/api/me` returned 401; and an allowed-origin account challenge
+returned 200. A Pi3 `/api/provider-config` check showed Google, Facebook, and
+Telegram client IDs without secret fields; this did not verify provider sign-in.
+Direct HTTP `/v1/` provider routes were not registered when a public gateway,
+directory, or ZeroTier route was configured. The provider's loopback descriptor
+returned 200 while public `worldd` `/v1/descriptor` returned 404, leaving
+dynamic-region data on the authenticated gateway path. Local `GET
+/api/world/proposals` returned 405; public requests to that route timed out or
+reset once through the Quick Tunnel. The deployed `worldd` revision `4c256318`
+returned 401 for unauthenticated manifest and fake-asset requests locally and
+through the public tunnel. This was an application-gateway review, not a full
+audit of unrelated host services.
+
+A follow-up found Tailscale Funnel forwarding only `/` to
+`http://127.0.0.1:45465`. Pi3 probes returned 200 for health and node record,
+401 for manifest, fake asset, and `/api/me`, 404 for role revocations, 200 for
+provider configuration, 400 for malformed lookup IDs, and 405 for GET proposals.
+A syntactically valid but unknown WorldID returned 200 with no providers. The
+host socket table showed wildcard TCP listeners on ports 3127–3130, 9935, and
+9993, plus UDP on 9935. Bounded TCP checks from Pi3 to the host's public egress
+address did not connect to those TCP ports; this covers only that path and time,
+not UDP or other networks. Process ownership was unavailable through the
+checked `ss`/`lsof` view, and the live nftables ruleset could not be read without
+a sudo password. The purpose of those listeners and current firewall state
+therefore remained unverified.
+
+An audit found that an admitted browser could fetch the complete signed
+role-revocation document, which may contain stable account-key fingerprints and
+is not needed by the browser. Source revision `b64c2887` removed the public HTTP
+read; `worldd` node synchronization remains on authenticated libp2p. The
+ZeroTier-enabled build was installed and the supervised service restarted. The
+installed `worldd` and `libzt.so` matched the build. Local probes returned
+health 200, manifest 401, and role-revocation GET 404; Pi3 observed the same
+statuses through Tailscale Funnel and Cloudflare Quick Tunnel. The focused Go
+test was updated but not run. This closed the browser read exposure at that
+revision, not the broader host firewall and unrelated-service audit.
+
+## Rate-limit and proposal checks
+
+A public Funnel probe showed that changing client-supplied `X-Forwarded-For`
+values created fresh rate-limit identities for loopback-proxied requests: 59 of
+61 invalid lookup requests returned 400, none returned 429, and two timed out.
+Revision `e783f2ee` made `worldd` and `accountd` ignore forwarding headers when
+their socket peer is loopback and use bounded aggregate proxy buckets instead;
+direct socket peers retain per-IP limits. Focused regression tests passed in
+the external build tree. After installation, a 601-request local gateway probe
+with distinct spoofed forwarding addresses returned 578 invalid-WorldID 400
+responses and 23 rate-limit 429 responses; earlier requests had already
+consumed part of the shared minute window. Pi3 observed expected unauthenticated
+Funnel statuses, but a 601-attempt public threshold probe was inconclusive due
+to 502 responses, client URL errors, and timeouts. Direct TCP probes from Pi3 to
+the host's public address timed out on ports 22, 80, 443, 5900, 12345,
+3127–3130, 9935, 9993, 41641, 37126, 45465, 39102, and 42901. This is evidence
+for that path and time only; UDP and other networks were not covered.
+
+Source review found that owner proposal intake read up to 16 MiB per request
+before checking the account signature and had no request-rate limit. Revision
+`07657173` added a six-submission-per-minute cap before reading each proposal
+body; direct peers are keyed by socket address and loopback proxies share the
+aggregate key. Focused proposal and gateway tests passed from the external build
+tree. After installation, seven POSTs from Pi3 through Tailscale Funnel with
+distinct spoofed `X-Forwarded-For` values returned six invalid-submission 403
+responses followed by 429, confirming the cap runs before body validation and
+the header cannot bypass it.
+
+## Browser and transport checks
+
+On 2026-12-14, a public-only Chromium client on Pi3 established WSS through
+Tailscale Funnel and direct ICE/WebRTC without ZeroTier, passed the visitor
+challenge and invite admission, fetched the signed manifest and dynamic-region
+responses, and received a presence acknowledgement. This did not verify a
+human-operated phone, provider sign-in, a complete scene, or ZeroTier-origin
+identity binding.
+
+On 2026-12-23, Flip7's ZeroTier route report showed the default IPv4 route
+through Pi3 at `192.168.194.3`; a read-only public-egress check returned the
+same address from Flip7 and Pi3. This verified the configured egress route, but
+not invite loading in a browser. An isolated scrcpy run failed while pushing
+its server over ADB, before a virtual display was created. ADB later
+reconnected, but Flip7 reported 2% battery and no active charger, so another
+browser attempt was stopped. On 2026-12-24, host ADB again listed no connected
+device and the configured Termux SSH route failed before opening a shell. No
+virtual display or invite attempt was made.
+
+On 2026-12-24, browser cell-index requests were changed to ask for a compact
+collision-coverage boolean. `worldd` obtains the provider-wide collision
+inventory internally, computes the summary fail-closed, and strips the
+inventory and diagnostic paths before returning selected cells. Browser
+requests cannot set provider-only inventory or CDN-publication flags. Focused
+browser, provider, and `worldd` tests passed; full selected-region streaming and
+live rendering remained open.
+
+On 2026-12-14, a same-LAN phone reported `invalid entry-region selection` before
+a provider rebuild and `worldd` restart refreshed the pinned descriptor with
+valid entry-region IDs. This was a provider-descriptor failure, not evidence
+about public reachability. From Pi3 outside the tailnet, isolated Chromium 92
+used a disposable one-hour invite, reached the world-authored entry and avatar
+choices, then reported connected ICE and began loading visible base models
+(`11 / 252` after about 11 minutes). The full scene did not render, and the
+nominated ICE candidate pair was not captured. Temporary invite material,
+browser profile, and SSH DevTools forward were removed. This verified public
+invite entry and the start of dynamic-region delivery, not a completed playable
+scene.
+
+A later isolated Chromium 92 session on Pi3 opened the active 24-hour invite
+with `default_public_interface_only` ICE policy. The browser displayed the
+private-route choice; **Continue over the internet** reached the signed
+entry-room loading screen. Progress reached 11% at 30 seconds and 16% at 60
+seconds, then remained at 16% through 120 seconds. This verified the invite
+page and public-route choice, not a connected gameplay session, selected ICE
+pair, or completed scene.
+
+A diagnostic run with `regionDiagnostics=1` remained at 7% for 90 seconds after
+choosing the public route. Chromium captured a WSS signaling handshake and
+frames; the page logged that this gateway is `control-only` and asset bytes
+require a direct WebRTC data channel or available CDN. WebAssembly code
+generation was disallowed and movement switched to JavaScript. This identified
+an asset-transport blocker for that run, not a successful data-channel
+connection or completed scene.
+
+A later Pi3 run instrumented `RTCPeerConnection` and used the public-only ICE
+policy. After the visitor chose the public route, the page reported that direct
+UDP could not be established and displayed shared ZeroTier onboarding with
+instructions to retry using the private route or a network that permits UDP.
+The peer connection was closed before stats were collected; there was no
+selected candidate pair or gameplay session. This verified direct-UDP failure
+detection and onboarding on that Pi3 path, not connection after joining
+ZeroTier, the Flip7 route through Pi3, or a completed scene.
+
+Authenticated ZeroTier NodeID binding is implemented for accepted overlay TCP
+connections: libzt attaches the authenticated origin to the accepted socket,
+and `worldd` reads it from server-owned connection context before binding the
+world-scoped identity. Focused tests and the ZeroTier-enabled build passed for
+that work; public TCP/HTTPS connections do not carry a ZeroTier identity.
+
+## CDN exporter check
+
+On 2026-12-24, the provider CDN exporter rejected the active local provider
+because its catalog exceeded the previous 2,048-region cap. The limit was
+increased to 16,384, the live provider catalog was within that bound, and a
+regression test exercised a larger catalog without fetching payload bytes. This
+removed the tooling rejection; no assets were exported, published, or
+live-verified, so the shared CDN gate remained open.
