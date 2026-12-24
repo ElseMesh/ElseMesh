@@ -8,6 +8,7 @@ const MAX_ASSET_BYTES = 300 * 1024 * 1024;
 const MAX_JSON_BYTES = 32 * 1024 * 1024;
 const MAX_REGION_COUNT = 16_384;
 const BATCH_SIZE = 64;
+const CELL_INDEX_PAGE_SIZE = 512;
 
 function parseOptions( argv ) {
 	const options = {};
@@ -129,13 +130,22 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 	if ( regionIDs.some( id => typeof id !== 'string' || ! /^[0-9a-f]{64}$/.test( id ) ) || new Set( regionIDs ).size !== regionIDs.length ) throw new Error( 'Provider returned invalid or duplicate region IDs' );
 	const assets = new Map();
 	for ( const regionID of regionIDs ) {
-		const indexURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );
-		indexURL.searchParams.set( 'size', String( cellSize ) );
-		indexURL.searchParams.set( 'sourceInventory', '0' );
-		const fullIndex = await fetchJSON( fetchImpl, indexURL, undefined, revisions );
-		if ( fullIndex?.sourceRevision !== sourceRevision || fullIndex.cellSizeMeters !== cellSize || ! Array.isArray( fullIndex.cells ) || fullIndex.cells.length > 50_000 ) throw new Error( `Provider returned an invalid cell catalog for region ${regionID}` );
-		const coordinates = fullIndex.cells.map( cell => [ cell?.x, cell?.y, cell?.z ] );
-		if ( coordinates.some( values => values.some( value => ! Number.isSafeInteger( value ) ) ) ) throw new Error( `Provider returned invalid cell coordinates for region ${regionID}` );
+		const coordinates = [];
+		for ( let offset = 0; ; offset += CELL_INDEX_PAGE_SIZE ) {
+			const indexURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );
+			indexURL.searchParams.set( 'size', String( cellSize ) );
+			indexURL.searchParams.set( 'sourceInventory', '0' );
+			indexURL.searchParams.set( 'indexOnly', '1' );
+			indexURL.searchParams.set( 'offset', String( offset ) );
+			indexURL.searchParams.set( 'limit', String( CELL_INDEX_PAGE_SIZE ) );
+			const page = await fetchJSON( fetchImpl, indexURL, undefined, revisions );
+			if ( page?.sourceRevision !== sourceRevision || page.cellSizeMeters !== cellSize || ! Array.isArray( page.cells ) || page.cells.length > CELL_INDEX_PAGE_SIZE ) throw new Error( `Provider returned an invalid cell-index page for region ${regionID}` );
+			const pageCoordinates = page.cells.map( cell => [ cell?.x, cell?.y, cell?.z ] );
+			if ( pageCoordinates.some( values => values.some( value => ! Number.isSafeInteger( value ) ) ) ) throw new Error( `Provider returned invalid cell coordinates for region ${regionID}` );
+			coordinates.push( ...pageCoordinates );
+			if ( coordinates.length > 50_000 ) throw new Error( `Provider returned too many indexed cells for region ${regionID}` );
+			if ( page.cells.length < CELL_INDEX_PAGE_SIZE ) break;
+		}
 		for ( let offset = 0; offset < coordinates.length; offset += BATCH_SIZE ) {
 			const batch = coordinates.slice( offset, offset + BATCH_SIZE );
 			const batchURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );

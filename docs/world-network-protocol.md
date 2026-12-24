@@ -467,7 +467,9 @@ region, `worldd` asks the provider for its complete collision source inventory,
 computes whether all required sources were indexed, and strips that inventory
 and its diagnostic paths before responding. Missing or malformed inventory
 produces `false`. Later batches omit the summary. Browser requests cannot set
-the provider-only `sourceInventory` or `payloadAssets` flags.
+the provider-only `sourceInventory`, `payloadAssets`, or paged `indexOnly`
+flags; owner export tools use compact bounded index pages directly against a
+loopback provider.
 
 The selection policy is world-authored and private to `worldd`:
 bounded spatial zones map to IDs already present in the provider's authorized

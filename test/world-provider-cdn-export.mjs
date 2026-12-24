@@ -15,6 +15,7 @@ try {
 	const sourceRevision = 'source-revision-test';
 	const cacheRevision = 'source-revision-test:converter-test';
 	const regionID = 'a'.repeat( 64 );
+	const indexedCells = Array.from( { length: 513 }, ( _, x ) => ( { x, y: 1, z: 2 } ) );
 	const requests = [];
 	const provider = async ( url, init = {} ) => {
 		const parsed = new URL( url );
@@ -29,12 +30,20 @@ try {
 			entrySelection: { previewRegion: { cellSizeMeters: 16 } },
 		} ), { headers } );
 		if ( parsed.pathname === '/v1/regions' ) return new Response( JSON.stringify( { sourceRevision, regions: [ { id: regionID } ] } ), { headers } );
-		if ( parsed.pathname === `/v1/regions/${regionID}/cells` && ! parsed.searchParams.has( 'cell' ) ) return new Response( JSON.stringify( {
-			sourceRevision, cellSizeMeters: 16, cells: [ { x: 0, y: 1, z: 2 } ],
-		} ), { headers } );
-		if ( parsed.pathname === `/v1/regions/${regionID}/cells` && parsed.searchParams.get( 'payloadAssets' ) === '1' ) return new Response( JSON.stringify( {
-			sourceRevision, cellSizeMeters: 16, cells: [ { x: 0, y: 1, z: 2, payloadAssets: [ { payload: 'visual', id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ] } ],
-		} ), { headers } );
+		if ( parsed.pathname === `/v1/regions/${regionID}/cells` && parsed.searchParams.get( 'indexOnly' ) === '1' ) {
+			const offset = Number( parsed.searchParams.get( 'offset' ) );
+			const limit = Number( parsed.searchParams.get( 'limit' ) );
+			return new Response( JSON.stringify( {
+				sourceRevision, cellSizeMeters: 16, cells: indexedCells.slice( offset, offset + limit ),
+			} ), { headers } );
+		}
+		if ( parsed.pathname === `/v1/regions/${regionID}/cells` && parsed.searchParams.get( 'payloadAssets' ) === '1' ) {
+			const cells = parsed.searchParams.getAll( 'cell' ).map( value => {
+				const [ x, y, z ] = value.split( ',' ).map( Number );
+				return { x, y, z, payloadAssets: x === 512 ? [ { payload: 'visual', id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ] : [] };
+			} );
+			return new Response( JSON.stringify( { sourceRevision, cellSizeMeters: 16, cells } ), { headers } );
+		}
 		if ( parsed.pathname === `/v1/regions/${regionID}/leases` && init.method === 'POST' ) return new Response( JSON.stringify( { leaseId: '0123456789abcdef' } ), { headers } );
 		if ( parsed.pathname === `/v1/regions/${regionID}` ) return new Response( payload, { headers } );
 		if ( parsed.pathname === '/v1/leases/0123456789abcdef/release' ) return new Response( null, { status: 204, headers } );
@@ -50,6 +59,7 @@ try {
 	assert.deepEqual( await readFile( path.join( assetsDirectory, digest ) ), payload );
 	assert.deepEqual( JSON.parse( await readFile( inventoryFile, 'utf8' ) ), inventory );
 	assert.ok( requests.some( request => request.url.searchParams.get( 'payloadAssets' ) === '1' ) );
+	assert.deepEqual( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' ).map( request => request.url.searchParams.get( 'offset' ) ), [ '0', '512' ], 'the exporter pages a cell index without exposing a total count' );
 	assert.ok( requests.some( request => request.method === 'POST' && request.url.pathname.endsWith( '/release' ) ) );
 	const staleProvider = async ( url, init ) => {
 		const response = await provider( url, init );
