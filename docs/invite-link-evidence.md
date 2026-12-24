@@ -434,3 +434,9 @@ Tunnel health and signed node-record endpoints both returned HTTP 200. This
 confirms public gateway reachability from Pi3's normal uplink, but Pi3 is not
 a ZeroTier-free client at this time. No network membership was changed, and
 no invite bearer was sent to Pi3. The Flip7/Pi3 route test remains pending.
+
+At 2026-12-24 17:09 UTC, the actual Player 7 URL was parsed locally and its
+ticket WorldID and owner pin were matched against the live signed node record;
+the signed public gateway also matched the URL. This read-only preflight did
+not send an admission message or consume the invite. A metadata-only check
+afterward confirmed that the ticket remained unclaimed and unexpired.
