@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign as signBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectWorldCDNAssets, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
+import { collectWorldCDNAssets, publishWorldCDNAssetsToDirectory, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
 import { worldAssetCDNURL } from '../src/network/WorldAssetCDN.js';
 
 function base58( bytes ) {
@@ -104,7 +104,7 @@ try {
 	const publishedInventoryPath = path.join( directory, 'published-cdn-assets.json' );
 	const publish = spawnSync( process.execPath, [ publisherScript,
 		'--manifest', manifestPath, '--assets', assetsDirectory, '--bucket', 'shared-world-assets', '--cdn-base-url', cdnBaseURL,
-		'--generated-inventory', generatedInventoryPath, '--upload', '--published-inventory', publishedInventoryPath, '--wrangler', successWrangler,
+		'--generated-inventory', generatedInventoryPath, '--publish', '--published-inventory', publishedInventoryPath, '--wrangler', successWrangler,
 	], { encoding: 'utf8' } );
 	assert.equal( publish.status, 0, publish.stderr || publish.stdout );
 	const publishedInventory = JSON.parse( await readFile( publishedInventoryPath, 'utf8' ) );
@@ -113,13 +113,29 @@ try {
 	assert.equal( publishedInventory.sourceRevision, generatedInventory.sourceRevision );
 	assert.equal( publishedInventory.cacheRevision, generatedInventory.cacheRevision );
 	assert.equal( publishedInventory.assets.length, 2, 'published receipt lists only objects in the upload plan' );
+	const staticDirectory = path.join( directory, 'static-origin' );
+	await publishWorldCDNAssetsToDirectory( generatedPlan, staticDirectory );
+	const staticAssetPath = path.join( staticDirectory, 'public', 'sha256', generatedDigest );
+	assert.deepEqual( await readFile( staticAssetPath ), generatedBytes, 'static publication writes the content-addressed bytes below the signed URL path' );
+	assert.equal( ( await stat( staticAssetPath ) ).mode & 0o777, 0o644, 'published static files are readable by a web server' );
+	await publishWorldCDNAssetsToDirectory( generatedPlan, staticDirectory );
+	await assert.rejects( publishWorldCDNAssetsToDirectory( [ { ...generatedPlan[ 0 ], objectPath: '../outside' } ], staticDirectory ), /unsafe/i, 'publication rejects path traversal' );
+	const staticReceiptPath = path.join( directory, 'static-published-cdn-assets.json' );
+	const publishStatic = spawnSync( process.execPath, [ publisherScript,
+		'--manifest', manifestPath, '--assets', assetsDirectory, '--output-dir', staticDirectory, '--cdn-base-url', cdnBaseURL,
+		'--generated-inventory', generatedInventoryPath, '--publish', '--published-inventory', staticReceiptPath,
+	], { encoding: 'utf8' } );
+	assert.equal( publishStatic.status, 0, publishStatic.stderr || publishStatic.stdout );
+	assert.equal( JSON.parse( await readFile( staticReceiptPath, 'utf8' ) ).assets.length, 2, 'static publication emits the same worldd receipt after staging all files' );
+	await writeFile( staticAssetPath, 'corrupted immutable content' );
+	await assert.rejects( publishWorldCDNAssetsToDirectory( generatedPlan, staticDirectory ), /not the expected immutable asset/, 'static publication refuses to silently replace a corrupted digest path' );
 	const failureMarker = path.join( directory, 'wrangler-first-upload-complete' );
 	const failingWrangler = path.join( directory, 'wrangler-fails-second-upload' );
 	await writeFile( failingWrangler, `#!/usr/bin/env node\nconst { existsSync, writeFileSync } = require( 'node:fs' );\nconst marker = process.env.ELSEMESH_TEST_UPLOAD_MARKER;\nif ( existsSync( marker ) ) process.exit( 23 );\nwriteFileSync( marker, 'uploaded-one' );\n`, { mode: 0o700 } );
 	const failedReceiptPath = path.join( directory, 'failed-published-cdn-assets.json' );
 	const failedPublish = spawnSync( process.execPath, [ publisherScript,
 		'--manifest', manifestPath, '--assets', assetsDirectory, '--bucket', 'shared-world-assets', '--cdn-base-url', cdnBaseURL,
-		'--generated-inventory', generatedInventoryPath, '--upload', '--published-inventory', failedReceiptPath, '--wrangler', failingWrangler,
+		'--generated-inventory', generatedInventoryPath, '--publish', '--published-inventory', failedReceiptPath, '--wrangler', failingWrangler,
 	], { encoding: 'utf8', env: { ...process.env, ELSEMESH_TEST_UPLOAD_MARKER: failureMarker } } );
 	assert.notEqual( failedPublish.status, 0, 'a failed R2 upload must fail the publishing command' );
 	await assert.rejects( readFile( failedReceiptPath ), { code: 'ENOENT' }, 'a partial upload must not produce a worldd publication receipt' );

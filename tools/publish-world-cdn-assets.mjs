@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,22 +15,24 @@ const REPOSITORY_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.u
 const PINNED_WRANGLER = path.join( REPOSITORY_ROOT, 'cloudflare/world-resolver/node_modules/.bin/wrangler' );
 
 function parseOptions( argv ) {
-	const options = { upload: false };
+	const options = { publish: false };
 	for ( let index = 0; index < argv.length; index ++ ) {
 		const argument = argv[ index ];
-		if ( argument === '--upload' ) { options.upload = true; continue; }
-		if ( ! [ '--manifest', '--assets', '--bucket', '--cdn-base-url', '--wrangler', '--generated-inventory', '--published-inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
+		if ( argument === '--publish' ) { options.publish = true; continue; }
+		if ( ! [ '--manifest', '--assets', '--bucket', '--output-dir', '--cdn-base-url', '--wrangler', '--generated-inventory', '--published-inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
 		const key = argument.slice( 2 );
 		if ( options[ key ] !== undefined ) throw new Error( `Duplicate option: ${argument}` );
 		options[ key ] = argv[ ++ index ];
 	}
-	for ( const key of [ 'manifest', 'assets', 'bucket', 'cdn-base-url' ] ) if ( ! options[ key ] ) throw new Error( `Missing --${key}` );
-	if ( ! /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test( options.bucket ) ) throw new Error( '--bucket must be a valid R2 bucket name' );
+	for ( const key of [ 'manifest', 'assets', 'cdn-base-url' ] ) if ( ! options[ key ] ) throw new Error( `Missing --${key}` );
+	if ( Boolean( options.bucket ) === Boolean( options[ 'output-dir' ] ) ) throw new Error( 'Specify exactly one of --bucket or --output-dir' );
+	if ( options.bucket && ! /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test( options.bucket ) ) throw new Error( '--bucket must be a valid R2 bucket name' );
 	options.manifest = path.resolve( options.manifest );
 	options.assets = path.resolve( options.assets );
+	if ( options[ 'output-dir' ] ) options[ 'output-dir' ] = path.resolve( options[ 'output-dir' ] );
 	if ( options[ 'generated-inventory' ] ) options[ 'generated-inventory' ] = path.resolve( options[ 'generated-inventory' ] );
 	if ( options[ 'published-inventory' ] ) options[ 'published-inventory' ] = path.resolve( options[ 'published-inventory' ] );
-	if ( options[ 'published-inventory' ] && ( ! options.upload || ! options[ 'generated-inventory' ] || options[ 'published-inventory' ] === options[ 'generated-inventory' ] ) ) throw new Error( '--published-inventory requires --upload and a separate --generated-inventory input file' );
+	if ( options[ 'published-inventory' ] && ( ! options.publish || ! options[ 'generated-inventory' ] || options[ 'published-inventory' ] === options[ 'generated-inventory' ] ) ) throw new Error( '--published-inventory requires --publish and a separate --generated-inventory input file' );
 	options.cdnBaseURL = normalizeWorldAssetCDNBase( options[ 'cdn-base-url' ] );
 	options.wrangler = options.wrangler ? path.resolve( options.wrangler ) : process.env.ELSEMESH_WRANGLER || PINNED_WRANGLER;
 	return options;
@@ -52,6 +54,52 @@ function contentType( kind ) {
 
 export function wranglerUploadArguments( bucket, asset ) {
 	return [ 'r2', 'object', 'put', `${bucket}/${asset.objectPath}`, '--file', asset.file, '--remote', '--content-type', asset.contentType, '--cache-control', asset.cacheControl ];
+}
+
+async function ensureDirectoryPath( root, relativePath ) {
+	const segments = relativePath.split( path.sep ).filter( Boolean );
+	let current = root;
+	for ( const segment of segments ) {
+		if ( segment === '.' || segment === '..' ) throw new Error( 'CDN object path contains an unsafe directory segment' );
+		current = path.join( current, segment );
+		try {
+			const info = await lstat( current );
+			if ( ! info.isDirectory() || info.isSymbolicLink() ) throw new Error( `Static output path is not a real directory: ${current}` );
+		} catch ( error ) {
+			if ( error.code !== 'ENOENT' ) throw error;
+			await mkdir( current, { mode: 0o755 } );
+		}
+	}
+	return current;
+}
+
+export async function publishWorldCDNAssetsToDirectory( assets, outputDirectory ) {
+	await mkdir( outputDirectory, { recursive: true, mode: 0o755 } );
+	const rootInfo = await lstat( outputDirectory );
+	if ( ! rootInfo.isDirectory() || rootInfo.isSymbolicLink() ) throw new Error( 'Static output root must be a real directory, not a symlink' );
+	for ( const asset of assets ) {
+		const segments = asset.objectPath.split( '/' );
+		if ( segments.some( segment => ! segment || segment === '.' || segment === '..' || segment.includes( path.sep ) ) ) throw new Error( `CDN object path is unsafe: ${asset.objectPath}` );
+		const parent = await ensureDirectoryPath( outputDirectory, path.dirname( asset.objectPath ) );
+		const destination = path.join( parent, path.basename( asset.objectPath ) );
+		try {
+			const info = await lstat( destination );
+			if ( ! info.isFile() || info.isSymbolicLink() || info.size !== asset.bytes || await hashFile( destination ) !== asset.id.slice( 'sha256:'.length ) ) throw new Error( `Existing static CDN object is not the expected immutable asset: ${destination}` );
+			continue;
+		} catch ( error ) {
+			if ( error.code !== 'ENOENT' ) throw error;
+		}
+		const temporaryFile = `${destination}.${process.pid}.${randomBytes( 6 ).toString( 'hex' )}.tmp`;
+		try {
+			await copyFile( asset.file, temporaryFile );
+			const copiedInfo = await lstat( temporaryFile );
+			if ( copiedInfo.size !== asset.bytes || await hashFile( temporaryFile ) !== asset.id.slice( 'sha256:'.length ) ) throw new Error( `Static CDN copy failed its digest/size check: ${asset.id}` );
+			await chmod( temporaryFile, 0o644 );
+			await rename( temporaryFile, destination );
+		} finally {
+			await rm( temporaryFile, { force: true } );
+		}
+	}
 }
 
 export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBaseURL, generatedInventory = null } ) {
@@ -153,13 +201,18 @@ async function main() {
 	const generatedInventory = options[ 'generated-inventory' ] ? JSON.parse( await readFile( options[ 'generated-inventory' ], 'utf8' ) ) : null;
 	const selectedAssets = await collectWorldCDNAssets( document, { assetsDirectory: options.assets, cdnBaseURL: options.cdnBaseURL, generatedInventory } );
 	const plan = selectedAssets.map( ( { id, kind, bytes, url, objectPath, contentType: type } ) => ( { id, kind, bytes, url, objectPath, contentType: type, cacheControl: CACHE_CONTROL } ) );
-	if ( ! options.upload ) {
-		console.log( JSON.stringify( { mode: 'dry-run', bucket: options.bucket, objects: plan }, null, 2 ) );
+	if ( ! options.publish ) {
+		console.log( JSON.stringify( { mode: 'dry-run', destination: options.bucket ? { type: 'r2', bucket: options.bucket } : { type: 'static-directory', directory: options[ 'output-dir' ] }, objects: plan }, null, 2 ) );
 		return;
 	}
-	for ( const asset of selectedAssets ) {
-		runWrangler( options.wrangler, options.bucket, asset );
-		console.log( `Published ${asset.id} (${asset.bytes} bytes)` );
+	if ( options.bucket ) {
+		for ( const asset of selectedAssets ) {
+			runWrangler( options.wrangler, options.bucket, asset );
+			console.log( `Published ${asset.id} (${asset.bytes} bytes)` );
+		}
+	} else {
+		await publishWorldCDNAssetsToDirectory( selectedAssets, options[ 'output-dir' ] );
+		console.log( `Published ${selectedAssets.length} immutable assets into ${options[ 'output-dir' ]}` );
 	}
 	if ( options[ 'published-inventory' ] ) {
 		await writePublishedInventory( options[ 'published-inventory' ], document, options.cdnBaseURL, generatedInventory, selectedAssets );

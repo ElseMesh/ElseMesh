@@ -286,10 +286,14 @@ only hashes in the owner-signed CDN allowlist. Use
 create the inventory and digest-named files, then pass them to
 `tools/publish-world-cdn-assets.mjs` with `--generated-inventory`. For example:
 `node tools/export-world-provider-cdn-assets.mjs --provider http://127.0.0.1:PORT/ --assets build/cdn-assets --inventory build/generated-assets.json`;
-`node tools/publish-world-cdn-assets.mjs --manifest world.json --assets build/cdn-assets --generated-inventory build/generated-assets.json --bucket shared-world-assets --cdn-base-url https://assets.example.net/worlds --upload --published-inventory /path/to/worldd-data/published-cdn-assets.json`.
+`node tools/publish-world-cdn-assets.mjs --manifest world.json --assets build/cdn-assets --generated-inventory build/generated-assets.json --output-dir /srv/www/assets --cdn-base-url https://assets.example.net/worlds --publish --published-inventory /path/to/worldd-data/published-cdn-assets.json`.
 The exporter pins source and cache revisions, verifies provider response
 headers, and checks each downloaded payload against the provider reference.
-The receipt is written only after every upload succeeds. Tests must cover selected versus
+The publisher can write to R2 or stage the selected immutable objects beneath an
+existing static web root. A static host must serve the signed URL path with
+cross-origin GET access and immutable cache headers. This avoids adding a
+separate storage service but does not guarantee free or edge-cached hosting.
+The receipt is written only after every upload or file copy succeeds. Tests must cover selected versus
 unselected cells, private, hybrid, and public policy, stale provider revisions,
 mismatched digest/size, missing CDN objects, and authorized-provider fallback.
 In particular, a provider response must not make a cell payload public merely

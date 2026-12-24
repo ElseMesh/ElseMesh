@@ -109,7 +109,7 @@ Set `contentDelivery` in the world's source configuration. The default is `{ "mo
 
 For Cloudflare R2, direct egress is currently free, but storage and request operations beyond the monthly Standard-storage free allowances can be billed; the free tier is not a zero-cost guarantee. Cloudflare's documented product spending limits currently cover Workers and Durable Objects, not R2, so they cannot provide a hard R2 cost ceiling. Do not treat an R2 free tier as meeting ElseMesh's no-running-cost target unless the storage and request usage is bounded outside R2. R2's public `r2.dev` endpoint is rate-limited and intended for development. Production use needs an R2 custom domain, which also makes the bucket publicly reachable. Review the current [R2 pricing](https://developers.cloudflare.com/r2/pricing/), [spending limits](https://developers.cloudflare.com/billing/manage/spend-management/), and [public bucket requirements](https://developers.cloudflare.com/r2/buckets/public-buckets/) before creating or enabling a shared bucket.
 
-After signing the manifest and configuring the CDN hostname to serve the matching R2 bucket/prefix, inspect the upload plan:
+After signing the manifest and configuring the asset hostname to serve the matching R2 bucket/prefix or static web root, inspect the publication plan:
 
 ```sh
 node tools/publish-world-cdn-assets.mjs \
@@ -119,9 +119,22 @@ node tools/publish-world-cdn-assets.mjs \
   --cdn-base-url https://assets.example.net/public
 ```
 
-The default is a dry run. Add `--upload` to publish owner-signed manifest assets with an explicit `cdnURL`; it verifies the signature and each local SHA-256 before calling Wrangler `r2 object put` with immutable cache headers. Install the repository's pinned Wrangler with `npm --prefix cloudflare/world-resolver ci` and authenticate the appropriate Cloudflare account first. The bucket and CDN path must match the manifest URL; configure bucket CORS for the ElseMesh site origin separately. This Wrangler path supports objects up to 300 MiB; larger assets need a multipart-capable S3/R2 client.
+The default is a dry run. Add `--publish` to publish owner-signed manifest assets with an explicit `cdnURL`. For R2, keep `--bucket`; the tool verifies the signature and each local SHA-256 before calling Wrangler `r2 object put` with immutable cache headers. Install the repository's pinned Wrangler with `npm --prefix cloudflare/world-resolver ci` and authenticate the appropriate Cloudflare account first. The bucket and CDN path must match the manifest URL; configure bucket CORS for the ElseMesh site origin separately. This Wrangler path supports objects up to 300 MiB; larger assets need a multipart-capable S3/R2 client.
 
-For generated region payloads, first run `tools/export-world-provider-cdn-assets.mjs` against the loopback provider. It writes digest-named files and an inventory pinned to that provider's world, source revision, and cache revision. Then pass `--generated-inventory` to the publisher. Public mode publishes every generated inventory entry; hybrid mode publishes generated hashes only when they are also in the owner-signed asset allowlist. Add `--published-inventory <worldd-data-dir>/published-cdn-assets.json` with `--upload` to write the local receipt only after every upload succeeds. `worldd` loads that receipt at startup and forwards only selected payload hashes listed in it; restart `worldd` after a new upload. A missing or stale receipt leaves authorized provider delivery in place and disables generated CDN references.
+For a no-additional-service-cost route, use an existing static web server or website host. Its document root must map the path in the signed `cdnBaseURL`; for example, if the base is `https://assets.example.net/public`, publish into the directory whose `public/sha256/<digest>` path is served at that URL:
+
+```sh
+node tools/publish-world-cdn-assets.mjs \
+  --manifest ./world.signed.json \
+  --assets /srv/elsemesh/assets \
+  --output-dir /srv/www/assets \
+  --cdn-base-url https://assets.example.net/public \
+  --publish
+```
+
+The static output contains only selected digest-named objects, is safe to rerun, and does not delete old hashes. Configure the web server to allow cross-origin GETs from the ElseMesh site and serve objects with `Cache-Control: public, max-age=31536000, immutable`. This reuses existing hosting capacity; it does not guarantee a free public origin, edge caching, or a request/bandwidth ceiling. Test the final public URL and headers before enabling the delivery mode in a production manifest.
+
+For generated region payloads, first run `tools/export-world-provider-cdn-assets.mjs` against the loopback provider. It writes digest-named files and an inventory pinned to that provider's world, source revision, and cache revision. Then pass `--generated-inventory` to the publisher. Public mode publishes every generated inventory entry; hybrid mode publishes generated hashes only when they are also in the owner-signed asset allowlist. Add `--published-inventory <worldd-data-dir>/published-cdn-assets.json` with `--publish` to write the local receipt only after every R2 upload or static-file copy succeeds. `worldd` loads that receipt at startup and forwards only selected payload hashes listed in it; restart `worldd` after a new publication. A missing or stale receipt leaves authorized provider delivery in place and disables generated CDN references.
 
 World source can reference a shared asset by its existing `sha256:<digest>` ID without copying the file into the world's Git repository. Seed a shared hash-named asset store from one or more checked-in world packages with `node tools/sync-world-asset-store.mjs --store /srv/elsemesh/assets --assets worlds/tidewater/assets --assets worlds/other-world/assets`. The importer verifies every source hash, installs each digest only once, keeps existing valid entries, and rejects corrupt or conflicting bytes; it never deletes from the store or edits a world repository. Point `world-source-to-manifest.mjs --assets` at the shared store, then run `worldd` with `--asset-source` set to that store so the world host can verify and serve the asset. The signed manifest still lists the asset for that world. Keep this store outside source repositories and back it up as world content. CDN publication is a separate opt-in for public assets.
 
