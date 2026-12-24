@@ -16,6 +16,13 @@ ZeroTier locator because the active `worldd` HTTP listener is bound to
 loopback; it exercises the public gateway route, not a direct ZeroTier TCP
 listener. Flip7 browser loading and its Pi3-routed egress remain unverified.
 
+A follow-up 24-hour test invite includes the two-byte `172.22.0.0/16` private
+IPv4 suffix and two-byte `worldd` TCP port in the ticket, plus the public
+gateway fallback. Its signed node-record preflight verified the signature,
+owner pin, WorldID, public gateway, and matching private gateway. The ticket
+remains 47 bytes and contains no ZeroTier network ID or NodeID. Flip7 has not
+yet exercised the direct path or public fallback.
+
 On 2026-12-24, unauthenticated probes found `worldd`, `accountd`, the region
 provider, and cloudflared's metrics listener bound to loopback. The supervised
 public Quick Tunnel forwarded to the `worldd` gateway, not directly to
