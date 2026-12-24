@@ -134,6 +134,18 @@ node tools/publish-world-cdn-assets.mjs \
 
 The static output contains only selected digest-named objects, is safe to rerun, and does not delete old hashes. Configure the web server to allow cross-origin GETs from the ElseMesh site and serve objects with `Cache-Control: public, max-age=31536000, immutable`. This reuses existing hosting capacity; it does not guarantee a free public origin, edge caching, or a request/bandwidth ceiling. Test the final public URL and headers before enabling the delivery mode in a production manifest.
 
+After the static host or R2 objects are deployed, verify the live URLs against the signed manifest before enabling delivery:
+
+```sh
+node tools/verify-world-cdn-assets.mjs \
+  --manifest ./world.signed.json \
+  --assets /srv/elsemesh/assets \
+  --cdn-base-url https://assets.example.net/public \
+  --origin https://elsemesh.org
+```
+
+The verifier requires HTTP 200, CORS permission for the supplied browser origin, `public, immutable` caching with at least a one-year `max-age`, and exact SHA-256 and byte-length matches. It does not publish objects or alter the manifest. Add `--generated-inventory <path>` to include public generated region payloads in the check.
+
 For generated region payloads, first run `tools/export-world-provider-cdn-assets.mjs` against the loopback provider. It writes digest-named files and an inventory pinned to that provider's world, source revision, and cache revision. Then pass `--generated-inventory` to the publisher. Public mode publishes every generated inventory entry; hybrid mode publishes generated hashes only when they are also in the owner-signed asset allowlist. Add `--published-inventory <worldd-data-dir>/published-cdn-assets.json` with `--publish` to write the local receipt only after every R2 upload or static-file copy succeeds. `worldd` loads that receipt at startup and forwards only selected payload hashes listed in it; restart `worldd` after a new publication. A missing or stale receipt leaves authorized provider delivery in place and disables generated CDN references.
 
 World source can reference a shared asset by its existing `sha256:<digest>` ID without copying the file into the world's Git repository. Seed a shared hash-named asset store from one or more checked-in world packages with `node tools/sync-world-asset-store.mjs --store /srv/elsemesh/assets --assets worlds/tidewater/assets --assets worlds/other-world/assets`. The importer verifies every source hash, installs each digest only once, keeps existing valid entries, and rejects corrupt or conflicting bytes; it never deletes from the store or edits a world repository. Point `world-source-to-manifest.mjs --assets` at the shared store, then run `worldd` with `--asset-source` set to that store so the world host can verify and serve the asset. The signed manifest still lists the asset for that world. Keep this store outside source repositories and back it up as world content. CDN publication is a separate opt-in for public assets.
