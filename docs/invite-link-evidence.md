@@ -466,3 +466,12 @@ ticket WorldID and owner pin were matched against the live signed node record;
 the signed public gateway also matched the URL. This read-only preflight did
 not send an admission message or consume the invite. A metadata-only check
 afterward confirmed that the ticket remained unclaimed and unexpired.
+
+At 2026-12-24 17:35 UTC, the full `go test ./worldd -count=1` suite passed
+from the external build tree with host network permissions. Two gateway-limit
+tests had stale loopback fixtures: the live request classifier deliberately
+aggregates loopback-proxied requests under one shared bucket, while the tests
+had filled a separate `127.0.0.1` bucket. The fixtures now fill the actual
+aggregate proxy bucket. Both affected tests and the full suite pass. The first
+unprivileged run also hit sandbox netlink permission failures; no source
+network behavior was changed to accommodate the sandbox.
