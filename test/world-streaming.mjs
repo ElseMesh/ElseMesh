@@ -181,6 +181,9 @@ try {
 	retryConnector.manifest = { assets: [ { id: assetId, bytes: bytes.length } ] };
 	const downloaded = await retryConnector.getAsset( assetId );
 	assert.deepEqual( downloaded, bytes, 'interrupted WebTransport asset chunks recover over WebSocket' );
+	const retryDiagnostics = retryConnector.getConnectionDiagnostics();
+	assert.ok( retryDiagnostics.transfers.serializedMessageBytes.webtransport.sent > 0 && retryDiagnostics.transfers.serializedMessageBytes.webtransport.received > 0, 'WebTransport diagnostics count serialized messages in both directions' );
+	assert.ok( retryDiagnostics.transfers.serializedMessageBytes.websocket.sent > 0 && retryDiagnostics.transfers.serializedMessageBytes.websocket.received > 0, 'WebSocket fallback diagnostics count serialized messages in both directions' );
 	assert.deepEqual( webTransportRequests.filter( ( request ) => request.type === 'asset.get' ).map( ( request ) => request.offset ), [ 0, 3 ], 'WebTransport delivered the first chunk before failing on the second' );
 	assert.deepEqual( webSocketRequests.map( ( request ) => request.offset ), [ 3 ], 'WebSocket retries only the interrupted chunk' );
 	assert.equal( webSocketRequests[ 0 ].requestId, webTransportRequests[ 1 ].requestId, 'transport fallback preserves the original idempotent request id' );

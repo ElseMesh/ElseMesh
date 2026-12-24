@@ -402,14 +402,17 @@ Still open:
   Durable Object. Resolver fallback and its request count remain separate
   paths; measure signaling retry/keepalive counts and test ZeroTier fallback
   before closing this item.
-- **55% done — Connection-path diagnostics:** the client now keeps a bounded,
+- **70% done — Connection-path diagnostics:** the client now keeps a bounded,
   redacted report of selected route/transport, provider attempts, safe failure
-  categories, local-network permission outcome, setup duration, and CDN/worldd
-  content-byte totals. The report can be downloaded from Settings; identifiers,
-  hostnames, raw errors, invite codes, and credentials are omitted. Focused
-  unit/connector tests cover redaction and byte totals. A live visual check on
-  a browser and Flip7, plus
-  protocol-framing byte accounting, remain open.
+  categories, local-network permission outcome, setup duration, decoded
+  CDN/worldd payload bytes, and exact UTF-8 bytes for serialized WebSocket,
+  WebTransport, and WebRTC messages in both directions. Message totals include
+  JSON/base64 overhead but not lower-level WebSocket, TLS, SCTP, QUIC, UDP, or
+  IP framing, which browser APIs do not expose exactly. The report can be
+  downloaded from Settings; identifiers, hostnames, raw errors, invite codes,
+  and credentials are omitted. Focused unit/connector tests cover redaction,
+  message counting, and transport fallback. A live visual check on a browser
+  and Flip7 remains open.
 - **75% done — Shared ZeroTier fallback onboarding:** the loader offers the
   shared ElseMesh network when direct UDP/WebRTC fails or a public route is
   unavailable while a signed private route is available. It includes a

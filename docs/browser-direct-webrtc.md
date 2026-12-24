@@ -146,17 +146,19 @@ not make a browser join the overlay.
   bound to the selected world and PeerConnection. It is not a bearer token.
 - Do not report a direct connection until ICE reaches `connected` or
   `completed` and a request/reply round trip succeeds.
-- **TODO — 55% done — connection-path diagnostics:** the signed
+- **TODO — 70% done — connection-path diagnostics:** the signed
   `gatewayDataPolicy` defaults to `control-only`; the client blocks static
   asset fallback over that path and shows the reason in connection help. The
   browser now keeps a bounded client-side report with selected route category,
   transport, gateway data policy, provider attempts, safe failure categories,
-  local-network permission outcome, setup time, and CDN/worldd content-byte
-  totals. The report can be downloaded from Settings and does not include
-  invite codes, account tokens, provider IDs, hostnames, raw error messages,
-  or credentials. Verify the control and error report flow visually in a live
-  browser, exercise it on Flip7, and decide whether protocol framing bytes are
-  needed beyond verified content bytes and transfer outcomes.
+  local-network permission outcome, setup time, decoded CDN/worldd payload
+  bytes, and exact UTF-8 bytes for serialized WebSocket, WebTransport, and
+  WebRTC messages in both directions. The message totals include JSON/base64
+  overhead, not lower-level WebSocket, TLS, SCTP, QUIC, UDP, or IP framing. The
+  report can be downloaded from Settings and does not include invite codes,
+  account tokens, provider IDs, hostnames, raw error messages, or credentials.
+  Tests cover message counting and transport fallback; verify the report flow
+  visually in a live browser and on Flip7.
 - **TODO — 75% done — shared ZeroTier fallback onboarding:** the loader offers
   the shared ElseMesh network when direct UDP/WebRTC fails or a public route is
   unavailable while a signed private route exists. It shows the network ID,
