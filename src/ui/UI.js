@@ -3616,7 +3616,7 @@ export class UI {
 				heading.textContent = connectionHelp.localNetworkAccessState === 'denied' ? 'Local network access is blocked' : connectionHelp.localNetworkAccessState === 'unavailable' ? 'The private route could not be reached' : connectionHelp.localNetworkAccessState === 'declined' ? 'The private route was skipped' : connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'Could not establish a direct connection';
 				const explanation = document.createElement( 'p' );
 				explanation.textContent = connectionHelp.localNetworkAccessState === 'denied'
-					? 'The browser blocked ElseMesh from reaching the private address in this invite. Allow local network access for elsemesh.org in the browser’s site settings, then reopen the invite. You can also use a network that permits direct UDP or the public route.'
+					? 'The browser blocked ElseMesh from reaching this world’s private address. Allow local network access for elsemesh.org in the browser’s site settings, then reopen the invite. You can also use a network that permits direct UDP or the public route.'
 					: connectionHelp.localNetworkAccessState === 'unavailable'
 						? 'The browser or network could not complete its permission-checked request to the private ZeroTier address. Allow local network access for elsemesh.org in site settings, try a current Chromium browser, or use the public route.'
 						: connectionHelp.localNetworkAccessState === 'declined'
