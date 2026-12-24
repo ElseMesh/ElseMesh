@@ -426,3 +426,11 @@ both `FACEBOOK_APP_SECRET` and `TELEGRAM_CLIENT_SECRET` were mode `0600`; no
 secret values were read. `tools/test_worldd_cloudflared_supervisor.py` passed,
 checking that private credentials are supplied to the supervised accountd
 child and omitted from the supervisor's environment summary.
+
+At 2026-12-24 17:04 UTC, a fresh read-only check on Pi3 found both the
+`modest_henry` and `elsemesh` ZeroTier networks connected. Its route to a
+public Cloudflare address selected Wi-Fi (`wlan0`), and the public Quick
+Tunnel health and signed node-record endpoints both returned HTTP 200. This
+confirms public gateway reachability from Pi3's normal uplink, but Pi3 is not
+a ZeroTier-free client at this time. No network membership was changed, and
+no invite bearer was sent to Pi3. The Flip7/Pi3 route test remains pending.
