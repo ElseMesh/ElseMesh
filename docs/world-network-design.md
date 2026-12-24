@@ -161,11 +161,20 @@ and request ceiling is enforced. A Worker Free front end would fail closed
 after the account's 100,000 requests per day, but that quota is shared across
 the account's Workers, including the resolver, and it does not cap R2 storage.
 That option needs an isolated account or explicit resolver-capacity analysis
-plus a separate storage quota before it can be accepted. GitHub Pages is not
-assumed to be a world content CDN: GitHub caps a published site at 1 GB and
-applies a 100 GB/month soft bandwidth limit. Its free hosting also has
-acceptable-use restrictions for SaaS. If an operator wants to use it for
-small public assets, they must first check the current limits and terms.
+plus a separate storage quota before it can be accepted.
+
+GitHub Pages is not a default world-asset origin. GitHub's current terms say
+Pages is not intended for or allowed as free hosting for sites primarily
+providing software as a service. Pages also limits published sites to 1 GB and
+has a soft 100 GB/month bandwidth limit. The current ElseMesh site must not be
+used to publish world assets unless GitHub confirms that this use is permitted.
+The jsDelivr API documents a 50 MB maximum for GitHub-backed packages, so it
+cannot host the completed multi-gigabyte preview-entry export as one package;
+its terms also prohibit general-purpose file/media hosting. See [GitHub Pages
+terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#pages),
+[GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits),
+[jsDelivr API restrictions](https://github.com/jsdelivr/data.jsdelivr.com), and
+[jsDelivr terms](https://github.com/jsdelivr/jsdelivr/blob/master/Terms%20of%20Use.md).
 
 CDN delivery reduces asset transfer time after the manifest is available; it
 does not make ZeroTier route attempts, Worker lookup, signaling, or worldd
