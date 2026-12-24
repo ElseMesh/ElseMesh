@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -124,6 +127,12 @@ func TestRegionCatalogAndContentAuthorizationUseVisitorSelection(t *testing.T) {
 		t.Fatal("private/default delivery requested public payload metadata from its provider")
 	}
 	gateway.contentDelivery = "public"
+	publishedID := "sha256:" + strings.Repeat("a", 64)
+	gateway.publishedCDNAssets = map[string]assetRef{publishedID: {ID: publishedID, Bytes: 2, Kind: "glb"}}
+	duplicateCellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&cell=0,0,0&size=16&scope=view&sourceInventory=0", nil)
+	if gateway.authorizeRequestedContent(visitor, duplicateCellRequest, 6.2) {
+		t.Fatal("duplicate selected-cell references were accepted")
+	}
 	publicCellRequest := httptest.NewRequest(http.MethodGet, "/v1/regions/next/cells?cell=0,0,0&size=16&scope=view&sourceInventory=0", nil)
 	if !gateway.authorizeRequestedContent(visitor, publicCellRequest, 6.2) || publicCellRequest.URL.Query().Get("payloadAssets") != "1" {
 		t.Fatal("worldd did not request selected-cell payload hashes for public delivery")
@@ -136,6 +145,82 @@ func TestRegionCatalogAndContentAuthorizationUseVisitorSelection(t *testing.T) {
 	if gateway.authorizeRegionCatalogRequest(catalogRequest, &visitor) || gateway.authorizeRequestedContent(visitor, cellRequest, 6.2) {
 		t.Fatal("region remained authorized after it left the visitor's selection")
 	}
+}
+
+func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T) {
+	const worldID = "elsemesh:0123456789abcdef"
+	const sourceRevision = "source-revision-1"
+	const cacheRevision = "source-revision-1:converter-1"
+	const cdnBaseURL = "https://assets.example.net/worlds"
+	assetID := "sha256:" + strings.Repeat("a", 64)
+	otherID := "sha256:" + strings.Repeat("b", 64)
+	manifest := signedDocument{Signature: "owner-signature"}
+	gateway := &regionProviderGateway{sourceRevision: sourceRevision, cacheRevision: cacheRevision}
+	world := worldManifest{WorldID: worldID, ContentDelivery: "public", CDNBaseURL: cdnBaseURL}
+	inventory := publishedCDNInventory{
+		Protocol: "elsemesh.published-assets/1", WorldID: worldID, ManifestSignature: manifest.Signature,
+		CDNBaseURL: cdnBaseURL, SourceRevision: sourceRevision, CacheRevision: cacheRevision,
+		Assets: []publishedCDNAsset{{ID: assetID, Bytes: 2, Kind: "glb"}, {ID: otherID, Bytes: 3, Kind: "glb"}},
+	}
+	filename := filepath.Join(t.TempDir(), publishedCDNInventoryName)
+	raw, err := json.Marshal(inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filename, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadPublishedCDNAssets(filename, world, manifest, gateway)
+	if err != nil || len(loaded) != 2 {
+		t.Fatalf("public published inventory loaded %d assets with error %v", len(loaded), err)
+	}
+	world.ContentDelivery = "hybrid"
+	world.Assets = []assetRef{{ID: assetID, Bytes: 2, Kind: "glb", CDNURL: cdnBaseURL + "/sha256/" + strings.TrimPrefix(assetID, "sha256:")}}
+	loaded, err = loadPublishedCDNAssets(filename, world, manifest, gateway)
+	if err != nil || len(loaded) != 1 || loaded[assetID].Bytes != 2 {
+		t.Fatalf("hybrid published inventory did not intersect the signed allowlist: assets=%v error=%v", loaded, err)
+	}
+	gateway.cacheRevision = "stale-cache"
+	if _, err := loadPublishedCDNAssets(filename, world, manifest, gateway); err == nil {
+		t.Fatal("published inventory from a stale provider cache revision was accepted")
+	}
+	gateway.cacheRevision = cacheRevision
+	if _, err := loadPublishedCDNAssets(filename, world, signedDocument{Signature: "replacement-manifest"}, gateway); err == nil {
+		t.Fatal("published inventory from another signed manifest was accepted")
+	}
+}
+
+func TestFilterPublishedCellPayloadsRemovesUnpublishedReferences(t *testing.T) {
+	allowedID := "sha256:" + strings.Repeat("a", 64)
+	unpublishedID := "sha256:" + strings.Repeat("b", 64)
+	request := httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=0,0,0&payloadAssets=1", nil)
+	body := `{"sourceRevision":"source-1","cellSizeMeters":16,"cells":[{"x":0,"y":0,"z":0,"payloadAssets":[{"payload":"visual","id":"` + allowedID + `","bytes":2,"kind":"glb"},{"payload":"collision","id":"` + unpublishedID + `","bytes":3,"kind":"glb"}]}]}`
+	response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}
+	gateway := &regionProviderGateway{
+		sourceRevision: "source-1", previewRegion: &regionProviderPreviewRegion{CellSizeMeters: 16},
+		publishedCDNAssets: map[string]assetRef{allowedID: {ID: allowedID, Bytes: 2, Kind: "glb"}},
+	}
+	if err := gateway.filterPublishedCellPayloads(response); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Cells []struct {
+			PayloadAssets []selectedCellPayloadAsset `json:"payloadAssets"`
+		} `json:"cells"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Cells) != 1 || len(result.Cells[0].PayloadAssets) != 1 || result.Cells[0].PayloadAssets[0].ID != allowedID {
+		t.Fatalf("published object filter returned %#v", result.Cells)
+	}
+	_ = response.Body.Close()
+	response.Request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=1,0,0&payloadAssets=1", nil)
+	response.Body = io.NopCloser(strings.NewReader(body))
+	if err := gateway.filterPublishedCellPayloads(response); err == nil {
+		t.Fatal("provider payload references for an unrequested cell were accepted")
+	}
+	_ = response.Body.Close()
 }
 
 func makeRegionIDs(count int) []string {

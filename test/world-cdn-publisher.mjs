@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign as signBytes } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { collectWorldCDNAssets, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
+import { collectWorldCDNAssets, writePublishedInventory, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
 import { worldAssetCDNURL } from '../src/network/WorldAssetCDN.js';
 
 function base58( bytes ) {
@@ -76,9 +76,18 @@ try {
 	const generatedPlan = await collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
 	assert.equal( generatedPlan.length, 2, 'public generated payload inventory joins owner-approved static assets at publication time' );
 	assert.equal( generatedPlan[ 1 ].objectPath, `public/sha256/${generatedDigest}` );
-	await assert.rejects( collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL, generatedInventory } ), /requires public content delivery/, 'hybrid worlds cannot publish generated payloads outside the signed asset allowlist' );
+	const hybridPlan = await collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
+	assert.equal( hybridPlan.length, 1, 'hybrid mode does not publish generated payloads outside the signed asset allowlist' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, worldId: 'elsemesh:other-fixture' } } ), /belongs to another world/, 'generated payload inventory must match the signed manifest world' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, assets: [ { ...generatedInventory.assets[ 0 ], bytes: generatedBytes.length + 1 } ] } } ), /wrong file type\/size/, 'generated payload length must match the local immutable object' );
+	const publishedInventoryPath = path.join( directory, 'published-cdn-assets.json' );
+	await writePublishedInventory( publishedInventoryPath, publicManifest, cdnBaseURL, generatedInventory, generatedPlan );
+	const publishedInventory = JSON.parse( await readFile( publishedInventoryPath, 'utf8' ) );
+	assert.equal( publishedInventory.protocol, 'elsemesh.published-assets/1' );
+	assert.equal( publishedInventory.manifestSignature, publicManifest.signature );
+	assert.equal( publishedInventory.sourceRevision, generatedInventory.sourceRevision );
+	assert.equal( publishedInventory.cacheRevision, generatedInventory.cacheRevision );
+	assert.equal( publishedInventory.assets.length, 2, 'published receipt lists only objects in the upload plan' );
 	console.log( 'CDN publisher validates owner-signed assets and generated public inventory before planning immutable R2 uploads' );
 } finally {
 	await rm( directory, { recursive: true, force: true } );

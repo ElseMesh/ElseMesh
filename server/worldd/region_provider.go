@@ -106,26 +106,27 @@ type authoritativeMovementSweepResponse struct {
 }
 
 type regionProviderGateway struct {
-	upstream          *url.URL
-	worldID           string
-	sourceRevision    string
-	cacheRevision     string
-	contentDelivery   string
-	playerCapsule     *playerCapsule
-	previewRegion     *regionProviderPreviewRegion
-	regionIDs         map[string]struct{}
-	selectedRegionIDs map[string]struct{}
-	spatialSelection  []regionProviderSelectionZone
-	portalPositions   map[string]vector3
-	entrySelection    *dynamicRegionProviderDescriptor
-	allowedOrigins    map[string]struct{}
-	regionDiagnostics bool
-	requestSequence   atomic.Uint64
-	proxy             *httputil.ReverseProxy
-	client            *http.Client
-	authorizeContent  func(string) (playerPresence, bool)
-	authorizeMetadata func(string) bool
-	maxMovementSpeed  func(playerPresence) (float64, error)
+	upstream           *url.URL
+	worldID            string
+	sourceRevision     string
+	cacheRevision      string
+	contentDelivery    string
+	publishedCDNAssets map[string]assetRef
+	playerCapsule      *playerCapsule
+	previewRegion      *regionProviderPreviewRegion
+	regionIDs          map[string]struct{}
+	selectedRegionIDs  map[string]struct{}
+	spatialSelection   []regionProviderSelectionZone
+	portalPositions    map[string]vector3
+	entrySelection     *dynamicRegionProviderDescriptor
+	allowedOrigins     map[string]struct{}
+	regionDiagnostics  bool
+	requestSequence    atomic.Uint64
+	proxy              *httputil.ReverseProxy
+	client             *http.Client
+	authorizeContent   func(string) (playerPresence, bool)
+	authorizeMetadata  func(string) bool
+	maxMovementSpeed   func(playerPresence) (float64, error)
 }
 
 type regionVisitorContextKey struct{}
@@ -723,6 +724,11 @@ func (gateway *regionProviderGateway) validateProviderResponse(response *http.Re
 			return errors.New("provider response cache revision does not match the revision pinned at worldd startup")
 		}
 	}
+	if response.Request != nil && strings.HasSuffix(response.Request.URL.Path, "/cells") {
+		if err := gateway.filterPublishedCellPayloads(response); err != nil {
+			return err
+		}
+	}
 	if response.Request == nil || response.Request.URL.Path != "/v1/descriptor" {
 		return nil
 	}
@@ -1169,14 +1175,19 @@ func (gateway *regionProviderGateway) authorizeRequestedContent(visitor playerPr
 		if request.Method != http.MethodGet || err != nil || size != preview.CellSizeMeters || len(query["size"]) != 1 || len(scopes) != 1 || len(sourceInventories) != 1 || sourceInventories[0] != "0" && sourceInventories[0] != "1" || len(query["payloadAssets"]) != 0 || len(cells) == 0 || len(cells) > 512 || !regionQueryKeysAllowed(query, map[string]bool{"cell": true, "size": true, "scope": true, "sourceInventory": true}) {
 			return false
 		}
+		seenCells := make(map[[3]int64]struct{}, len(cells))
 		for _, value := range cells {
 			coordinates, ok := parseRegionCell(value, size, false)
 			if !ok || !gateway.cellIsAuthorized(visitor, coordinates, scopes[0], maxSpeed) {
 				return false
 			}
+			if _, duplicate := seenCells[coordinates]; duplicate {
+				return false
+			}
+			seenCells[coordinates] = struct{}{}
 		}
 		query.Del("scope") // scope is a worldd authorization hint, not provider input.
-		if gateway.contentDelivery == "hybrid" || gateway.contentDelivery == "public" {
+		if (gateway.contentDelivery == "hybrid" || gateway.contentDelivery == "public") && len(gateway.publishedCDNAssets) > 0 {
 			query.Set("payloadAssets", "1")
 		}
 		request.URL.RawQuery = query.Encode()

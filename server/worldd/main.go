@@ -859,6 +859,19 @@ func run() error {
 	}
 	if regionProvider != nil {
 		regionProvider.contentDelivery = world.ContentDelivery
+		if world.ContentDelivery == "hybrid" || world.ContentDelivery == "public" {
+			publishedAssets, inventoryErr := loadPublishedCDNAssets(publishedCDNInventoryPath(*dataDir), world, manifest, regionProvider)
+			if inventoryErr != nil {
+				if !errors.Is(inventoryErr, os.ErrNotExist) {
+					log.Printf("generated CDN delivery disabled: %v", inventoryErr)
+				}
+			} else {
+				regionProvider.publishedCDNAssets = publishedAssets
+				if len(publishedAssets) > 0 {
+					log.Printf("loaded %d published generated assets for CDN delivery", len(publishedAssets))
+				}
+			}
+		}
 	}
 	assetSourceDir := *assetSourcePath
 	if assetSourceDir == "" && worldDirectory != "" {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ function parseOptions( argv ) {
 	for ( let index = 0; index < argv.length; index ++ ) {
 		const argument = argv[ index ];
 		if ( argument === '--upload' ) { options.upload = true; continue; }
-		if ( ! [ '--manifest', '--assets', '--bucket', '--cdn-base-url', '--wrangler', '--generated-inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
+		if ( ! [ '--manifest', '--assets', '--bucket', '--cdn-base-url', '--wrangler', '--generated-inventory', '--published-inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
 		const key = argument.slice( 2 );
 		if ( options[ key ] !== undefined ) throw new Error( `Duplicate option: ${argument}` );
 		options[ key ] = argv[ ++ index ];
@@ -29,6 +29,8 @@ function parseOptions( argv ) {
 	options.manifest = path.resolve( options.manifest );
 	options.assets = path.resolve( options.assets );
 	if ( options[ 'generated-inventory' ] ) options[ 'generated-inventory' ] = path.resolve( options[ 'generated-inventory' ] );
+	if ( options[ 'published-inventory' ] ) options[ 'published-inventory' ] = path.resolve( options[ 'published-inventory' ] );
+	if ( options[ 'published-inventory' ] && ( ! options.upload || ! options[ 'generated-inventory' ] || options[ 'published-inventory' ] === options[ 'generated-inventory' ] ) ) throw new Error( '--published-inventory requires --upload and a separate --generated-inventory input file' );
 	options.cdnBaseURL = normalizeWorldAssetCDNBase( options[ 'cdn-base-url' ] );
 	options.wrangler = options.wrangler ? path.resolve( options.wrangler ) : process.env.ELSEMESH_WRANGLER || PINNED_WRANGLER;
 	return options;
@@ -57,7 +59,8 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 	if ( document.payload.protocol !== 'elsemesh.world/1' || document.payload.ownerPeerId !== document.signer ) throw new Error( 'CDN publishing requires a valid owner-signed world manifest' );
 	const assets = validateWorldAssets( document.payload.assets, document.payload.contentDelivery ?? 'private' );
 	const optedIn = assets.filter( asset => asset.cdnURL !== undefined );
-	if ( optedIn.length === 0 && ! generatedInventory ) throw new Error( 'Signed manifest contains no explicitly public CDN assets' );
+	const contentDelivery = document.payload.contentDelivery ?? 'private';
+	if ( optedIn.length === 0 && ( ! generatedInventory || contentDelivery !== 'public' ) ) throw new Error( 'Signed manifest contains no explicitly public CDN assets' );
 	if ( ( optedIn.length > 0 || generatedInventory ) && document.payload.cdnBaseURL !== cdnBaseURL ) throw new Error( 'Signed manifest does not authorize the selected shared CDN base URL' );
 	const result = [];
 	for ( const asset of optedIn ) {
@@ -82,7 +85,7 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 		} );
 	}
 	if ( generatedInventory ) {
-		if ( document.payload.contentDelivery !== 'public' ) throw new Error( 'Generated payload inventory publishing requires public content delivery; hybrid payloads must be listed in the owner-signed manifest' );
+		if ( contentDelivery !== 'public' && contentDelivery !== 'hybrid' ) throw new Error( 'Generated payload inventory publishing requires hybrid or public content delivery' );
 		if ( generatedInventory.protocol !== 'elsemesh.generated-assets/1' || generatedInventory.worldId !== document.payload.worldId
 			|| typeof generatedInventory.sourceRevision !== 'string' || generatedInventory.sourceRevision.length < 1 || generatedInventory.sourceRevision.length > 512
 			|| typeof generatedInventory.cacheRevision !== 'string' || generatedInventory.cacheRevision.length < 1 || generatedInventory.cacheRevision.length > 512
@@ -101,6 +104,7 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 				if ( signedAsset.bytes !== asset.bytes || signedAsset.kind !== asset.kind ) throw new Error( `Generated payload ${asset.id} conflicts with its signed manifest metadata` );
 				continue;
 			}
+			if ( contentDelivery === 'hybrid' ) continue;
 			const digest = asset.id.slice( 'sha256:'.length );
 			const filename = path.join( assetsDirectory, digest );
 			const info = await lstat( filename );
@@ -118,6 +122,22 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 		}
 	}
 	return result;
+}
+
+export async function writePublishedInventory( filename, document, cdnBaseURL, generatedInventory, selectedAssets ) {
+	const inventory = {
+		protocol: 'elsemesh.published-assets/1',
+		worldId: document.payload.worldId,
+		manifestSignature: document.signature,
+		cdnBaseURL,
+		sourceRevision: generatedInventory.sourceRevision,
+		cacheRevision: generatedInventory.cacheRevision,
+		assets: selectedAssets.map( asset => ( { id: asset.id, bytes: asset.bytes, kind: asset.kind } ) ),
+	};
+	await mkdir( path.dirname( filename ), { recursive: true, mode: 0o700 } );
+	const temporaryFile = `${filename}.${process.pid}.${randomBytes( 6 ).toString( 'hex' )}.tmp`;
+	await writeFile( temporaryFile, `${JSON.stringify( inventory, null, 2 )}\n`, { mode: 0o600, flag: 'wx' } );
+	await rename( temporaryFile, filename );
 }
 
 function runWrangler( binary, bucket, asset ) {
@@ -140,6 +160,10 @@ async function main() {
 	for ( const asset of selectedAssets ) {
 		runWrangler( options.wrangler, options.bucket, asset );
 		console.log( `Published ${asset.id} (${asset.bytes} bytes)` );
+	}
+	if ( options[ 'published-inventory' ] ) {
+		await writePublishedInventory( options[ 'published-inventory' ], document, options.cdnBaseURL, generatedInventory, selectedAssets );
+		console.log( `Wrote published-asset inventory to ${options[ 'published-inventory' ]}` );
 	}
 }
 

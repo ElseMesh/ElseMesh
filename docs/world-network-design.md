@@ -228,8 +228,15 @@ the operator-side `elsemesh.generated-assets/1` inventory with digest-named
 files. It pins the provider's WorldID, source revision, and cache revision and
 verifies each downloaded payload against the selected-cell reference. The
 inventory stays with the operator and is not included in the browser manifest.
-`worldd` does not yet confirm that each referenced object has been published,
-so CDN misses still rely on the authorized-provider fallback. The browser can
+After every R2 object uploads successfully, the publisher can write a
+`elsemesh.published-assets/1` receipt to `published-cdn-assets.json` in the
+worldd data directory. At startup, `worldd` accepts that receipt only when its
+WorldID, signed-manifest signature, CDN base, source revision, and cache
+revision match the running world/provider. `worldd` forwards only selected-cell
+references whose ID, size, and kind appear in that receipt; hybrid delivery
+also intersects the signed manifest allowlist. A missing, stale, or invalid
+receipt disables generated CDN references and leaves the authorized-provider
+path available. Restart `worldd` after publishing a new receipt. The browser can
 also reuse an eligible selected asset from the owner-signed static manifest
 when a dynamic region references the same digest, size, and CDN URL.
 
@@ -246,23 +253,22 @@ delivery policy. The browser verifies the complete object against `id` and
 collision evidence, provider-wide asset lists, candidate totals, and
 unselected region IDs inside the authorized `worldd` path.
 
-The current publisher input shape is an operator-side JSON document with
+The exporter output is an operator-side JSON document with
 `protocol: "elsemesh.generated-assets/1"`, the matching `worldId`, non-empty
 `sourceRevision` and `cacheRevision` values, and an `assets` array of
 `{ id, bytes, kind }`. Each `id` is
 `sha256:<64 lowercase hex digits>` and the corresponding local file is named
-by that digest in the supplied assets directory. The inventory option is
-accepted only for a public-delivery manifest; hybrid generated payloads must
-already be present in the owner-signed asset allowlist. Use
+by that digest in the supplied assets directory. The publisher accepts this
+inventory for public mode and hybrid mode; hybrid publication still includes
+only hashes in the owner-signed CDN allowlist. Use
 `tools/export-world-provider-cdn-assets.mjs` against the loopback provider to
 create the inventory and digest-named files, then pass them to
 `tools/publish-world-cdn-assets.mjs` with `--generated-inventory`. For example:
 `node tools/export-world-provider-cdn-assets.mjs --provider http://127.0.0.1:PORT/ --assets build/cdn-assets --inventory build/generated-assets.json`;
-`node tools/publish-world-cdn-assets.mjs --manifest world.json --assets build/cdn-assets --generated-inventory build/generated-assets.json --bucket shared-world-assets --cdn-base-url https://assets.example.net/worlds --upload`.
+`node tools/publish-world-cdn-assets.mjs --manifest world.json --assets build/cdn-assets --generated-inventory build/generated-assets.json --bucket shared-world-assets --cdn-base-url https://assets.example.net/worlds --upload --published-inventory /path/to/worldd-data/published-cdn-assets.json`.
 The exporter pins source and cache revisions, verifies provider response
 headers, and checks each downloaded payload against the provider reference.
-`worldd` still needs to confirm that referenced CDN objects have been published
-before it exposes their IDs to the browser. Tests must cover selected versus
+The receipt is written only after every upload succeeds. Tests must cover selected versus
 unselected cells, private, hybrid, and public policy, stale provider revisions,
 mismatched digest/size, missing CDN objects, and authorized-provider fallback.
 In particular, a provider response must not make a cell payload public merely
