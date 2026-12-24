@@ -6,6 +6,14 @@ rerun checks before relying on live service or device state.
 
 ## Gateway exposure and service checks
 
+On 2026-12-24, the supervised friend-invite gateway returned health 200 and a
+fresh 24-hour player-5 invite was generated for the pending Flip7 check. The
+invite secret is intentionally not recorded here. The Quick Tunnel is used
+only as the gateway transport; no Cloudflare CDN storage or asset publication
+was used. An attempted read-only Flip7 route check failed because its SSH
+handshake failed and its configured ADB device was absent, so Flip7 loading
+and Pi3-routed egress still require device-side verification.
+
 On 2026-12-24, the live ElseMesh app and the active supervised world gateway
 both responded successfully. A fresh 24-hour bearer invite was generated for
 the next unassigned player. Local ticket validation confirmed the 47-byte
