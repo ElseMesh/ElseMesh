@@ -537,3 +537,10 @@ cell CDN-reference filtering, and publication-receipt pinning to the signed
 manifest and provider cache revision. These checks verify local gateway and
 provider protocol behavior; they do not prove a live CDN response or replace
 the pending Flip7 invite check.
+
+At 2026-12-24 18:24 UTC, a read-only GET to a public
+`raw.githubusercontent.com` source file with `Origin: https://elsemesh.org`
+returned HTTP 200 without an `Access-Control-Allow-Origin` response header.
+The body was discarded rather than saved. That raw-file endpoint therefore
+does not satisfy the browser's cross-origin asset-fetch contract without a
+separate CORS-enabled proxy or host.

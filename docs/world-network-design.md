@@ -184,6 +184,11 @@ release assets for browser CDN fetches unless the actual delivery path is
 verified to provide CORS; adding a proxy would make that proxy the asset host.
 See [GitHub release limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
 and the [browser fetch check](invite-link-evidence.md#github-release-asset-cors-check).
+The public `raw.githubusercontent.com` endpoint also returned HTTP 200 without
+`Access-Control-Allow-Origin` in a live cross-origin check, so it cannot be
+used directly by the browser's verified `fetch()` path either. A proxy that
+adds CORS would itself become the asset-serving host and would need its own
+capacity and cost assessment. See the [raw endpoint check](invite-link-evidence.md#github-release-asset-cors-check).
 
 CDN delivery reduces asset transfer time after the manifest is available; it
 does not make ZeroTier route attempts, Worker lookup, signaling, or worldd
