@@ -404,10 +404,11 @@ Still open:
   before closing this item.
 - **55% done — Connection-path diagnostics:** the client now keeps a bounded,
   redacted report of selected route/transport, provider attempts, safe failure
-  categories, setup duration, and CDN/worldd content-byte totals. The report
-  can be downloaded from Settings; identifiers, hostnames, raw errors, invite
-  codes, and credentials are omitted. Focused unit/connector tests cover the
-  redaction and byte totals. A live visual check on a browser and Flip7, plus
+  categories, local-network permission outcome, setup duration, and CDN/worldd
+  content-byte totals. The report can be downloaded from Settings; identifiers,
+  hostnames, raw errors, invite codes, and credentials are omitted. Focused
+  unit/connector tests cover redaction and byte totals. A live visual check on
+  a browser and Flip7, plus
   protocol-framing byte accounting, remain open.
 - **85% done — Compact route-first invite tickets:** `worldd` creates an `i3-`
   bearer ticket with an 8-byte persistent WorldID, optional 4-byte

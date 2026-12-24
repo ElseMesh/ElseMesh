@@ -311,6 +311,10 @@ export class WorldConnector {
 		this.connectionDiagnostics.recordTransferFailure( source, error );
 	}
 
+	recordLocalNetworkAccess( state ) {
+		this.connectionDiagnostics.recordLocalNetworkAccess( state );
+	}
+
 	async getManifest( { signal, excludeProviders = this.unavailableProviders } = {} ) {
 		throwIfAborted( signal );
 		let lastError = null;
@@ -639,6 +643,7 @@ export class WorldConnector {
 			}
 		}
 		this.localNetworkAccessState = permissionState;
+		this.connectionDiagnostics.recordLocalNetworkAccess( permissionState );
 		if ( permissionState === 'denied' ) return null;
 		const fetchNodeRecord = async ( permissionSignal = null ) => {
 			const requestController = new AbortController();
@@ -675,6 +680,7 @@ export class WorldConnector {
 				response = await this.requestLocalNetworkAccess( fetchNodeRecord );
 				if ( ! response ) {
 					this.localNetworkAccessState = 'declined';
+					this.connectionDiagnostics.recordLocalNetworkAccess( 'declined' );
 					return null;
 				}
 			} else response = await fetchNodeRecord();
@@ -682,7 +688,11 @@ export class WorldConnector {
 			try {
 				const status = await globalThis.navigator?.permissions?.query?.( { name: 'local-network' } );
 				this.localNetworkAccessState = status?.state === 'denied' ? 'denied' : 'unavailable';
-			} catch { this.localNetworkAccessState = 'unavailable'; }
+				this.connectionDiagnostics.recordLocalNetworkAccess( this.localNetworkAccessState );
+			} catch {
+				this.localNetworkAccessState = 'unavailable';
+				this.connectionDiagnostics.recordLocalNetworkAccess( 'unavailable' );
+			}
 			if ( signal?.aborted ) throw signal.reason || error;
 			return null;
 		}

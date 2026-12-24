@@ -1,6 +1,7 @@
 const ROUTES = new Set( [ 'invite-gateway', 'private-zerotier', 'signed-provider', 'directory-provider', 'rendezvous' ] );
 const TRANSPORTS = new Set( [ 'webrtc', 'webtransport', 'websocket' ] );
 const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd' ] );
+const LOCAL_NETWORK_STATES = new Set( [ 'prompt', 'granted', 'denied', 'declined', 'unavailable' ] );
 const FAILURE_REASONS = new Set( [ 'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE' ] );
 const MAX_EVENTS = 64;
 
@@ -17,6 +18,7 @@ export class ConnectionDiagnostics {
 		this.selectedRoute = null;
 		this.transport = null;
 		this.gatewayDataPolicy = 'control-only';
+		this.localNetworkAccessState = null;
 		this.setupMs = null;
 		this.transferBytes = { cdn: 0, worldd: 0 };
 		this.transferFailures = { cdn: 0, worldd: 0 };
@@ -58,6 +60,12 @@ export class ConnectionDiagnostics {
 		this.#event( { type: 'transport-failed', transport, reason: connectionFailureReason( error ) } );
 	}
 
+	recordLocalNetworkAccess( state ) {
+		if ( ! LOCAL_NETWORK_STATES.has( state ) ) return;
+		this.localNetworkAccessState = state;
+		this.#event( { type: 'local-network-access', state } );
+	}
+
 	recordTransfer( source, bytes ) {
 		if ( ! TRANSFER_SOURCES.has( source ) || ! Number.isSafeInteger( bytes ) || bytes < 0 ) return;
 		this.transferBytes[ source ] += bytes;
@@ -80,6 +88,7 @@ export class ConnectionDiagnostics {
 				gatewayDataPolicy: this.gatewayDataPolicy,
 				setupMs: this.setupMs,
 			} : null,
+			localNetworkAccessState: this.localNetworkAccessState,
 			transfers: {
 				bytes: { ...this.transferBytes },
 				failures: { ...this.transferFailures },

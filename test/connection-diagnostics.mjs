@@ -10,6 +10,8 @@ diagnostics.finishAttempt( selected, { success: true, gatewayDataPolicy: 'world-
 diagnostics.recordTransfer( 'cdn', 1024 );
 diagnostics.recordTransfer( 'worldd', 256 );
 diagnostics.recordTransferFailure( 'cdn', new Error( 'Authorization: secret-token' ) );
+diagnostics.recordLocalNetworkAccess( 'prompt' );
+diagnostics.recordLocalNetworkAccess( 'sensitive-private-ip' );
 diagnostics.recordTransfer( 'raw-url', 9999 );
 
 const snapshot = diagnostics.snapshot();
@@ -20,6 +22,7 @@ assert.equal( snapshot.selected.gatewayDataPolicy, 'world-data' );
 assert.ok( snapshot.selected.setupMs >= 0 );
 assert.deepEqual( snapshot.transfers.bytes, { cdn: 1024, worldd: 256 } );
 assert.deepEqual( snapshot.transfers.failures, { cdn: 1, worldd: 0 } );
+assert.equal( snapshot.localNetworkAccessState, 'prompt', 'local-network permission outcome is included as a safe category' );
 assert.equal( snapshot.events[ 1 ].reason, 'request-failed' );
 const exported = JSON.stringify( snapshot );
 assert.equal( exported.includes( 'do-not-export-me' ), false, 'error messages must not enter the exported diagnostic' );
