@@ -21,6 +21,7 @@ assert.throws( () => validateWorldAssets( [ { ...asset, cdnURL: 'https://assets.
 const previousFetch = globalThis.fetch;
 const previousWebSocket = globalThis.WebSocket;
 const fetchCalls = [];
+let assetRequests = 0;
 class FakeWebSocket {
 	static OPEN = 1;
 	constructor() { this.readyState = 0; this.listeners = new Map(); queueMicrotask( () => { this.readyState = 1; this.dispatch( 'open', {} ); } ); }
@@ -41,6 +42,7 @@ class FakeWebSocket {
 		if ( request.type === 'connect' ) {
 			queueMicrotask( () => this.dispatch( 'message', { data: JSON.stringify( { type: 'connected', worldId: 'elsemesh:cdn-fallback', iceServers: [] } ) } ) );
 		} else if ( request.type === 'asset.get' ) {
+			assetRequests ++;
 			queueMicrotask( () => this.dispatch( 'message', { data: JSON.stringify( {
 				type: 'asset.chunk', requestId: request.requestId, assetId: request.assetId, offset: request.offset,
 				total: bytes.byteLength, chunk: Buffer.from( bytes ).toString( 'base64' ).replace( /=+$/, '' ),
@@ -69,18 +71,24 @@ try {
 
 	globalThis.WebSocket = FakeWebSocket;
 	globalThis.fetch = async () => { throw new Error( 'CDN unavailable' ); };
-	const connector = new WorldConnector( { worldId: 'elsemesh:cdn-fallback', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net' } );
+	const connector = new WorldConnector( { worldId: 'elsemesh:cdn-fallback', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net', gatewayDataPolicy: 'world-data' } );
 	connector.manifest = { assets: [ asset ] };
 	const fallback = await connector.getAsset( id );
 	assert.deepEqual( fallback, bytes, 'a CDN failure falls back to the signed world provider and verifies its bytes' );
 	assert.equal( connector.assets.has( id ), true );
 	connector.close();
+	assetRequests = 0;
+	const controlOnly = new WorldConnector( { worldId: 'elsemesh:cdn-fallback', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net' } );
+	controlOnly.manifest = { contentDelivery: 'private', assets: [ asset ] };
+	await assert.rejects( controlOnly.getAsset( id ), error => error?.reason === 'DIRECT_DATA_CHANNEL_REQUIRED', 'a control-only gateway rejects asset fallback when CDN bytes are unavailable and WebRTC is not connected' );
+	assert.equal( assetRequests, 0, 'control-only policy prevents asset bytes from being sent over the WebSocket gateway' );
+	controlOnly.close();
 
 	globalThis.fetch = async () => ( { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode( 'wrong bytes' ).buffer } );
 	await assert.rejects( fetchWorldAssetFromCDN( asset ), /unexpected size/, 'a cache object with a different byte length is rejected before decode' );
 	const wrongLengthAsset = { ...asset, bytes: new TextEncoder().encode( 'wrong bytes' ).byteLength };
 	await assert.rejects( fetchWorldAssetFromCDN( wrongLengthAsset ), /hash check/, 'a same-size cache object with a different digest is rejected' );
-	console.log( 'world asset CDN URLs are shared by digest, browser-cached, hash-checked, and fall back to worldd' );
+	console.log( 'world asset CDN URLs are shared by digest, cached, hash-checked, and obey signed gateway data policy' );
 } finally {
 	globalThis.fetch = previousFetch;
 	globalThis.WebSocket = previousWebSocket;

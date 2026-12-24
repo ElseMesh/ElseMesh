@@ -119,11 +119,14 @@ and [subdomain-zone availability](https://developers.cloudflare.com/dns/zone-set
 
 If deployed, a named Tunnel must be restricted to bounded control traffic such
 as lookup and WebRTC offer/answer signaling. Do not create a public route that
-permits world-asset delivery through the Tunnel. The current client retries
-asset requests over its gateway after WebRTC failure, so a control-only
-gateway/data-path boundary must be implemented before the Tunnel can safely
-serve as the advertised gateway. A Cloudflare Tunnel has not been created or
-configured.
+permits world-asset delivery through the Tunnel. The owner-signed node record
+now declares `gatewayDataPolicy`, which defaults to `control-only`; the client
+tries an opted-in CDN first and then refuses asset transfer over a control-only
+gateway when no direct WebRTC or private ZeroTier route is available. An owner
+can select `world-data` only for an approved public asset gateway. Keep the
+default when any route to the listener is a Cloudflare Tunnel. The supervised
+Quick Tunnel is a testing route; a durable named Cloudflare Tunnel has not
+been created or configured.
 
 Direct WebRTC still needs public ICE reachability. Rendezvous mode defaults to Cloudflare's STUN endpoint
 `stun.cloudflare.com:3478`. The source now includes a signaling-only Durable

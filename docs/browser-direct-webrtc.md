@@ -119,10 +119,16 @@ direct UDP.
 The existing HTTPS/WSS gateway remains a fallback only when that route is an
 approved data path. A Cloudflare public-hostname Tunnel may carry bounded
 lookup and WebRTC signaling, but must not carry large world-asset transfers.
-When direct ICE fails, the client must report the unavailable data path rather
-than silently moving asset traffic onto that Tunnel. ZeroTier remains an
-optional daemon-to-daemon transport and does not make a browser join the
-overlay.
+Each public gateway's owner-signed node record now carries a
+`gatewayDataPolicy`. It defaults to `control-only`; in that mode, the browser
+tries an opted-in CDN first, then requires a direct WebRTC channel for static
+asset bytes. It reports the blocked fallback instead of moving those bytes to
+the HTTPS/WSS gateway. An operator may set `--public-gateway-data-policy
+world-data` only when the public gateway is an approved content path. This
+policy applies to all public HTTPS/WSS routes to that `worldd` listener. A
+browser that reaches the signed private ZeroTier gateway can use that path for
+asset data. ZeroTier remains an optional daemon-to-daemon transport and does
+not make a browser join the overlay.
 
 ## Limits and safety
 
@@ -140,12 +146,12 @@ overlay.
   bound to the selected world and PeerConnection. It is not a bearer token.
 - Do not report a direct connection until ICE reaches `connected` or
   `completed` and a request/reply round trip succeeds.
-- **TODO — 0% done — connection-path diagnostics:** expose the selected data path and
-  capture path attempts, failure reasons, setup time, and transferred bytes in
-  a user-visible diagnostics panel or exportable client log. Redact invite
-  codes, account tokens, and other credentials. Make Tunnel/control-only
-  policy visible, and report a blocked large-asset fallback instead of
-  retrying it through that Tunnel.
+- **TODO — 15% done — connection-path diagnostics:** the signed
+  `gatewayDataPolicy` defaults to `control-only`; the client blocks static
+  asset fallback over that path and shows the reason in connection help.
+  Still expose the selected data path, attempts, failure reasons, setup time,
+  and transferred bytes in a redacted exportable client log. Never include
+  invite codes, account tokens, or credentials.
 - When a rendezvous answers but direct ICE cannot establish the world-data
   channel, show an actionable fallback for the shared ElseMesh ZeroTier
   network. Also show it when the public WebSocket path cannot be opened and the

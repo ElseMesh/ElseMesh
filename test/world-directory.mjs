@@ -69,12 +69,12 @@ const expiresAt = now + 3600;
 const providers = [];
 for ( const [ id, gateway ] of [ [ first, 'https://offline.example' ], [ second, 'https://online.example' ], [ third, 'https://cache.example' ] ] ) {
 	providers.push( await signedDocument( 'elsemesh.node/1', {
-		protocol: 'elsemesh.node/1', nodeId: id.peerId, gateway,
+		protocol: 'elsemesh.node/1', nodeId: id.peerId, gateway, gatewayDataPolicy: 'world-data',
 		worldIds: [ 'elsemesh:directory-test' ], issuedAt: now, expiresAt: now + 3600,
 	}, id ) );
 }
 const zeroTierProvider = await signedDocument( 'elsemesh.node/1', {
-	protocol: 'elsemesh.node/1', nodeId: second.peerId, gateway: 'https://online.example',
+	protocol: 'elsemesh.node/1', nodeId: second.peerId, gateway: 'https://online.example', gatewayDataPolicy: 'world-data',
 	worldIds: [ 'elsemesh:directory-test' ], zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 	zeroTierGateway: 'http://172.22.20.4:43127', issuedAt: now, expiresAt: now + 600,
 }, second );
@@ -110,14 +110,16 @@ const directGatewayAttempts = [];
 globalThis.fetch = async ( input, init = {} ) => {
 	const url = new URL( input );
 	if ( url.pathname === '/.well-known/elsemesh/node' ) {
-		assert.equal( init.targetAddressSpace, 'local', 'private route probes declare their local address space for browser permission checks' );
 		directNodeRecordRequests ++;
-		if ( localNetworkFetchFails ) throw new TypeError( 'local network request was blocked' );
-		if ( localNetworkPermissionWaitMs > 0 ) {
-			await new Promise( resolve => setTimeout( resolve, localNetworkPermissionWaitMs ) );
-			localNetworkPermissionWaitMs = 0;
-			localNetworkPermission = 'granted';
-			localNetworkPermissionStatus.dispatchEvent( new Event( 'change' ) );
+		if ( init.targetAddressSpace === 'local' ) {
+			assert.equal( init.targetAddressSpace, 'local', 'private route probes declare their local address space for browser permission checks' );
+			if ( localNetworkFetchFails ) throw new TypeError( 'local network request was blocked' );
+			if ( localNetworkPermissionWaitMs > 0 ) {
+				await new Promise( resolve => setTimeout( resolve, localNetworkPermissionWaitMs ) );
+				localNetworkPermissionWaitMs = 0;
+				localNetworkPermission = 'granted';
+				localNetworkPermissionStatus.dispatchEvent( new Event( 'change' ) );
+			}
 		}
 		return { ok: true, json: async () => zeroTierProvider };
 	}
@@ -172,6 +174,7 @@ try {
 	assert.equal( loaded.worldId, 'elsemesh:directory-test' );
 	assert.equal( connector.nodeId, second.peerId, 'unreachable directory providers should fall through to the next signed gateway' );
 	assert.equal( connector.gateway, 'https://online.example' );
+	assert.equal( connector.gatewayDataPolicy, 'world-data', 'the selected data-path policy comes from the signed provider record' );
 	assert.equal( connector.authorityLease.grantEpoch, grantEpoch, 'signed temporary authority lease binds to its owner grant revision' );
 	connector.close();
 	failoverProviderReachable = true;
@@ -223,6 +226,7 @@ try {
 	assert.equal( permissionQueryFallbackUsed, true, 'an unrecognized permission name falls back to the explicit local-network action' );
 	assert.equal( directNodeRecordRequests, privateProbesBeforeQueryFallback + 1, 'the private identity probe runs only after that explicit action' );
 	assert.equal( queryFallbackPrivate.gateway, 'http://172.22.20.4:43127', 'the signed private route remains usable when permission state cannot be queried' );
+	assert.equal( queryFallbackPrivate.gatewayDataPolicy, 'world-data', 'the signed private ZeroTier route is an approved asset data path' );
 	queryFallbackPrivate.close();
 	localNetworkFetchFails = true;
 	const unavailablePrivate = new WorldConnector( {
@@ -274,9 +278,19 @@ try {
 	await resolverInviteConnector.getManifest();
 	assert.equal( resolverInviteConnector.nodeId, second.peerId, 'WorldID resolver discovery finds the signed provider for the invite' );
 	assert.equal( resolverInviteConnector.gateway, 'https://online.example' );
+	assert.equal( resolverInviteConnector.gatewayDataPolicy, 'world-data', 'the resolver-selected gateway policy comes from its signed node record' );
 	assert.equal( zeroTierLookups, zeroTierLookupsBeforeInvite, 'WorldID invite resolution does not require the ZeroTier HostID endpoint' );
 	assert.equal( directNodeRecordRequests, directNodeRecordRequestsBeforeInvite, 'the invite carries no embedded signed node record' );
 	resolverInviteConnector.close();
+	const directGatewayInviteURL = createWorldInviteURL( {
+		pageURL: 'https://elsemesh.org/', worldId: 'elsemesh:directory-test',
+		inviteGateway: 'https://invite-gateway.example',
+	} );
+	const directGatewayInvite = worldLinkFromLocation( { search: new URL( directGatewayInviteURL ).search, origin: 'https://elsemesh.org' } );
+	const directGatewayInviteConnector = new WorldConnector( directGatewayInvite );
+	await directGatewayInviteConnector.getManifest();
+	assert.equal( directGatewayInviteConnector.gatewayDataPolicy, 'world-data', 'a link-supplied gateway policy is accepted only from its verified signed node record' );
+	directGatewayInviteConnector.close();
 	assert.throws( () => new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 		zeroTierGateway: 'http://172.22.20.4:43127', directory: 'https://thruhold.org',

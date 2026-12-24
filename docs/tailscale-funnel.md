@@ -100,6 +100,17 @@ small: it contains the persistent WorldID, player number, owner-key pin, and
 random bearer secret. It does not contain a Tailscale auth key, tailnet ID, or
 Tailscale device identity.
 
+For resolver fallback, start the long-running `worldd` with
+`--public-gateway 'https://<machine>.<tailnet>.ts.net'`. Its signed node record
+defaults to `gatewayDataPolicy: control-only`: the browser uses Funnel for
+admission, signalling, and small control messages, while asset bytes use an
+opted-in CDN or direct WebRTC/ZeroTier path. Set
+`--public-gateway-data-policy world-data` only when you want asset bytes to
+cross that public gateway and have checked that route's bandwidth and service
+limits. The policy covers every public HTTPS/WSS route to the same `worldd`,
+including any Cloudflare Tunnel; keep the default when a Quick Tunnel is also
+configured.
+
 The browser first fetches only the gateway's signed `/.well-known/elsemesh/node`
 record. It checks that the signature, WorldID, and owner-key pin match the
 ticket before disclosing the bearer secret in the admission request. A gateway

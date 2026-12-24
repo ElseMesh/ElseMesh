@@ -68,6 +68,18 @@ func TestProposalSubmissionLimitUsesSocketIdentityAndBoundsProxyAggregate(t *tes
 	}
 }
 
+func TestPublicGatewayDataPolicyDefaultsToControlOnly(t *testing.T) {
+	if got := normalizedPublicGatewayDataPolicy("https://gateway.example", ""); got != "control-only" {
+		t.Fatalf("default public gateway data policy = %q, want control-only", got)
+	}
+	if got := normalizedPublicGatewayDataPolicy("https://gateway.example", "world-data"); got != "world-data" {
+		t.Fatalf("explicit public gateway data policy = %q, want world-data", got)
+	}
+	if got := normalizedPublicGatewayDataPolicy("", "world-data"); got != "" {
+		t.Fatalf("gateway-less node record policy = %q, want no public gateway policy", got)
+	}
+}
+
 func TestGatewayLimitsBoundConnectionsAndLookupsPerClient(t *testing.T) {
 	limits := &gatewayLimitState{}
 	now := time.Unix(1_800_000_000, 0)

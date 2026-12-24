@@ -34,6 +34,26 @@ func TestWorldAssetCDNURLUsesContentIdentity(t *testing.T) {
 	}
 }
 
+func TestNodeRecordIncludesNormalizedPublicGatewayDataPolicy(t *testing.T) {
+	h, err := libp2p.New(libp2p.NoListenAddrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	owner := &daemon{host: h, world: worldManifest{WorldID: "elsemesh:gateway-policy"}, publicGateway: "https://gateway.example"}
+	if got := owner.nodeRecordPayload()["gatewayDataPolicy"]; got != "control-only" {
+		t.Fatalf("default node-record gatewayDataPolicy = %#v, want control-only", got)
+	}
+	owner.publicGatewayDataPolicy = "world-data"
+	if got := owner.nodeRecordPayload()["gatewayDataPolicy"]; got != "world-data" {
+		t.Fatalf("explicit node-record gatewayDataPolicy = %#v, want world-data", got)
+	}
+	owner.publicGateway = ""
+	if _, exists := owner.nodeRecordPayload()["gatewayDataPolicy"]; exists {
+		t.Fatal("node record without a public gateway includes a public gateway policy")
+	}
+}
+
 func TestWorldManifestContentDeliveryModes(t *testing.T) {
 	d := presenceTestDaemon(t)
 	assetID := "sha256:" + strings.Repeat("a", 64)

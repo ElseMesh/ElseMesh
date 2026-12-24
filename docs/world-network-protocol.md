@@ -232,6 +232,15 @@ and `accountd`; the invite link's endpoint is only a locator. Funnel must
 target the loopback `worldd` port, never the `accountd` port. See
 [Tailscale Funnel hosting](tailscale-funnel.md) for setup and alternatives.
 
+Each public HTTPS/WSS gateway route in the signed node record has a
+`gatewayDataPolicy`. It defaults to `control-only`; the browser may use that
+route for admission and signalling but will not send static asset bytes over
+it. The browser tries an opted-in CDN first, then needs direct WebRTC or the
+signed private ZeroTier route. Set `--public-gateway-data-policy world-data`
+only when the public gateway is an approved asset path. The choice applies to
+all public routes serving the same `worldd` listener, so keep `control-only`
+if any route is a Cloudflare Quick Tunnel.
+
 ### Invite resolution and connection ports
 
 The `i3-` bearer ticket contains no ZeroTier NodeID or network ID. It may

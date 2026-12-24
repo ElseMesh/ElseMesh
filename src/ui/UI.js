@@ -3595,6 +3595,8 @@ export class UI {
 						? 'The browser or network could not complete its permission-checked request to the private ZeroTier address. Allow local network access for elsemesh.org in site settings, try a current Chromium browser, or use the public route.'
 						: connectionHelp.localNetworkAccessState === 'declined'
 							? 'You chose the public route, but this network could not establish direct UDP. Reopen the invite and choose “Try private route” to connect over ZeroTier, or use a network that permits direct UDP.'
+					: connectionHelp.reason === 'DIRECT_DATA_CHANNEL_REQUIRED'
+						? 'This signed world gateway carries connection setup only, so ElseMesh will not send asset bytes through it. The asset needs a direct WebRTC path or a working CDN. Try a network that permits direct UDP, or join the shared ElseMesh ZeroTier network.'
 					: connectionHelp.reason === 'WEBRTC_UNSUPPORTED'
 					? 'This connection requires WebRTC, which this browser does not provide. Try a current version of Chrome, Firefox, or Edge.'
 					: connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE'

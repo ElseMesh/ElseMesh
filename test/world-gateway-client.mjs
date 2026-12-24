@@ -4,7 +4,7 @@ import { WorldConnector } from '../src/network/WorldConnector.js';
 import { PLAYER_PRESENCE_PROTOCOL } from '../src/network/PlayerPresence.js';
 
 const [ worldID, ownerPeerID, cachePeerID, gateway, assetID, assetPath ] = process.argv.slice( 2 );
-const connector = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway, chunkBytes: 64 * 1024 } );
+const connector = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway, gatewayDataPolicy: 'world-data', chunkBytes: 64 * 1024 } );
 
 try {
 	const manifest = await connector.getManifest();
@@ -17,7 +17,7 @@ try {
 	assert.match( own.contentCapability || '', /^[a-f0-9]{64}$/, 'owner issues a session-bound region-content capability at admission' );
 	const ownPose = own.players.find( ( player ) => player.id === own.playerId );
 	assert.deepEqual( ownPose.position, [ 0, 1.38, 8 ], 'first WSS visitor keeps the preferred spawn position' );
-	const observer = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway } );
+	const observer = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway, gatewayDataPolicy: 'world-data' } );
 	try {
 		await observer.getManifest();
 		const shared = await observer.updatePresence( pose, { spawnCandidates } );
@@ -29,7 +29,7 @@ try {
 		const sharedOwnPose = shared.players.find( ( player ) => player.id === own.playerId );
 		assert.deepEqual( observerPose.position, [ 0.6, 1.38, 8 ], 'simultaneous WSS visitor is assigned the nearest unoccupied candidate' );
 		assert.deepEqual( sharedOwnPose.position, [ 0, 1.38, 8 ], 'snapshot retains the first visitor at the preferred position' );
-		const capped = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway } );
+		const capped = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway, gatewayDataPolicy: 'world-data' } );
 		try {
 			await capped.getManifest();
 			await assert.rejects( () => capped.updatePresence( pose, { spawnCandidates } ), /presence_full/, 'owner gateway enforces the signed world visitor cap' );

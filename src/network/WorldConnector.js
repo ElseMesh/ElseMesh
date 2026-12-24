@@ -32,6 +32,10 @@ const LOCAL_NETWORK_PERMISSION_TIMEOUT_MS = 60_000;
 
 function invariant( value, message ) { if ( ! value ) throw new Error( message ); }
 
+function normalizedGatewayDataPolicy( value ) {
+	return value === 'world-data' ? 'world-data' : 'control-only';
+}
+
 function directWorldPathError( message, reason, cause = undefined ) {
 	const error = new Error( message, cause === undefined ? undefined : { cause } );
 	error.code = DIRECT_WORLD_PATH_ERROR_CODE;
@@ -231,7 +235,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, gatewayDataPolicy = 'control-only', providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
@@ -245,6 +249,7 @@ export class WorldConnector {
 		this.dynamicRegions = false;
 		this.zeroTierNodeId = zeroTierNodeId;
 		this.zeroTierNetworkId = zeroTierNetworkId;
+		this.gatewayDataPolicy = normalizedGatewayDataPolicy( gatewayDataPolicy );
 		if ( inviteTicket ) {
 			invariant( inviteTicket.worldId === worldId && isCompactWorldID( worldId ) && typeof inviteTicket.ownerPeerIdHash === 'string' && typeof inviteTicket.secret === 'string' && typeof inviteTicket.ticketCode === 'string', 'Invite ticket does not match the configured world identity' );
 		}
@@ -304,6 +309,9 @@ export class WorldConnector {
 			this.nodeId = nodeId;
 			this.gateway = gateway;
 			this.rendezvous = rendezvous;
+			this.gatewayDataPolicy = validZeroTierGateway( gateway ) && gateway === this.zeroTierGateway
+				? 'world-data'
+				: normalizedGatewayDataPolicy( locator?.gatewayDataPolicy );
 			if ( rendezvous && locator?.zeroTierNodeId && locator?.zeroTierNetworkId ) {
 				this.zeroTierNodeId = locator.zeroTierNodeId;
 				this.zeroTierNetworkId = locator.zeroTierNetworkId;
@@ -559,7 +567,7 @@ export class WorldConnector {
 			if ( this.ownerNodeId && node.nodeId !== this.ownerNodeId ) continue;
 			if ( this.inviteTicketDetails && ! await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) continue;
 			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || ! node.worldIds?.includes( this.worldId ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === this.zeroTierNetworkId ) ) continue;
-			if ( validSecureGateway( node.gateway ) ) providers.push( { nodeId: node.nodeId, gateway: node.gateway, rendezvous: false } );
+			if ( validSecureGateway( node.gateway ) ) providers.push( { nodeId: node.nodeId, gateway: node.gateway, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ), rendezvous: false } );
 			if ( node.rendezvous === true && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === this.zeroTierNetworkId ) providers.push( { nodeId: node.nodeId, gateway: '', rendezvous: true, zeroTierNodeId: node.zeroTierNodeId, zeroTierNetworkId: node.zeroTierNetworkId } );
 		}
 		if ( providers.length === 0 ) throw new Error( 'Directory returned no valid signed provider for this world' );
@@ -585,7 +593,7 @@ export class WorldConnector {
 			if ( this.ownerNodeId && node.nodeId !== this.ownerNodeId ) continue;
 			if ( this.inviteTicketDetails && ! await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) continue;
 			if ( node.protocol !== 'elsemesh.node/1' || node.nodeId !== document.signer || node.zeroTierNodeId !== this.zeroTierNodeId || node.zeroTierNetworkId !== this.zeroTierNetworkId || ! Array.isArray( node.worldIds ) || node.worldIds.length !== 1 || ! isWorldID( node.worldIds[ 0 ] ) || !( validSecureGateway( node.gateway ) || node.rendezvous === true && node.gateway === '' ) || node.zeroTierGateway && ! validZeroTierGateway( node.zeroTierGateway ) ) continue;
-			const common = { nodeId: node.nodeId, zeroTierGateway: node.zeroTierGateway || '', zeroTierNodeId: node.zeroTierNodeId, zeroTierNetworkId: node.zeroTierNetworkId, worldIds: node.worldIds };
+			const common = { nodeId: node.nodeId, zeroTierGateway: node.zeroTierGateway || '', zeroTierNodeId: node.zeroTierNodeId, zeroTierNetworkId: node.zeroTierNetworkId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ), worldIds: node.worldIds };
 			if ( validSecureGateway( node.gateway ) ) providers.push( { ...common, gateway: node.gateway, rendezvous: false } );
 			if ( node.rendezvous === true ) providers.push( { ...common, gateway: '', rendezvous: true } );
 		}
@@ -666,7 +674,7 @@ export class WorldConnector {
 		throwIfAborted( signal );
 		const node = document.payload;
 		invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === gateway && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Direct ZeroTier node record does not match the invited world and owner identity' );
-		return { nodeId: node.nodeId };
+		return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ) };
 	}
 
 	async #discoverInviteGatewayProvider( signal ) {
@@ -683,7 +691,7 @@ export class WorldConnector {
 		throwIfAborted( signal );
 		const node = document.payload;
 		invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Invite gateway does not match the invited world and owner identity' );
-		return { nodeId: node.nodeId };
+		return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ) };
 	}
 
 	async getAsset( assetId, { signal } = {} ) {
@@ -764,7 +772,7 @@ export class WorldConnector {
 		for ( let offset = 0; offset < asset.bytes; offset += this.chunkBytes ) {
 			if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 			const length = Math.min( this.chunkBytes, asset.bytes - offset );
-			const reply = await this.#request( { type: 'asset.get', assetId, offset, length }, { signal } );
+			const reply = await this.#request( { type: 'asset.get', assetId, offset, length }, { signal, directOnly: this.gatewayDataPolicy === 'control-only' } );
 			invariant( reply.type === 'asset.chunk' && reply.assetId === assetId && reply.offset === offset && reply.total === asset.bytes, `Invalid asset chunk response: ${JSON.stringify( { type: reply.type, assetId: reply.assetId, offset: reply.offset, total: reply.total, expectedAssetId: assetId, expectedOffset: offset, expectedTotal: asset.bytes } )}` );
 			const bytes = decodeBase64( reply.chunk );
 			invariant( bytes.byteLength === length, 'Asset chunk has an unexpected length' );
@@ -1037,7 +1045,7 @@ export class WorldConnector {
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );
-		if ( directOnly && connection.kind !== 'webrtc' ) throw directWorldPathError( 'Dynamic world content requires a direct WebRTC data channel; signaling and gateway routes do not carry region bytes', 'DIRECT_DATA_CHANNEL_REQUIRED' );
+		if ( directOnly && connection.kind !== 'webrtc' ) throw directWorldPathError( 'This world gateway is control-only; asset bytes require a direct WebRTC data channel or an available CDN', 'DIRECT_DATA_CHANNEL_REQUIRED' );
 		if ( connection.kind === 'webtransport' ) {
 			try { return await requestWebTransport( connection.session, { ...message, requestId }, signal ); }
 			catch ( error ) {
