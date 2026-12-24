@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectWorldCDNAssets, publishWorldCDNAssetsToDirectory, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
+import { collectWorldCDNAssets, publishWorldCDNAssetsToDirectory, validateCloudflarePagesAssetPlan, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
 import { worldAssetCDNURL } from '../src/network/WorldAssetCDN.js';
 
 function base58( bytes ) {
@@ -78,6 +78,9 @@ try {
 	const generatedPlan = await collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
 	assert.equal( generatedPlan.length, 2, 'public generated payload inventory joins owner-approved static assets at publication time' );
 	assert.equal( generatedPlan[ 1 ].objectPath, `public/sha256/${generatedDigest}` );
+	assert.doesNotThrow( () => validateCloudflarePagesAssetPlan( generatedPlan ), 'small immutable assets fit the Pages plan' );
+	assert.throws( () => validateCloudflarePagesAssetPlan( [ { id: 'fixture', bytes: 25 * 1024 * 1024 + 1 } ] ), /25 MiB per-file limit/ );
+	assert.throws( () => validateCloudflarePagesAssetPlan( Array.from( { length: 20_000 }, () => ( { bytes: 1 } ) ) ), /20,000-file limit including _headers/ );
 	const hybridPlan = await collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
 	assert.equal( hybridPlan.length, 1, 'hybrid mode does not publish generated payloads outside the signed asset allowlist' );
 	const hybridPublicPayload = {
@@ -127,6 +130,15 @@ try {
 	], { encoding: 'utf8' } );
 	assert.equal( publishStatic.status, 0, publishStatic.stderr || publishStatic.stdout );
 	assert.equal( JSON.parse( await readFile( staticReceiptPath, 'utf8' ) ).assets.length, 2, 'static publication emits the same worldd receipt after staging all files' );
+	const pagesDirectory = path.join( directory, 'pages-origin' );
+	const pagesReceiptPath = path.join( directory, 'pages-published-cdn-assets.json' );
+	const publishPages = spawnSync( process.execPath, [ publisherScript,
+		'--manifest', manifestPath, '--assets', assetsDirectory, '--output-dir', pagesDirectory, '--cdn-base-url', cdnBaseURL,
+		'--generated-inventory', generatedInventoryPath, '--publish', '--cloudflare-pages', '--published-inventory', pagesReceiptPath,
+	], { encoding: 'utf8' } );
+	assert.equal( publishPages.status, 0, publishPages.stderr || publishPages.stdout );
+	assert.equal( await readFile( path.join( pagesDirectory, '_headers' ), 'utf8' ), '/public/sha256/*\n  Cache-Control: public, max-age=31536000, immutable\n', 'Pages output applies immutable one-year caching to the signed CDN path' );
+	assert.equal( JSON.parse( await readFile( pagesReceiptPath, 'utf8' ) ).assets.length, 2, 'Pages staging emits the same worldd receipt only after all assets are staged' );
 	await writeFile( staticAssetPath, 'corrupted immutable content' );
 	await assert.rejects( publishWorldCDNAssetsToDirectory( generatedPlan, staticDirectory ), /not the expected immutable asset/, 'static publication refuses to silently replace a corrupted digest path' );
 	const failureMarker = path.join( directory, 'wrangler-first-upload-complete' );

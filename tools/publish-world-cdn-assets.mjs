@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,15 +10,22 @@ import { normalizeWorldAssetCDNBase, worldAssetCDNURL } from '../src/network/Wor
 import { validateWorldAssets } from '../src/network/WorldConnector.js';
 
 const MAX_WRANGLER_UPLOAD_BYTES = 300 * 1024 * 1024;
+const MAX_CLOUDFLARE_PAGES_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_CLOUDFLARE_PAGES_FILES = 20_000;
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const REPOSITORY_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
 const PINNED_WRANGLER = path.join( REPOSITORY_ROOT, 'cloudflare/world-resolver/node_modules/.bin/wrangler' );
 
 function parseOptions( argv ) {
-	const options = { publish: false };
+	const options = { publish: false, cloudflarePages: false };
 	for ( let index = 0; index < argv.length; index ++ ) {
 		const argument = argv[ index ];
 		if ( argument === '--publish' ) { options.publish = true; continue; }
+		if ( argument === '--cloudflare-pages' ) {
+			if ( options.cloudflarePages ) throw new Error( 'Duplicate option: --cloudflare-pages' );
+			options.cloudflarePages = true;
+			continue;
+		}
 		if ( ! [ '--manifest', '--assets', '--bucket', '--output-dir', '--cdn-base-url', '--wrangler', '--generated-inventory', '--published-inventory' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
 		const key = argument.slice( 2 );
 		if ( options[ key ] !== undefined ) throw new Error( `Duplicate option: ${argument}` );
@@ -26,6 +33,7 @@ function parseOptions( argv ) {
 	}
 	for ( const key of [ 'manifest', 'assets', 'cdn-base-url' ] ) if ( ! options[ key ] ) throw new Error( `Missing --${key}` );
 	if ( Boolean( options.bucket ) === Boolean( options[ 'output-dir' ] ) ) throw new Error( 'Specify exactly one of --bucket or --output-dir' );
+	if ( options.cloudflarePages && ! options[ 'output-dir' ] ) throw new Error( '--cloudflare-pages requires --output-dir' );
 	if ( options.bucket && ! /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test( options.bucket ) ) throw new Error( '--bucket must be a valid R2 bucket name' );
 	options.manifest = path.resolve( options.manifest );
 	options.assets = path.resolve( options.assets );
@@ -56,6 +64,68 @@ export function wranglerUploadArguments( bucket, asset ) {
 	return [ 'r2', 'object', 'put', `${bucket}/${asset.objectPath}`, '--file', asset.file, '--remote', '--content-type', asset.contentType, '--cache-control', asset.cacheControl ];
 }
 
+function cloudflarePagesHeaders( assets ) {
+	if ( ! Array.isArray( assets ) || assets.length === 0 ) throw new Error( 'Cloudflare Pages cache headers require at least one asset' );
+	const prefixes = new Set();
+	for ( const asset of assets ) {
+		const segments = asset.objectPath.split( '/' );
+		const shaIndex = segments.lastIndexOf( 'sha256' );
+		if ( shaIndex !== segments.length - 2 || ! /^[0-9a-f]{64}$/.test( segments.at( -1 ) ) ) throw new Error( `Cloudflare Pages asset path is not a content-addressed SHA-256 URL: ${asset.objectPath}` );
+		prefixes.add( segments.slice( 0, shaIndex ).join( '/' ) );
+	}
+	if ( prefixes.size !== 1 ) throw new Error( 'Cloudflare Pages publication requires assets under one signed CDN base path' );
+	const prefix = [ ...prefixes ][ 0 ];
+	const route = `/${prefix ? `${prefix}/` : ''}sha256/*`;
+	return `${route}\n  Cache-Control: ${CACHE_CONTROL}\n`;
+}
+
+export function validateCloudflarePagesAssetPlan( assets ) {
+	if ( ! Array.isArray( assets ) || assets.length === 0 ) throw new Error( 'Cloudflare Pages publication requires at least one asset' );
+	if ( assets.length + 1 > MAX_CLOUDFLARE_PAGES_FILES ) throw new Error( `Cloudflare Pages deployment exceeds its ${MAX_CLOUDFLARE_PAGES_FILES}-file limit including _headers` );
+	for ( const asset of assets ) {
+		if ( ! Number.isSafeInteger( asset?.bytes ) || asset.bytes <= 0 || asset.bytes > MAX_CLOUDFLARE_PAGES_FILE_BYTES ) throw new Error( `Cloudflare Pages asset ${asset?.id ?? '<unknown>'} exceeds its 25 MiB per-file limit; use a different CDN destination or reduce the asset size` );
+	}
+}
+
+async function validateCloudflarePagesOutputTree( outputDirectory ) {
+	let fileCount = 0;
+	async function visit( directory ) {
+		for ( const entry of await readdir( directory, { withFileTypes: true } ) ) {
+			const filename = path.join( directory, entry.name );
+			const info = await lstat( filename );
+			if ( info.isSymbolicLink() ) throw new Error( `Cloudflare Pages output contains a symbolic link: ${filename}` );
+			if ( info.isDirectory() ) {
+				await visit( filename );
+				continue;
+			}
+			if ( ! info.isFile() ) throw new Error( `Cloudflare Pages output contains a non-file entry: ${filename}` );
+			fileCount ++;
+			if ( fileCount > MAX_CLOUDFLARE_PAGES_FILES ) throw new Error( `Cloudflare Pages output exceeds its ${MAX_CLOUDFLARE_PAGES_FILES}-file limit` );
+			if ( info.size > MAX_CLOUDFLARE_PAGES_FILE_BYTES ) throw new Error( `Cloudflare Pages output file exceeds its 25 MiB per-file limit: ${filename}` );
+		}
+	}
+	await visit( outputDirectory );
+}
+
+async function writeCloudflarePagesHeaders( assets, outputDirectory ) {
+	const filename = path.join( outputDirectory, '_headers' );
+	const expected = cloudflarePagesHeaders( assets );
+	try {
+		const info = await lstat( filename );
+		if ( ! info.isFile() || info.isSymbolicLink() || await readFile( filename, 'utf8' ) !== expected ) throw new Error( 'Existing Cloudflare Pages _headers file differs from the immutable CDN policy' );
+		return;
+	} catch ( error ) {
+		if ( error.code !== 'ENOENT' ) throw error;
+	}
+	const temporaryFile = `${filename}.${process.pid}.${randomBytes( 6 ).toString( 'hex' )}.tmp`;
+	try {
+		await writeFile( temporaryFile, expected, { mode: 0o644, flag: 'wx' } );
+		await rename( temporaryFile, filename );
+	} finally {
+		await rm( temporaryFile, { force: true } );
+	}
+}
+
 async function ensureDirectoryPath( root, relativePath ) {
 	const segments = relativePath.split( path.sep ).filter( Boolean );
 	let current = root;
@@ -73,7 +143,8 @@ async function ensureDirectoryPath( root, relativePath ) {
 	return current;
 }
 
-export async function publishWorldCDNAssetsToDirectory( assets, outputDirectory ) {
+export async function publishWorldCDNAssetsToDirectory( assets, outputDirectory, { cloudflarePages = false } = {} ) {
+	if ( cloudflarePages ) validateCloudflarePagesAssetPlan( assets );
 	await mkdir( outputDirectory, { recursive: true, mode: 0o755 } );
 	const rootInfo = await lstat( outputDirectory );
 	if ( ! rootInfo.isDirectory() || rootInfo.isSymbolicLink() ) throw new Error( 'Static output root must be a real directory, not a symlink' );
@@ -99,6 +170,10 @@ export async function publishWorldCDNAssetsToDirectory( assets, outputDirectory 
 		} finally {
 			await rm( temporaryFile, { force: true } );
 		}
+	}
+	if ( cloudflarePages ) {
+		await writeCloudflarePagesHeaders( assets, outputDirectory );
+		await validateCloudflarePagesOutputTree( outputDirectory );
 	}
 }
 
@@ -200,9 +275,11 @@ async function main() {
 	const document = JSON.parse( await readFile( options.manifest, 'utf8' ) );
 	const generatedInventory = options[ 'generated-inventory' ] ? JSON.parse( await readFile( options[ 'generated-inventory' ], 'utf8' ) ) : null;
 	const selectedAssets = await collectWorldCDNAssets( document, { assetsDirectory: options.assets, cdnBaseURL: options.cdnBaseURL, generatedInventory } );
+	if ( options.cloudflarePages ) validateCloudflarePagesAssetPlan( selectedAssets );
 	const plan = selectedAssets.map( ( { id, kind, bytes, url, objectPath, contentType: type } ) => ( { id, kind, bytes, url, objectPath, contentType: type, cacheControl: CACHE_CONTROL } ) );
 	if ( ! options.publish ) {
-		console.log( JSON.stringify( { mode: 'dry-run', destination: options.bucket ? { type: 'r2', bucket: options.bucket } : { type: 'static-directory', directory: options[ 'output-dir' ] }, objects: plan }, null, 2 ) );
+		const destination = options.bucket ? { type: 'r2', bucket: options.bucket } : { type: options.cloudflarePages ? 'cloudflare-pages-directory' : 'static-directory', directory: options[ 'output-dir' ] };
+		console.log( JSON.stringify( { mode: 'dry-run', destination, objects: plan }, null, 2 ) );
 		return;
 	}
 	if ( options.bucket ) {
@@ -211,7 +288,7 @@ async function main() {
 			console.log( `Published ${asset.id} (${asset.bytes} bytes)` );
 		}
 	} else {
-		await publishWorldCDNAssetsToDirectory( selectedAssets, options[ 'output-dir' ] );
+		await publishWorldCDNAssetsToDirectory( selectedAssets, options[ 'output-dir' ], { cloudflarePages: options.cloudflarePages } );
 		console.log( `Published ${selectedAssets.length} immutable assets into ${options[ 'output-dir' ]}` );
 	}
 	if ( options[ 'published-inventory' ] ) {

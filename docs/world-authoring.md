@@ -134,6 +134,27 @@ node tools/publish-world-cdn-assets.mjs \
 
 The static output contains only selected digest-named objects, is safe to rerun, and does not delete old hashes. Configure the web server to allow cross-origin GETs from the ElseMesh site and serve objects with `Cache-Control: public, max-age=31536000, immutable`. This reuses existing hosting capacity; it does not guarantee a free public origin, edge caching, or a request/bandwidth ceiling. Test the final public URL and headers before enabling the delivery mode in a production manifest.
 
+For a public static CDN without an existing server, Cloudflare Pages Direct Upload can host a dedicated per-world asset project on its `pages.dev` address; players do not need a Cloudflare account or custom domain. The Pages publisher mode writes the signed content-addressed paths and a `_headers` rule for one-year immutable caching. Pages supplies wildcard CORS for static files. Create the project once, keep using a durable output directory so older digest paths remain available, and deploy that directory after staging:
+
+```sh
+wrangler pages project create <asset-project> --production-branch main
+
+node tools/publish-world-cdn-assets.mjs \
+  --manifest ./world.signed.json \
+  --assets /srv/elsemesh/assets \
+  --generated-inventory /srv/elsemesh/generated-assets.json \
+  --output-dir /srv/elsemesh/pages-output \
+  --cdn-base-url https://<asset-project>.pages.dev/world-assets \
+  --cloudflare-pages --publish \
+  --published-inventory /srv/elsemesh/published-cdn-assets.json
+
+wrangler pages deploy /srv/elsemesh/pages-output --project-name <asset-project> --branch main
+```
+
+The signed manifest's `cdnBaseURL` must exactly match the `--cdn-base-url` value. Install the generated publication receipt where `worldd` reads its published-asset inventory, then restart `worldd`; until the receipt matches the active signed manifest, it keeps serving authorized provider bytes and does not advertise CDN references. Configure `contentDelivery: "public"` to publish all generated assets in the supplied export inventory, or `"hybrid"` to publish only content hashes included in the signed manifest allowlist. The asset bytes are publicly fetchable in both modes; admission still gates manifests, selection, and play.
+
+Cloudflare Pages is the default no-running-cost destination when the deployment fits its current limits: 25 MiB maximum per file and 20,000 files per project on the Free plan. Static asset requests are currently free and unlimited. The publisher rejects oversized files and file trees before deployment. For an asset above 25 MiB or a project exceeding the file count, keep that asset on the authorized provider or choose another explicitly approved destination; do not silently switch to metered storage. Cloudflare R2 currently includes 10 GB-month Standard storage, one million Class A requests, and ten million Class B requests monthly, with free Internet egress; usage beyond the included amounts is billed. R2 is therefore optional, not a zero-cost guarantee. Check [Pages limits](https://developers.cloudflare.com/pages/platform/limits/), [Pages static asset pricing](https://developers.cloudflare.com/pages/functions/pricing/), [Pages headers](https://developers.cloudflare.com/pages/configuration/headers/), [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/), and [R2 pricing](https://developers.cloudflare.com/r2/pricing/) before deployment because provider limits and pricing can change.
+
 The current `elsemesh.org` static site is served by GitHub Pages behind Cloudflare. GitHub Pages documents a 1 GB maximum published site size and a soft 100 GB monthly bandwidth limit, and says Pages is not intended for sites primarily providing software-as-a-service. Cloudflare edge caching can reduce origin requests, but does not remove those GitHub Pages limits or terms. Treat `elsemesh.org` as a candidate origin only after reviewing that fit; this repository does not yet publish a content-addressed world asset there. See [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
 
 If the static origin is proxied through Cloudflare and its origin headers cannot be changed, use a **Cache Response Rule** scoped to the exact asset hostname, the signed `/sha256/` path prefix, and response status `200`. Set `max-age` to `31536000`, and set the `public` and `immutable` directives. Cache Response Rules run before caching, so the policy reaches both Cloudflare's edge and browsers; matching only `200` avoids giving missing-asset and error responses the long lifetime. Cloudflare documents Cache Response Rules as available on the Free plan, with a ten-rule limit. The DNS record must be proxied. Do not use a Response Header Transform Rule for this purpose: those header changes do not affect Cloudflare's own cache. See [Cache Response Rules](https://developers.cloudflare.com/cache/how-to/cache-response-rules/), [Cache Response Rule settings](https://developers.cloudflare.com/cache/how-to/cache-response-rules/settings/), and [Response Header Transform Rules](https://developers.cloudflare.com/rules/transform/response-header-modification/).
