@@ -271,6 +271,12 @@ process remained after cleanup. A sequential rerun passed and confirmed one
 immutable digest response was reused across two world loads. The initial
 startup failure has not been reproduced or explained; no code change was made.
 
+At 2026-12-24 17:25 UTC, `cloudflare/world-resolver/test.mjs` passed after its
+fake KV was updated to retain `expirationTtl`. The test now asserts that an
+announcement gives the provider record and both lookup indexes a 30-day TTL,
+and that a signed route update writes all three again with a fresh 30-day TTL.
+No Worker deployment or Cloudflare credentials were used.
+
 ## Current supervised invite service and pre-admission gate
 
 On 2026-12-24, the local supervised invite service was updated to source
