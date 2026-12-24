@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { createWorldInviteURL, validZeroTierGateway, WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
+import { encodeWorldInviteTicket } from '../src/network/WorldInvite.js';
 
 globalThis.crypto ||= webcrypto;
 assert.equal( validZeroTierGateway( 'http://172.22.20.4:43127' ), true, 'ElseMesh ZeroTier IPv4 gateways are accepted' );
@@ -104,6 +105,7 @@ let failoverProviderReachable = false;
 let privateGatewayReachable = true;
 let privateGatewayHangs = false;
 let directoryProviders = providers;
+let inviteGatewayNodeRecord = zeroTierProvider;
 let zeroTierLookups = 0;
 let directNodeRecordRequests = 0;
 const directGatewayAttempts = [];
@@ -122,7 +124,7 @@ globalThis.fetch = async ( input, init = {} ) => {
 				localNetworkPermissionStatus.dispatchEvent( new Event( 'change' ) );
 			}
 		}
-		return { ok: true, json: async () => zeroTierProvider };
+		return { ok: true, json: async () => inviteGatewayNodeRecord };
 	}
 	if ( url.pathname === '/v1/zerotier/e3918db4832a3056/3af4fd5d50' ) {
 		zeroTierLookups ++;
@@ -306,13 +308,30 @@ try {
 		const digest = new Uint8Array( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( `elsemesh.world-invite-owner.v1\n${id.peerId}` ) ) );
 		return Buffer.from( digest.slice( 0, 16 ) ).toString( 'base64url' );
 	};
-	const bearerTicket = async ( id ) => ( {
-		worldId: 'elsemesh:directory-test', ownerPeerIdHash: await ownerHash( id ), secret: Buffer.alloc( 16, 7 ).toString( 'base64url' ),
-		ticketCode: `i3-${'A'.repeat( 63 )}`,
-	} );
+	const ticketWorldId = 'elsemesh:0123456789abcdef';
+	const bearerTicket = async ( id ) => {
+		const secret = Buffer.alloc( 16, 7 ).toString( 'base64url' );
+		const ownerPeerIdHash = await ownerHash( id );
+		return { worldId: ticketWorldId, ownerPeerIdHash, secret, ticketCode: encodeWorldInviteTicket( { worldId: ticketWorldId, playerNumber: 6, ownerPeerIdHash, secret } ) };
+	};
+	const ticketGatewayNodeRecord = await signedDocument( 'elsemesh.node/1', {
+		...zeroTierProvider.payload, worldIds: [ ticketWorldId ],
+	}, second );
+	const ticketWorldManifest = await signedDocument( 'elsemesh.world/1', {
+		...validManifest.payload, worldId: ticketWorldId,
+	}, second );
+	const ticketAuthorityLease = await signedDocument( 'elsemesh.authority/2', {
+		...validAuthorityLease.payload, worldId: ticketWorldId,
+	}, first );
+	const previousGatewayNodeRecord = inviteGatewayNodeRecord;
+	const previousManifest = manifest;
+	const previousAuthorityLease = authorityLease;
+	inviteGatewayNodeRecord = ticketGatewayNodeRecord;
+	manifest = ticketWorldManifest;
+	authorityLease = ticketAuthorityLease;
 	const ownerPinnedTicket = await bearerTicket( second );
 	const verifiedTicketGateway = new WorldConnector( {
-		worldId: 'elsemesh:directory-test', inviteGateway: 'https://invite-gateway.example', inviteTicket: ownerPinnedTicket,
+		worldId: ticketWorldId, inviteGateway: 'https://invite-gateway.example', inviteTicket: ownerPinnedTicket,
 	} );
 	const admissionsBeforeVerifiedGateway = gatewayAdmissionRequests.length;
 	await verifiedTicketGateway.getManifest();
@@ -322,12 +341,15 @@ try {
 	verifiedTicketGateway.close();
 	const mismatchedOwnerTicket = await bearerTicket( first );
 	const mismatchedTicketGateway = new WorldConnector( {
-		worldId: 'elsemesh:directory-test', inviteGateway: 'https://invite-gateway.example', inviteTicket: mismatchedOwnerTicket,
+		worldId: ticketWorldId, inviteGateway: 'https://invite-gateway.example', inviteTicket: mismatchedOwnerTicket,
 	} );
 	const admissionsBeforeMismatchedGateway = gatewayAdmissionRequests.length;
 	await assert.rejects( mismatchedTicketGateway.getManifest(), /Invite gateway does not match the invited world and owner identity/ );
 	assert.equal( gatewayAdmissionRequests.length, admissionsBeforeMismatchedGateway, 'a validly signed gateway with the wrong pinned owner receives no bearer ticket' );
 	mismatchedTicketGateway.close();
+	inviteGatewayNodeRecord = previousGatewayNodeRecord;
+	manifest = previousManifest;
+	authorityLease = previousAuthorityLease;
 	assert.throws( () => new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 		zeroTierGateway: 'http://172.22.20.4:43127', directory: 'https://thruhold.org',
