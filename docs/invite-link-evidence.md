@@ -392,3 +392,12 @@ receives the compact ticket, while a validly signed gateway for a different
 owner receives no `invite.admit` request. `node test/world-directory.mjs`
 passed from the external build tree. The bearer itself cannot be reconstructed
 from `invites.json`, which stores only invite metadata and claim hashes.
+
+At 2026-12-24 16:46 UTC, the previous Player 6 ticket had expired. A new
+Player 7 ticket was created with the current `172.22.251.0:42901` locator and
+the still-running Quick Tunnel gateway, expiring 2026-12-25 16:46:09 UTC. The
+stored invite count and expiry were checked without printing the bearer. The
+public signed node-record endpoint and local `worldd` health both returned
+HTTP 200. The URL was delivered directly to the user for the Flip7 check; it
+is not stored in repository files. No service restart or CDN publication was
+performed.
