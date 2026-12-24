@@ -366,6 +366,13 @@ passed in isolated headless Chromium against a local HTTPS fixture and confirmed
 that two worlds reuse one verified immutable digest URL from the browser cache.
 No assets were deployed to a real CDN, and no Cloudflare account was used.
 
+On 2026-12-24, remote R2 and Pages publication were changed to require an
+explicit `--wrangler` path; the publisher no longer selects the resolver's
+Wrangler or `ELSEMESH_WRANGLER` implicitly. The publisher test passed with
+ambient `ELSEMESH_WRANGLER` set to a stub and confirmed remote publication is
+rejected without the explicit operator-controlled path. Credential-free local
+static staging still passed. No remote upload was attempted.
+
 ## Fresh invite prepared for Flip7
 
 On 2026-12-24, the supervised gateway was active. Its public health and signed
