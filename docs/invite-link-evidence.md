@@ -517,3 +517,13 @@ registered to this world is required.” A fresh read-only request to
 and **Share registered-player invite**. This wording matches admission's
 accepted provider identity or authenticated ZeroTier identity, with browser-key
 proof. No `worldd` restart occurred.
+
+The full `worldd` suite result above includes
+`TestZeroTierAuthenticatedNodeAutomaticallyLinksInviteIdentity`: it admits a
+bearer ticket using server-attached ZeroTier NodeID, admits the same identity
+again after the bearer expiry, and confirms that JSON from a browser cannot
+populate the trusted NodeID field. The ZeroTier TCP-multiplexer test also
+checks that the accepted overlay connection's authenticated NodeID reaches
+HTTP request context; it is behind the `zerotier && cgo` build tags and was not
+part of the ordinary full-suite run above. This is focused protocol evidence,
+not a live ZeroTier invite redemption from Flip7.
