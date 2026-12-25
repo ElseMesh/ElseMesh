@@ -1147,8 +1147,15 @@ export class WorldConnector {
 					type: 'region.get', regionMethod: method, regionPath: url.pathname,
 					regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
 				}, { signal, directOnly: true } );
-				const responseHeaders = reply.regionHeaders === undefined ? {} : reply.regionHeaders;
-				invariant( reply.type === 'region.response' && reply.worldId === this.worldId && Number.isInteger( reply.regionStatus ) && reply.regionStatus >= 200 && reply.regionStatus <= 599 && responseHeaders && typeof responseHeaders === 'object' && ! Array.isArray( responseHeaders ) && typeof reply.regionBody === 'string', 'Worldd returned an invalid dynamic region response' );
+				const responseHeaders = reply?.regionHeaders === undefined ? {} : reply.regionHeaders;
+				let invalidResponse = '';
+				if ( ! reply || typeof reply !== 'object' || Array.isArray( reply ) ) invalidResponse = 'response is not an object';
+				else if ( reply.type !== 'region.response' ) invalidResponse = 'unexpected response type';
+				else if ( reply.worldId !== this.worldId ) invalidResponse = 'response WorldID does not match the connected world';
+				else if ( ! Number.isInteger( reply.regionStatus ) || reply.regionStatus < 200 || reply.regionStatus > 599 ) invalidResponse = 'HTTP status is invalid';
+				else if ( ! responseHeaders || typeof responseHeaders !== 'object' || Array.isArray( responseHeaders ) ) invalidResponse = 'response headers are invalid';
+				else if ( typeof reply.regionBody !== 'string' ) invalidResponse = 'response body is missing or invalid';
+				if ( invalidResponse ) throw new Error( `Worldd returned an invalid dynamic region response: ${invalidResponse}` );
 				const body = decodeBase64( reply.regionBody );
 				this.connectionDiagnostics.recordTransfer( 'worldd', body.byteLength );
 				return new Response( [ 204, 304 ].includes( reply.regionStatus ) ? null : body, { status: reply.regionStatus, headers: responseHeaders } );

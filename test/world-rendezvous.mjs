@@ -93,6 +93,7 @@ let gatheringStaysOpenAfterPublicCandidate = false;
 let emitLateCandidate = false;
 let omitRegionHeaders = false;
 let omitSuccessRegionHeaders = false;
+let regionResponseOverride = null;
 const largeRegionBytes = Uint8Array.from( { length: 278_063 }, ( _, index ) => index % 251 );
 const largeRegionBody = Buffer.from( largeRegionBytes ).toString( 'base64' );
 
@@ -144,6 +145,10 @@ class FakeChannel extends EventTarget {
 			return;
 		}
 		assert.equal( request.type, 'region.get' );
+		if ( regionResponseOverride ) {
+			queueMicrotask( () => emit( this, 'message', JSON.stringify( { ...regionResponseOverride, requestId: request.requestId } ) ) );
+			return;
+		}
 		if ( omitRegionHeaders ) {
 			queueMicrotask( () => emit( this, 'message', JSON.stringify( {
 				type: 'region.response', worldId, requestId: request.requestId, regionStatus: 304, regionBody: '',
@@ -220,6 +225,9 @@ try {
 	assert.equal( notModifiedRegionResponse.status, 304, 'valid cache revalidation may omit empty region headers on the wire' );
 	assert.equal( notModifiedRegionResponse.headers.get( 'ETag' ), null );
 	omitRegionHeaders = false;
+	regionResponseOverride = { type: 'region.response', worldId: 'elsemesh:wrong-world', regionStatus: 200, regionBody: '' };
+	await assert.rejects( connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' ), /response WorldID does not match the connected world/, 'a response for another world identifies the rejected protocol field' );
+	regionResponseOverride = null;
 	connector.close();
 	gatheringStaysOpenAfterPublicCandidate = true;
 	socketFrames.length = 0;
