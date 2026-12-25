@@ -76,15 +76,37 @@ server's startup `--allow-root` or `--package` scope.
 - Questions: genuine void, continuous-surface dropout, action, patch method,
   confidence, and note. Patch override of leave/genuine-void/high-weld-risk
   findings requires explicit confirmation, preserved in the decision record.
+  An unsure action requires a short note and is counted in the separate unsure
+  progress total; it does not count as a decided finding. Unsure notes may use
+  low confidence.
 - Patch, occluder-disc, bottom-cap, and leave previews. The reviewer derives
   closed degree-two loops from the selected GLB in memory, welds duplicate
   coordinates only for analysis at the audit tolerance, and matches each loop
-  to audit centroid/diameter/perimeter/area. Only confident, simple, near-planar
-  matches show a planar schematic closure. Curved or self-crossing loops and
-  unmatched audit findings remain annotation-only. Before/after uses the same
-  camera. These are not repair outputs and do not alter the GLB or audit.
+  to audit centroid/diameter/perimeter/area. A curvature-aware patch preview is
+  not implemented; that default shows an annotation only. A planar patch is
+  available only when explicitly selected. Confident matches can show a dark
+  approximate internal core or opaque pale bottom cap; these are schematics,
+  not fitted repair geometry. Unmatched findings remain annotation-only. The
+  opacity control and preview toggle compare against the same camera. Previews
+  do not alter the GLB, decisions, or audit.
 - Keyboard previous/next, action shortcuts, preview toggle, presets, undo/reset,
   local autosave, decision import/export, and progress counts.
+
+The canvas locator is always paired with a compact selected-finding badge. The
+marker caption separates surface-visible findings from occluded/off-screen
+findings. With depth testing disabled, far-side locators are dimmed and labeled
+as such in hover details. The Focus control uses a context distance of at least
+65% of the mesh bounds diagonal for ordinary findings, checks line of sight,
+and rejects candidate cameras below the model base or inside its axis-aligned
+bounds. This is a conservative bounds/visibility heuristic, not a watertight
+inside-mesh proof; the badge and depth-test recovery remain available when a
+finding is occluded.
+
+Findings, Evidence, and Decision each have an independent vertical scroll area.
+Their scrollbars remain visible in Chromium on Linux; the decision actions stay
+sticky at the bottom of their pane. The View tools pane is collapsed by default
+and scrolls independently when opened. List and keyboard selection scroll the
+selected row into view.
 
 ## Versioned data contracts
 
@@ -112,16 +134,22 @@ axes with Y up, so the single audit-to-model transform is `(x, y, z) ->
 boundary-loop point; otherwise they use the nearest surface point to the
 transformed centroid. A marker is only a locator, not a hole centre or boundary
 shape. Raw centroid and approximate extent/leader are opt-in. The selected
-marker gets a cyan ring and label; other markers remain available for hover and
-click. Labels use short IDs and are omitted when they would overlap; the count
-reports how many fit, and zoom/filter improves separation.
+marker gets a cyan ring and selected ID label plus a screen-space status badge;
+other markers remain available for hover and click. Labels use short IDs and
+are omitted when they would overlap; the caption reports surface-visible,
+occluded/off-screen, and actually visible label counts. The badge offers a
+one-click best-view retry and a depth-test toggle.
 
 Whole-object camera presets fit the mesh bounds from the requested direction.
-Selection focus uses derived boundary or nearest surface geometry, tries
-outward-facing camera directions with ray visibility checks, and falls back to
-explicitly labelled centroid/X-ray recovery when no clear view is found. Large
-base loops use full-object underside framing. Manual camera input clears the
-active preset indicator. Patch
+Selection focus uses a matched boundary point or nearest surface point, tries
+camera directions with ray visibility checks and context framing, rejects a
+candidate below the model base or inside the mesh bounds, and falls back to
+full-object context when close views are occluded. Large base loops use
+full-object underside framing. Manual camera input clears the active preset
+indicator. Unsure save validation includes the note field; after an unsure save
+the count moves from unreviewed to unsure, and Undo restores the previous
+count and clears the transient status. Re-selecting the same finding preserves
+its unsaved draft. Patch
 decisions remain blocked until continuity and genuine-void answers are supplied;
 leave-classified, void, and nearby-component patch overrides require the visible
 explicit confirmation. Save errors and successful local saves are shown inline.

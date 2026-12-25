@@ -34,7 +34,7 @@
         <div class="camera-presets" aria-label="Camera presets"><button data-camera="front" aria-pressed="false" disabled>Front</button><button data-camera="back" aria-pressed="false" disabled>Back</button><button data-camera="left" aria-pressed="false" disabled>Left</button><button data-camera="right" aria-pressed="false" disabled>Right</button><button data-camera="top" aria-pressed="false" disabled>Top</button><button data-camera="underside" aria-pressed="false" disabled>Underside</button><button data-camera="eye" aria-pressed="false" disabled>Eye level</button><button data-camera="balcony" aria-pressed="false" disabled>Balcony</button></div>
         <label><input id="turntable" type="checkbox" disabled> Turntable</label>
       </div>
-      <div class="viewrow"><div id="viewport" aria-label="3D object viewport"><div id="focusBanner" class="focus-banner" role="status" hidden></div><div id="markerTooltip" class="marker-tooltip" role="status" hidden></div><section class="empty-state" id="emptyState">
+      <div class="viewrow"><div id="viewport" aria-label="3D object viewport"><div id="focusBanner" class="focus-banner" role="status" hidden></div><div id="selectedMarkerBadge" class="selected-marker-badge" role="status" hidden><span id="selectedMarkerText"></span><button id="bestViewButton" type="button">Best view</button><button id="revealMarkerButton" type="button">Depth-test off</button></div><div id="markerTooltip" class="marker-tooltip" role="status" hidden></div><section class="empty-state" id="emptyState">
           <h2>Load a capture to review</h2><p>Choose a package, or load a GLB and its matching audit JSON. You can also try the built-in synthetic fixture.</p><p>Decision object ID is taken from the package or audit; it scopes local autosave and exported decisions.</p>
           <p>Drop files into this outlined viewport. Nothing is uploaded; package files are read-only.</p>
           <div class="empty-commands"><code>npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1</code><code>npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0</code></div>
@@ -42,7 +42,7 @@
           <p>URL loading: <code>?package=/allowed/package&amp;lod=1</code> or <code>?glb=/allowed/model.glb&amp;audit=/allowed/audit.json</code>. Paths must be allowlisted at server startup.</p>
           <p><a href="/help" target="_blank" rel="noopener">Hole review help and safety rules</a></p>
         </section></div>
-        <details class="view-controls" open>
+        <details class="view-controls">
           <summary id="viewControlsSummary">View tools</summary>
           <label>View<select id="viewMode" disabled><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Marker overview (approx)</option></select></label>
           <label>Marker display<select id="markerDisplay" disabled><option value="all">All visible findings</option><option value="selected">Selected only</option><option value="hide-unanchored">Hide centroid far/inside/outside</option></select></label>
@@ -50,7 +50,7 @@
           <p id="markerCount" class="tiny">0 centroid markers shown</p>
           <label><input id="markerDepth" type="checkbox" checked disabled> Depth-test markers</label>
           <label><input id="showApproxExtent" type="checkbox" disabled> Approximate centroid extent (not boundary)</label>
-          <label><input id="references" type="checkbox" checked disabled> Scale references</label>
+          <label><input id="references" type="checkbox" disabled> Scale references (off by default)</label>
           <label><input id="clipToggle" type="checkbox" disabled> Clip plane</label>
           <label>Clip height (m)<input id="clipHeight" type="range" min="0" max="100" value="50" disabled><output id="clipHeightValue">Off</output></label>
           <div class="focus-controls"><button id="focusButton" disabled>Focus selected finding</button><button id="resetViewButton" disabled>Reset full view</button><label><input id="autoFocus" type="checkbox" checked disabled> Auto-focus on selection</label><p id="focusStatus" hidden></p></div>
@@ -77,11 +77,12 @@
         <label>Action<select id="action" disabled><option value="unsure">Unsure</option><option value="patch">Patch</option><option value="occluder">Internal occluder</option><option value="bottom-cap">Bottom cap</option><option value="leave">Leave open</option></select></label>
         <label>Patch method<select id="method" disabled><option value="curvature-aware">Curvature-aware patch</option><option value="planar">Planar cap (explicit only)</option><option value="not-applicable">Not applicable</option></select></label>
         <label>Confidence<select id="confidence" disabled><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select></label>
-        <label>Note<textarea id="note" rows="2" placeholder="Optional review note" disabled></textarea></label>
+        <label>Note<textarea id="note" rows="2" placeholder="Required for an unsure note; otherwise optional" disabled></textarea></label>
         <label id="overrideLabel" class="checkline" hidden><input id="overrideConfirm" type="checkbox" disabled> I confirm this patch override despite the leave/void/weld warning.</label>
         <p id="decisionWarning" class="decision-warning" role="alert" aria-live="polite" hidden></p>
         <p class="tiny">Use this override only after reviewing a leave classification, genuine void, or nearby-surface weld warning. Record uncertainty in the note.</p>
         <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button><button id="previewToggle" disabled>Show approximate action preview</button></div>
+        <label class="preview-opacity">Preview opacity <input id="previewOpacity" type="range" min="20" max="100" value="100" disabled></label>
         <p id="previewInfo" class="tiny">No repair preview shown. Preview is derived from GLB boundary topology when a confident audit match exists.</p>
         <p class="tiny">Approximate repair preview — final fix requires importer rebuild, UV/atlas rebake, LOD/collision/manifest regeneration and re-audit. Preview geometry is never saved or applied.</p>
         <p class="tiny">Autosave is local to this browser and keyed by object ID plus exact audit hash. Export writes an <code>elsemesh.capture-hole-decisions/1</code> JSON file; import must match both.</p>

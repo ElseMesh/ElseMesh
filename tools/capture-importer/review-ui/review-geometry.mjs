@@ -21,8 +21,39 @@ export function cameraFrameDistance(size, verticalFovDegrees, aspect, margin = 1
 }
 
 export function focusDistance(diameterM, boundsSize) {
-  const modelLimit = Math.hypot(boundsSize.x, boundsSize.y, boundsSize.z) * 0.72;
-  return Math.max(0.42, Math.min(modelLimit, Math.max(0.22 * Math.hypot(boundsSize.x, boundsSize.y, boundsSize.z), (Number(diameterM) || 0.08) * 2.2)));
+  const diagonal = Math.hypot(boundsSize.x, boundsSize.y, boundsSize.z);
+  // Keep folds and small openings in body context. Centroid locators can sit
+  // inside concave surfaces, so very tight framing is both misleading and
+  // likely to put the camera inside the captured shell.
+  const modelLimit = Math.max(0.8, diagonal * 1.05);
+  return Math.max(0.8, Math.min(modelLimit, Math.max(0.65 * diagonal, (Number(diameterM) || 0.08) * 3.6)));
+}
+
+export function summarizeMarkerVisibility(records) {
+  const onscreen = records.filter(record => record.projected && record.inFront && !record.clipped);
+  const surfaceVisible = onscreen.filter(record => !record.occluded);
+  const surfaceOccluded = onscreen.length - surfaceVisible.length;
+  return { total: records.length, onscreen: onscreen.length, visible: surfaceVisible.length, surfaceOccluded, occluded: records.length - surfaceVisible.length, offscreen: records.length - onscreen.length };
+}
+
+export function markerLabelText(id) {
+  return String(id).match(/(\d{4})$/)?.[1] ?? String(id);
+}
+
+export function clampViewportLabel(anchorPx, requestedPx, labelSizePx, viewportSizePx, excludedRects = [], margin = 6) {
+  const offset = clampLabelOffset(anchorPx, requestedPx, labelSizePx, viewportSizePx, margin);
+  const [width, height] = labelSizePx;
+  const box = { left: anchorPx[0] + offset[0] - width / 2, top: anchorPx[1] + offset[1] - height / 2 };
+  box.right = box.left + width; box.bottom = box.top + height;
+  const overlaps = rect => !(box.right < rect.left || box.left > rect.right || box.bottom < rect.top || box.top > rect.bottom);
+  if (!excludedRects.some(overlaps)) return offset;
+  for (const candidate of [[0, -height - 8], [0, height + 8], [-width / 2 - 8, 0], [width / 2 + 8, 0]]) {
+    const next = clampLabelOffset(anchorPx, candidate, labelSizePx, viewportSizePx, margin);
+    const nextBox = { left: anchorPx[0] + next[0] - width / 2, top: anchorPx[1] + next[1] - height / 2 };
+    nextBox.right = nextBox.left + width; nextBox.bottom = nextBox.top + height;
+    if (!excludedRects.some(rect => !(nextBox.right < rect.left || nextBox.left > rect.right || nextBox.bottom < rect.top || nextBox.top > rect.bottom))) return next;
+  }
+  return offset;
 }
 
 export function nearestSurfacePoint(root, point) {
@@ -75,17 +106,27 @@ export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, bound
   const distance = focusDistance(diameterM, boundsSize);
   const radial = surfacePoint.clone().sub(boundsCenter).normalize();
   const candidates = candidateFocusDirections(surfacePoint, normal, boundsCenter, currentDirection);
+  const boundsMinY=boundsCenter.y-boundsSize.y/2,boundsHalf=new THREE.Vector3(boundsSize.x/2,boundsSize.y/2,boundsSize.z/2);
   let best = null;
   for (const direction of candidates) {
-    // Prefer a camera on the triangle's outward side; the centroid may be
-    // inside a cavity, where a clear ray to the face alone is ambiguous.
-    if (direction.dot(normal) < 0.05) continue;
     const cameraPosition = surfacePoint.clone().addScaledVector(direction, distance);
+    // Keep an ordinary hole focus above the object's base and outside its
+    // bounding box. A valid ray alone can still leave the camera inside a
+    // concave captured shell or under the plinth.
+    const delta=cameraPosition.clone().sub(boundsCenter);
+    if(cameraPosition.y<boundsMinY-0.02||Math.abs(delta.x)<=boundsHalf.x&&Math.abs(delta.y)<=boundsHalf.y&&Math.abs(delta.z)<=boundsHalf.z)continue;
     const visible = isVisible(cameraPosition, surfacePoint);
-    const score = direction.dot(currentDirection) * 0.35 + direction.dot(radial) * 0.25 + Math.abs(direction.dot(normal)) * 0.3 - Math.abs(distance / diagonal - 0.3) * 0.1;
+    // Let line of sight decide which side is usable; triangle winding on
+    // captured shells is not reliable enough to impose an outward normal.
+    const score = direction.dot(currentDirection) * 0.35 + direction.dot(radial) * 0.35 + direction.dot(normal) * 0.2 - Math.abs(distance / diagonal - 0.65) * 0.1 - Math.max(0, Math.abs(direction.y) - 0.25) * 1.5;
     if (visible && (!best || score > best.score)) best = { mode: 'surface', point: surfacePoint.clone(), direction, distance, cameraPosition, visible: true, score };
   }
   if (best) return best;
+  for (const direction of candidates) {
+    const distance = cameraFrameDistance(boundsSize, 42, 1, 1.2, direction), cameraPosition = boundsCenter.clone().addScaledVector(direction, distance);
+    if(cameraPosition.y<boundsMinY-0.02)continue;
+    if (isVisible(cameraPosition, surfacePoint)) return { mode:'context', point:boundsCenter.clone(), direction, distance, cameraPosition, visible:true, reason:'nearest surface is occluded at close range; using full-object camera framing' };
+  }
   const direction = currentDirection.clone().normalize();
   return { mode: 'fallback', point: surfacePoint.clone(), direction, distance, cameraPosition: surfacePoint.clone().addScaledVector(direction, distance), visible: false, reason: 'no candidate view had clear line of sight to the nearest surface point' };
 }

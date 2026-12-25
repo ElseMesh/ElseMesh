@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { auditToModelCoordinates, cameraFrameDistance, chooseFocusCandidate, focusDistance, markerRecords, validateReviewDecision, worldUnitsForPixels } from '../review-ui/review-geometry.mjs';
+import { auditToModelCoordinates, cameraFrameDistance, chooseFocusCandidate, clampViewportLabel, focusDistance, markerLabelText, markerRecords, summarizeDecisionProgress, summarizeMarkerVisibility, validateReviewDecision, worldUnitsForPixels } from '../review-ui/review-geometry.mjs';
 
 test('Blender Z-up audit coordinates map to glTF Y-up model coordinates', () => {
   assert.deepEqual(auditToModelCoordinates([0.28, 0.55, 3.941]), [0.28, 3.941, -0.55]);
@@ -26,7 +26,8 @@ test('camera presets fit whole bounds and finding focus is clamped to model scal
   const wide = cameraFrameDistance(size, 42, 1.6), narrow = cameraFrameDistance(size, 42, 0.65);
   assert.ok(wide > 4 && narrow > wide);
   assert.ok(focusDistance(0.2, size) < wide);
-  assert.ok(focusDistance(3.42, size) <= Math.hypot(size.x, size.y, size.z) * 0.72);
+  assert.ok(focusDistance(0.2, size) >= Math.hypot(size.x,size.y,size.z)*.42, 'small surface finding receives whole-body context distance');
+  assert.ok(focusDistance(3.42, size) <= Math.hypot(size.x, size.y, size.z) * 1.05);
   assert.ok(worldUnitsForPixels(0.9, 42, 900, 20) < worldUnitsForPixels(9, 42, 900, 20));
 });
 
@@ -43,6 +44,15 @@ test('focus candidate stays on outward side, reports occlusion, and uses overvie
   assert.equal(base.preset, 'underside');
 });
 
+test('ordinary focus avoids inheriting a near-vertical underside view when a horizontal view is clear',()=>{
+  const point=new THREE.Vector3(0,-1,0),down=new THREE.Vector3(0,-1,0);
+  const candidate=chooseFocusCandidate({surfacePoint:point,normal:down,boundsCenter:new THREE.Vector3(0,1,0),boundsSize:new THREE.Vector3(2,4,2),currentDirection:down,diameterM:.1,isVisible:()=>true});
+  assert.ok(Math.abs(candidate.direction.y)<.8,`expected horizontal-context view, got ${candidate.direction.toArray()}`);
+  assert.ok(candidate.cameraPosition.y>=-1.02,'ordinary focus stays above the model base');
+  const delta=candidate.cameraPosition.clone().sub(new THREE.Vector3(0,1,0));
+  assert.ok(Math.abs(delta.x)>1||Math.abs(delta.y)>2||Math.abs(delta.z)>1,'focus camera is outside the model bounds');
+});
+
 test('patch validation reports missing continuity and requires override for leave findings', () => {
   const hole = { action: 'leave', nearbySeparateComponent: false };
   const invalid = validateReviewDecision({ hole, action: 'patch', genuineVoid: 'unsure', continuousSurface: 'unsure', overrideConfirmed: false });
@@ -55,6 +65,24 @@ test('patch validation reports missing continuity and requires override for leav
   assert.equal(accepted.valid, true);
 });
 
+test('unsure note saves with low confidence and progress/undo can return to unreviewed', () => {
+  const hole={id:'h1',action:'propose-for-review'}, decisions=new Map();
+  assert.equal(validateReviewDecision({hole,action:'unsure',genuineVoid:'unsure',continuousSurface:'unsure',overrideConfirmed:false,note:'Curvature and continuity cannot be judged.'}).valid,true);
+  assert.equal(validateReviewDecision({hole,action:'unsure',genuineVoid:'unsure',continuousSurface:'unsure',overrideConfirmed:false,note:'   '}).valid,false);
+  decisions.set('h1',{action:'unsure',confidence:'low',genuineVoid:'unsure',continuousSurface:'unsure'});
+  assert.deepEqual(summarizeDecisionProgress([hole],decisions),{decided:0,unsure:1,unreviewed:0});
+  decisions.delete('h1');
+  assert.deepEqual(summarizeDecisionProgress([hole],decisions),{decided:0,unsure:0,unreviewed:1});
+});
+
+test('marker visibility reports total separately from visible/occluded and label geometry clamps',()=>{
+  const summary=summarizeMarkerVisibility([{projected:true,inFront:true,clipped:false,occluded:false},{projected:true,inFront:true,clipped:false,occluded:true},{projected:false,inFront:true,clipped:false,occluded:false}]);
+  assert.deepEqual(summary,{total:3,onscreen:2,visible:1,surfaceOccluded:1,occluded:2,offscreen:1});
+  assert.equal(markerLabelText('lod1-target-hole-0002'),'0002');
+  const offset=clampViewportLabel([98,48],[80,40],[50,20],[100,60],[{left:60,top:0,right:100,bottom:40}]);
+  assert.ok(Number.isFinite(offset[0])&&Number.isFinite(offset[1]));
+});
+
 test('Sleeper audit fixture hash is SHA-256 over exact bytes and decision binding remains exact', async () => {
   const bytes = await readFile(new URL('./fixtures/hole-review-audit.json', import.meta.url));
   const digest = createHash('sha256').update(bytes).digest('hex');
@@ -64,6 +92,7 @@ test('Sleeper audit fixture hash is SHA-256 over exact bytes and decision bindin
 test('UI has honest marker semantics, ordinary camera presets, marker controls, and focus/preview controls', async () => {
   const html = await readFile(new URL('../review-ui/index.html', import.meta.url), 'utf8');
   const app = await readFile(new URL('../review-ui/app.js', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../review-ui/style.css', import.meta.url), 'utf8');
   assert.match(html, /Marker overview \(approx\)/);
   assert.match(html, /Blender X\/Y\/Z \(Z-up\).*glTF X\/Y\/Z \(Y-up\)/);
   for (const id of ['focusButton', 'resetViewButton', 'autoFocus', 'decisionWarning', 'showApproxExtent', 'markerDisplay', 'markerLabels', 'markerTooltip', 'focusBanner', 'previewInfo']) assert.match(html, new RegExp(`id="${id}"`));
@@ -82,4 +111,16 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.deepEqual(presets,['front','back','left','right','top','underside','eye','balcony']);
   assert.match(app, /resolveMarkerAnchor/);
   assert.match(app, /markerHoverText/);
+  assert.match(app,/note:\$\('note'\)\.value/);
+  assert.match(app,/Saved unsure note · counted as unsure/);
+  assert.match(app,/no flat substitute shown/);
+  assert.match(app,/approximate internal dark core/);
+  assert.match(app,/data-hole-id/);
+  assert.match(html,/id="selectedMarkerBadge"/);
+  assert.match(html,/id="bestViewButton"/);
+  assert.match(css,/\.review-panel\{display:grid/);
+  assert.match(css,/overflow-y:auto/);
+  assert.match(css,/\.decision-actions\{position:sticky/);
+  assert.match(css,/scrollbar-color/);
+  assert.doesNotMatch(html,/<details class="view-controls" open>/);
 });
