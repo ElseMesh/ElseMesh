@@ -225,8 +225,8 @@ try {
 	assert.equal( notModifiedRegionResponse.status, 304, 'valid cache revalidation may omit empty region headers on the wire' );
 	assert.equal( notModifiedRegionResponse.headers.get( 'ETag' ), null );
 	omitRegionHeaders = false;
-	regionResponseOverride = { type: 'region.response', worldId: 'elsemesh:wrong-world', regionStatus: 200, regionBody: '' };
-	await assert.rejects( connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' ), /response WorldID does not match the connected world/, 'a response for another world identifies the rejected protocol field' );
+	regionResponseOverride = { type: 'region.response', worldId, regionStatus: 'invalid', regionBody: '' };
+	await assert.rejects( connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' ), /HTTP status is invalid/, 'a malformed dynamic-region response identifies the rejected protocol field' );
 	regionResponseOverride = null;
 	connector.close();
 	gatheringStaysOpenAfterPublicCandidate = true;
