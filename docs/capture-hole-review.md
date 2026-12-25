@@ -116,6 +116,22 @@ application path exist, the UI must show approximate context only and the
 importer must reject geometry-changing decisions instead of pretending they
 were applied. Leave/no-op decisions can be validated and recorded safely.
 
+## Reuse and licence boundary
+
+The MVP reuses the repository's existing Three.js dependency for WebGL scene
+rendering, GLTFLoader, and OrbitControls; it does not write a new GLB viewer.
+Three.js is MIT licensed. Mesh auditing/repair continues to use the existing
+external Blender CLI and its `bmesh` API; Blender is not bundled or linked into
+the ElseMesh application. The existing importer uses glTF-Transform and
+meshoptimizer; this UI does not replace those components.
+
+No new geometry backend is introduced. Trimesh, Open3D, libigl, xatlas, and
+model-viewer were not added because the current MVP can reuse the existing
+Blender/BMesh and Three.js paths without introducing another dependency or
+runtime. CGAL, PyMeshLab/MeshLab, and MeshFix remain excluded pending a specific
+licence and distribution review; no GPL or commercial-restricted implementation
+is bundled or linked by this feature.
+
 ## Tests and fixtures
 
 Keep small synthetic JSON/mesh fixtures for flat and curved pinholes, a genuine

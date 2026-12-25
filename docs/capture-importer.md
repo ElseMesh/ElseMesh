@@ -30,6 +30,47 @@ primitives. Add the resulting object to a private world source only after
 reviewing placement, collision, LODs, source rights, and every asset hash. The
 converter does not copy assets into a world or publish anything.
 
+## Local hole review
+
+Start the browser-only decision UI from this directory with:
+
+```sh
+npm run review:holes
+```
+
+Open the printed loopback address, then choose the target GLB and matching
+`elsemesh.capture-mesh-audit/1` JSON. Drop both files onto the page to load
+together. If several LOD GLBs are selected, the UI defaults to the file named
+`lod1` when present; use the LOD selector to inspect LOD0. Nothing is uploaded
+or written into the selected package. The app uses the repository's existing
+Three.js module and local GLTFLoader/OrbitControls modules.
+
+The app ranks findings using a disclosed size/classification heuristic; it
+does not call that a measured visual-impact score. The current audit report has
+no ordered loop vertices, so its selected-region and action previews are
+approximate. The UI shows unknown for missing curvature, per-view visibility,
+and nearby non-manifold attribution. Do not treat the wire overlay or smooth
+patch ghost as proof that a semantic opening should be closed.
+
+Exported `elsemesh.capture-hole-decisions/1` records bind to the exact audit
+JSON SHA-256, object ID, and intended height. Validate a file before use with:
+
+```sh
+node bin/validate-hole-decisions.mjs AUDIT.json DECISIONS.json OBJECT_ID
+```
+
+The capture importer accepts validated leave/unsure-only review files through
+`--mesh-audit-report AUDIT.json --hole-decisions DECISIONS.json`. Stale hashes
+are rejected by default. `--force-stale-hole-decisions` is an explicit escape
+hatch whose warning is embedded in the manifest repair report. This MVP does
+not yet apply patch, occluder, or bottom-cap geometry actions: the CLI rejects
+them instead of silently reporting success. Per-hole application needs stable
+ordered loop coordinates and stronger audit evidence first; the source GLB is
+never overwritten.
+
+Run the review contract tests with `npm test`. Run Blender topology tests
+separately with `npm run test:blender` when Blender is installed.
+
 The direct importer simplifies each source primitive independently. Luma's 81 chunks hit a topology/error floor, so use the whole-mesh Blender path when one material and genuinely coarser geometry are required. It reduces each target first, creates and packs that reduced mesh's UVs, then bakes base colour from the high-poly source onto it with selected-to-active projection and an automatic cage:
 
 ```sh

@@ -33,6 +33,7 @@ import {
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { deriveDefaultThresholds, deriveQualityTargets } from './quality-targets.mjs';
+import { validateHoleDecisions } from './hole-decisions.mjs';
 
 const HELP = `Usage:
   elsemesh-capture-import INPUT.glb --out DIR [options]
@@ -49,6 +50,8 @@ Options:
   --source-url URL          Capture/source URL for provenance
   --source-original FILE    Original capture when INPUT is an atlas-rebaked intermediate
   --mesh-audit-report FILE  Versioned capture mesh audit/repair JSON to embed
+  --hole-decisions FILE    Reviewed decisions JSON bound to the exact audit hash
+  --force-stale-hole-decisions  Force a stale review hash and record a warning
   --creator NAME            Capture creator for provenance
   --rights-status STATUS    Rights status (default: unconfirmed)
   --rights-note TEXT        Rights/licence note
@@ -82,7 +85,7 @@ function parseArgs(argv) {
       continue;
     }
     const key = arg.slice(2);
-    if (['force', 'single-sided', 'help'].includes(key)) {
+    if (['force', 'single-sided', 'help', 'force-stale-hole-decisions'].includes(key)) {
       args[key] = true;
     } else {
       if (i + 1 >= argv.length) throw new Error(`Missing value for --${key}`);
@@ -208,11 +211,8 @@ async function main() {
   if (args.height && args.scale) throw new Error('Give only one of --height and --scale');
 
   const outDir = resolve(args.out.replace(/^~(?=\/)/, process.env.HOME ?? '~'));
-  if (existsSync(outDir)) {
-    if (!args.force) throw new Error(`Output exists: ${outDir} (use --force to replace it)`);
-    await rm(outDir, { recursive: true, force: true });
-  }
-  await mkdir(join(outDir, 'models'), { recursive: true });
+  if (existsSync(outDir) && !args.force) throw new Error(`Output exists: ${outDir} (use --force to replace it)`);
+  if (args['force-stale-hole-decisions'] && !args['hole-decisions']) throw new Error('--force-stale-hole-decisions requires --hole-decisions');
 
   const scaledQualityTargets = deriveQualityTargets(args.height ?? 1.8);
   const lodTargets = numberList(args['lod-triangles'] ?? scaledQualityTargets.lodTriangles.join(','), '75000,22500,8000', 'lod-triangles');
@@ -234,6 +234,22 @@ async function main() {
   if (!sourceStats.triangles) throw new Error('Input contains no triangles');
   const meshAudit = args['mesh-audit-report'] ? JSON.parse(await readFile(resolve(args['mesh-audit-report']), 'utf8')) : null;
   if (meshAudit) validateMeshAuditReport(meshAudit);
+  if (args['hole-decisions'] && !args['mesh-audit-report']) throw new Error('--hole-decisions requires --mesh-audit-report');
+  const holeDecisionsBytes = args['hole-decisions'] ? await readFile(resolve(args['hole-decisions'])) : null;
+  const holeDecisions = holeDecisionsBytes ? JSON.parse(holeDecisionsBytes) : null;
+  const title = args.title ?? basename(inputPath).replace(/\.[^.]+$/, '');
+  const objectId = args.id ?? `elsemesh-object:${slugify(title)}`;
+  const decisionCheck = holeDecisions ? validateHoleDecisions({
+    audit: meshAudit,
+    auditBytes: await readFile(resolve(args['mesh-audit-report'])),
+    decisions: holeDecisions,
+    objectId,
+    forceStale: args['force-stale-hole-decisions'] === true,
+  }) : null;
+  if (decisionCheck && !decisionCheck.applicable) throw new Error(`Hole decisions rejected: ${decisionCheck.errors.join('; ')}`);
+  if (holeDecisions?.decisions.some(decision => ['patch', 'occluder', 'bottom-cap'].includes(decision.action))) {
+    throw new Error('Hole decisions contain geometry-changing actions, but deterministic per-hole application is not implemented. No geometry was changed; use leave/unsure decisions until an audited per-hole applier is available.');
+  }
   if (source.getRoot().listAnimations().length || source.getRoot().listSkins().length) {
     throw new Error('Animated/skinned captures are not supported by this importer yet');
   }
@@ -258,7 +274,6 @@ async function main() {
   // Normalise geometry: metres, Y-up, origin at bottom-centre of bounds.
   // Keeping this in geometry (not a node transform) makes the GLB directly
   // placeable by ElseMesh and predictable in Blender.
-  const title = args.title ?? basename(inputPath).replace(/\.[^.]+$/, '');
   for (const mesh of source.getRoot().listMeshes()) {
     mesh.setName(slugify(title));
     for (const primitive of mesh.listPrimitives()) {
@@ -282,6 +297,8 @@ async function main() {
   source.getRoot().getAsset().generator = 'ElseMesh capture importer';
 
   await MeshoptSimplifier.ready;
+  if (existsSync(outDir)) await rm(outDir, { recursive: true, force: true });
+  await mkdir(join(outDir, 'models'), { recursive: true });
   const lods = [];
   for (let level = 0; level < lodCount; level += 1) {
     const document = cloneDocument(source);
@@ -341,14 +358,29 @@ async function main() {
   const forwardMap = { '-x': [-1, 0, 0], '+x': [1, 0, 0], '-z': [0, 0, -1], '+z': [0, 0, 1] };
   const forwardName = args.forward ?? '-z';
   if (!forwardMap[forwardName]) throw new Error('--forward must be -x, +x, -z or +z');
+  let holeReview = null;
+  if (holeDecisions) {
+    holeReview = {
+      protocol: holeDecisions.protocol,
+      auditHash: decisionCheck.auditHash,
+      decisionsHash: sha256(holeDecisionsBytes),
+      createdAt: holeDecisions.createdAt,
+      status: decisionCheck.warnings.length ? 'forced-stale-no-geometry-actions' : 'validated-no-geometry-actions',
+      warnings: decisionCheck.warnings,
+      actions: holeDecisions.decisions.map(decision => ({ ...decision, result: decision.action === 'leave' ? 'applied-no-op' : 'not-requested' })),
+      remainingHoleCount: meshAudit.summary.holeCount,
+      validatorResult: 'pending-package-validation',
+    };
+  }
   const streamingRadius = Math.sqrt(
     (dimensions[0] / 2) ** 2 + (dimensions[1] / 2) ** 2 + (dimensions[2] / 2) ** 2,
   );
   const manifest = {
     protocol: 'elsemesh.placeable-object/1-draft',
-    id: args.id ?? `elsemesh-object:${slugify(title)}`,
+    id: objectId,
     title,
     status: 'prototype',
+    ...(holeReview ? { repairReport: holeReview } : {}),
     source: {
       file: basename(originalPath),
       bytes: originalStat.size,
@@ -359,7 +391,7 @@ async function main() {
       materials: originalStats.materials,
       textures: originalStats.textures,
       bounds: originalStats.bounds,
-      processingInput: args['source-original'] || meshAudit ? {
+      processingInput: args['source-original'] || meshAudit || holeReview ? {
         ...(args['source-original'] ? {
           file: basename(inputPath),
           bytes: inputStat.size,
@@ -372,6 +404,7 @@ async function main() {
           method: 'welded whole-mesh simplification after base-colour atlas rebake',
         } : {}),
         ...(meshAudit ? { meshAudit } : {}),
+        ...(holeReview ? { holeReview } : {}),
       } : undefined,
       url: args['source-url'] ?? null,
       creator: args.creator ?? null,

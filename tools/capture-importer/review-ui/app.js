@@ -1,0 +1,257 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+const $ = (id) => document.getElementById(id);
+const state = { glbs: [], audit: null, auditBytes: null, auditHash: null, object: null, scene: null, renderer: null, camera: null, controls: null, holes: [], decisions: new Map(), undo: [], selected: null, markerGroup: null, previewGroup: null, referenceGroup: null, clipping: null, viewMode: 'textured', preview: false, initialMaterials: new Map(), frame: 0 };
+const viewport = $('viewport');
+let renderer, webglAvailable = true;
+try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false }); }
+catch { webglAvailable = false; renderer = fallbackRenderer(); }
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x202832, 1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
+renderer.localClippingEnabled = true;
+viewport.append(renderer.domElement);
+state.renderer = renderer;
+state.scene = new THREE.Scene();
+state.scene.background = new THREE.Color(0x202832);
+state.camera = new THREE.PerspectiveCamera(42, 1, 0.005, 1000);
+state.camera.position.set(0, 1.8, 7);
+state.controls = new OrbitControls(state.camera, renderer.domElement);
+state.controls.enableDamping = true;
+state.controls.target.set(0, 1.6, 0);
+state.scene.add(new THREE.HemisphereLight(0xe4efff, 0x343b44, 2.0));
+const key = new THREE.DirectionalLight(0xfff2dc, 2.7); key.position.set(-3, 5, 4); state.scene.add(key);
+const fill = new THREE.DirectionalLight(0xb3d4ff, 1.1); fill.position.set(4, 2, -3); state.scene.add(fill);
+state.markerGroup = new THREE.Group(); state.scene.add(state.markerGroup);
+state.previewGroup = new THREE.Group(); state.scene.add(state.previewGroup);
+state.referenceGroup = new THREE.Group(); state.scene.add(state.referenceGroup);
+
+function renderLoop() {
+  requestAnimationFrame(renderLoop);
+  if ($('turntable').checked && state.object) state.object.rotation.y += 0.004;
+  state.controls.update();
+  renderer.render(state.scene, state.camera);
+}
+renderLoop();
+
+function resize() {
+  const width = Math.max(1, viewport.clientWidth), height = Math.max(1, viewport.clientHeight);
+  renderer.setSize(width, height, false);
+  state.camera.aspect = width / height;
+  state.camera.updateProjectionMatrix();
+}
+function fallbackRenderer(){const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');return{domElement:canvas,clippingPlanes:[],setPixelRatio(){},setClearColor(){},setSize(w,h){canvas.width=w;canvas.height=h;ctx.fillStyle='#202832';ctx.fillRect(0,0,w,h);ctx.fillStyle='#d5e0ea';ctx.textAlign='center';ctx.font='14px system-ui';ctx.fillText('WebGL preview unavailable in this browser session',w/2,h/2-8);ctx.fillText('Audit and decision forms remain available.',w/2,h/2+18)},render(){},set localClippingEnabled(_value){}}}
+new ResizeObserver(resize).observe(viewport); resize();
+
+async function sha256(bytes) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(hash)].map(value => value.toString(16).padStart(2, '0')).join('');
+}
+
+async function loadAudit(file) {
+  const bytes = await file.arrayBuffer();
+  const audit = JSON.parse(new TextDecoder().decode(bytes));
+  if (audit.protocol !== 'elsemesh.capture-mesh-audit/1' || !Array.isArray(audit.objects)) throw new Error('Unsupported or incomplete audit JSON. Expected elsemesh.capture-mesh-audit/1.');
+  state.audit = audit; state.auditBytes = bytes; state.auditHash = await sha256(bytes);
+  if ($('objectId').value === 'capture-object' && audit.objects[0]?.object) $('objectId').value = audit.objects[0].object;
+  state.holes = audit.objects.flatMap(object => (object.holes ?? []).map(hole => ({ ...hole, reportObject: object.object })));
+  const keyName = `elsemesh-hole-decisions:${$('objectId').value}:${state.auditHash}`;
+  try { const saved = JSON.parse(localStorage.getItem(keyName) ?? '{}'); state.decisions = new Map((saved.decisions ?? []).map(item => [item.holeId, item])); }
+  catch { state.decisions = new Map(); }
+  renderHoleList(); renderMarkers(); updateStatus(); $('exportButton').disabled = false;
+}
+
+function impactScore(hole) {
+  const area = Number(hole.areaM2) || 0, diameter = Number(hole.diameterM) || 0;
+  const actionRisk = hole.action === 'propose-for-review' ? 100000 : hole.action === 'leave' ? 30000 : 10000;
+  const silhouetteRisk = Number.isFinite(hole.silhouetteMarginM) && hole.silhouetteMarginM <= diameter ? 100000 : 0;
+  return actionRisk + silhouetteRisk + area * 1000 + diameter;
+}
+function visibleHoles() {
+  const query = $('search').value.toLowerCase();
+  const classification = $('classificationFilter').value, filter = $('decisionFilter').value;
+  return [...state.holes].filter(hole => {
+    const decision = state.decisions.get(hole.id);
+    const text = `${hole.id} ${hole.reason ?? ''} ${hole.locationM ?? ''}`.toLowerCase();
+    return (!query || text.includes(query)) && (classification === 'all' || hole.action === classification) &&
+      (filter === 'all' || (filter === 'decided' ? !!decision && decision.action !== 'unsure' : !decision || decision.action === 'unsure'));
+  }).sort((a, b) => impactScore(b) - impactScore(a));
+}
+function renderHoleList() {
+  const list = $('holeList'); list.replaceChildren();
+  if (!state.audit) { list.innerHTML = '<li class="empty-list">Load an audit JSON to see findings.</li>'; return; }
+  for (const hole of visibleHoles()) {
+    const item = document.createElement('li'); item.className = hole.id === state.selected ? 'selected' : '';
+    const decision = state.decisions.get(hole.id);
+    const symbol = hole.action === 'leave' ? '◆' : hole.action === 'auto-patch' ? '○' : '●';
+    item.innerHTML = `<span class="badge ${escapeClass(hole.action)}">${symbol}</span><span class="id"></span><span class="meta"></span>`;
+    item.querySelector('.id').textContent = hole.id;
+    item.querySelector('.meta').textContent = `${format(hole.diameterM, 'm')} · ${format(hole.areaM2, 'm²')} · ${hole.action}${decision ? ` · decision: ${decision.action}` : ''}`;
+    item.addEventListener('click', () => selectHole(hole.id)); list.append(item);
+  }
+  const completed = state.holes.filter(hole => { const d = state.decisions.get(hole.id); return d && d.action !== 'unsure'; }).length;
+  $('progress').textContent = `${completed} / ${state.holes.length} decided`;
+}
+function format(value, unit = '') { return Number.isFinite(value) ? `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 })}${unit}` : 'unknown'; }
+function val(value, unit = '') { return value === undefined || value === null ? 'unknown' : format(value, unit); }
+function escapeClass(value) { return /^[a-z-]+$/.test(value ?? '') ? value : ''; }
+function yesNo(value) { return value === true ? 'yes' : value === false ? 'no' : 'unknown'; }
+function textCell(dl, label, value) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = label; dd.textContent = value; dl.append(dt, dd); }
+function selectHole(id) {
+  const hole = state.holes.find(item => item.id === id); if (!hole) return;
+  state.selected = id; renderHoleList(); renderEvidence(hole); focusMarker(hole); loadDecisionForm(hole); renderMarkers();
+}
+function renderEvidence(hole) {
+  const target = $('evidence'); target.replaceChildren(); const title = document.createElement('h2'); title.textContent = 'Evidence'; target.append(title);
+  const dl = document.createElement('dl');
+  const component = state.audit.objects.find(object => object.object === hole.reportObject);
+  const values = [
+    ['ID', hole.id], ['Location (audit axes, metres)', (hole.locationM ?? []).map(v => format(v, '')).join(', ') || 'unknown'],
+    ['LOD/report object', hole.reportObject ?? 'unknown'], ['Max dimension', val(hole.diameterM, ' m')], ['Area', val(hole.areaM2, ' m²')],
+    ['Perimeter', val(hole.perimeterM, ' m')], ['Boundary complexity', hole.boundaryEdges === undefined ? 'unknown' : `${hole.boundaryEdges} edges / ${hole.boundaryVertices ?? 'unknown'} vertices`],
+    ['Component/sheet', component?.connectedComponents === undefined ? 'unknown' : `${component.connectedComponents} components; per-hole sheet unknown`],
+    ['Nearby component', hole.nearbySeparateComponent === undefined ? 'unknown' : `${yesNo(hole.nearbySeparateComponent)}; distance ${val(hole.nearbyComponentDistanceM, ' m')}`],
+    ['Nearby non-manifold', 'unknown (not attributed per hole in this audit schema)'], ['Normal coherence', hole.normalSpreadDegrees === undefined ? 'unknown' : `${format(hole.normalSpreadDegrees, '°')} spread`],
+    ['Curvature discontinuity', 'unknown (not measured in this audit schema)'], ['Weld risk', hole.nearbySeparateComponent === true ? 'high: separate surface nearby' : hole.nearbySeparateComponent === false ? 'not flagged by current proximity test' : 'unknown'],
+    ['Self-intersection risk', hole.selfIntersection === undefined ? 'unknown' : yesNo(hole.selfIntersection)], ['Visual impact', 'unknown (rank is a size/classification heuristic)'],
+    ['Portal / eye / balcony / top / backlit visibility', 'unknown (no per-view projection evidence in audit JSON)'], ['Audit classification', hole.action ?? 'unknown'], ['Rationale', hole.reason ?? 'unknown'],
+  ];
+  for (const [label, value] of values) textCell(dl, label, value);
+  target.append(dl);
+}
+function loadDecisionForm(hole) {
+  const decision = state.decisions.get(hole.id) ?? { action: 'unsure', method: 'curvature-aware', genuineVoid: 'unsure', continuousSurface: 'unsure', confidence: 'medium', note: '' };
+  $('action').value = decision.action; $('method').value = decision.method ?? 'curvature-aware'; $('genuineVoid').value = decision.genuineVoid ?? 'unsure'; $('continuousSurface').value = decision.continuousSurface ?? 'unsure'; $('confidence').value = decision.confidence ?? 'medium'; $('note').value = decision.note ?? ''; $('overrideConfirm').checked = decision.overrideConfirmed === true;
+  $('decisionState').textContent = state.decisions.has(hole.id) ? 'Saved locally' : 'Unsaved';
+  $('saveDecision').disabled = false; $('undoDecision').disabled = !state.undo.some(item => item.holeId === hole.id); $('resetDecision').disabled = false; $('previewToggle').disabled = false;
+  $('overrideConfirm').closest('label').hidden = !isRiskyPatch(hole, $('action').value, $('genuineVoid').value);
+  updatePreview();
+}
+function isRiskyPatch(hole, action, isVoid) { return action === 'patch' && (hole.action === 'leave' || isVoid === 'yes' || hole.nearbySeparateComponent === true); }
+
+async function loadGlbs(files) {
+  state.glbs = [...files].filter(file => file.name.toLowerCase().endsWith('.glb'));
+  if (!state.glbs.length) throw new Error('Choose at least one .glb file.');
+  const preferred = state.glbs.find(file => /lod1/i.test(file.name)) ?? state.glbs[0];
+  $('lodSelect').replaceChildren();
+  for (const file of state.glbs) { const option = document.createElement('option'); option.value = file.name; option.textContent = file.name; $('lodSelect').append(option); }
+  $('lodSelect').value = preferred.name;
+  await loadGlb(preferred);
+}
+async function loadGlb(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    if (state.object) state.scene.remove(state.object);
+    state.object = gltf.scene; state.scene.add(state.object);
+    state.initialMaterials.clear(); state.object.traverse(item => { if (item.isMesh) state.initialMaterials.set(item, item.material); });
+    const bounds = new THREE.Box3().setFromObject(state.object), size = bounds.getSize(new THREE.Vector3()), center = bounds.getCenter(new THREE.Vector3());
+    state.controls.target.copy(center);
+    const height = size.y || 1, distance = height * 2.2;
+    state.camera.position.copy(center).add(new THREE.Vector3(0, height * .15, distance));
+    state.camera.near = Math.max(0.001, height / 2000); state.camera.far = height * 100; state.camera.updateProjectionMatrix();
+    $('scaleReadout').textContent = `GLB bounds: ${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} m (Y-up assumption)`;
+    $('viewport').querySelector('.empty')?.remove(); buildReferences(bounds); renderMarkers(); applyViewMode(); setStatus(`Loaded ${file.name}; LODs are display-only and source bytes were not modified.${webglAvailable ? '' : ' WebGL is unavailable; 3D preview disabled.'}`);
+  } finally { URL.revokeObjectURL(url); }
+}
+function buildReferences(bounds) {
+  state.referenceGroup.clear(); const height = bounds.getSize(new THREE.Vector3()).y; const base = bounds.min.y;
+  const x = bounds.max.x + Math.max(.18, height * .12); const z = bounds.getCenter(new THREE.Vector3()).z;
+  addLine([[x,base,z],[x,base+1.8,z]],0x77c7ff); addLine([[x+.08,base,z],[x+.08,base+2.1,z]],0xffd277);
+  addLine([[x-.1,base,z],[x+.15,base,z]],0xd7e2ee); addLine([[x-.1,base+1.8,z],[x+.15,base+1.8,z]],0x77c7ff); addLine([[x-.1,base+2.1,z],[x+.15,base+2.1,z]],0xffd277);
+  // Schematic human outline and doorway are scale references, not anatomy.
+  const personX=x+.15,personZ=z+.2;
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.11,12,8),new THREE.MeshBasicMaterial({color:0x77c7ff,wireframe:true,depthTest:false}));head.position.set(personX,base+1.68,personZ);state.referenceGroup.add(head);
+  addLine([[personX,base+1.56,personZ],[personX,base+.88,personZ]],0x77c7ff);
+  addLine([[personX,base+1.4,personZ],[personX-.2,base+1.08,personZ],[personX,base+1.05,personZ],[personX+.2,base+1.38,personZ]],0x77c7ff);
+  addLine([[personX,base+.88,personZ],[personX-.16,base,personZ],[personX,base+.88,personZ],[personX+.16,base,personZ]],0x77c7ff);
+  addBoxFrame(new THREE.Vector3(x+.35,base+1.05,z),new THREE.Vector3(.9,2.1,.12),0xffd277);
+  $('references').dispatchEvent(new Event('change'));
+}
+function addLine(points,color) { const geometry=new THREE.BufferGeometry().setFromPoints(points.map(p=>new THREE.Vector3(...p))); const line=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest:false})); state.referenceGroup.add(line); }
+function addBoxFrame(center,size,color) { const geometry=new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x,size.y,size.z)); const line=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color,depthTest:false})); line.position.copy(center); state.referenceGroup.add(line); }
+
+function markerPosition(hole) {
+  const p = hole.locationM ?? [0,0,0];
+  // Blender audit is Z-up; GLB export is Y-up and flips Blender Y into -Z.
+  return new THREE.Vector3(p[0] ?? 0, p[2] ?? 0, -(p[1] ?? 0));
+}
+function renderMarkers() {
+  state.markerGroup.clear();
+  const selected = state.holes.find(h => h.id === state.selected);
+  const holes = selected ? [selected] : visibleHoles().slice(0, 80);
+  for (const hole of holes) {
+    const marker = makeMarker(hole); state.markerGroup.add(marker);
+    if (hole.id === state.selected) {
+      const radius = Math.max(.025, Math.min(.38, (hole.diameterM ?? .08) * .5));
+      const ring = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 12), new THREE.MeshBasicMaterial({color:0x42d6e8,wireframe:true,transparent:true,opacity:.68,depthTest:$('markerDepth').checked}));
+      ring.position.copy(markerPosition(hole)); state.markerGroup.add(ring);
+    }
+  }
+}
+function makeMarker(hole) {
+  const canvas=document.createElement('canvas');canvas.width=96;canvas.height=96;const ctx=canvas.getContext('2d');
+  const color=hole.action==='leave'?'#38bfd0':hole.action==='auto-patch'?'#43d17c':'#f0a644';
+  ctx.fillStyle=color;ctx.beginPath();if(hole.action==='leave'){ctx.moveTo(48,9);ctx.lineTo(86,48);ctx.lineTo(48,87);ctx.lineTo(10,48);ctx.closePath()}else{ctx.arc(48,48,38,0,Math.PI*2)}ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.stroke();
+  ctx.fillStyle='#06121a';ctx.font='bold 33px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(Number(hole.id.match(/(\d{4})$/)?.[1]??0)),48,49);
+  const texture=new THREE.CanvasTexture(canvas);const material=new THREE.SpriteMaterial({map:texture,depthTest:$('markerDepth').checked,depthWrite:false});const sprite=new THREE.Sprite(material);sprite.position.copy(markerPosition(hole));sprite.scale.set(.16,.16,1);sprite.userData.holeId=hole.id;return sprite;
+}
+function focusMarker(hole) { const p=markerPosition(hole);state.controls.target.copy(p);if(state.camera.position.distanceTo(p)<.5)state.camera.position.add(new THREE.Vector3(0,.15,1)); }
+function updatePreview() {
+  state.previewGroup.clear(); if(!state.preview||!state.selected)return;
+  const hole=state.holes.find(h=>h.id===state.selected), action=$('action').value, p=markerPosition(hole); if(!hole)return;
+  const radius=Math.max(.02,Math.min(.4,(hole.diameterM??.08)*.5));let geometry,material;
+  if(action==='patch'){geometry=new THREE.SphereGeometry(radius,20,12);material=new THREE.MeshBasicMaterial({color:0x7dffb0,transparent:true,opacity:.35,wireframe:$('method').value==='curvature-aware'});}
+  else if(action==='occluder'){geometry=new THREE.SphereGeometry(radius*.65,14,9);material=new THREE.MeshBasicMaterial({color:0x63d9ff,transparent:true,opacity:.3,wireframe:true});}
+  else if(action==='bottom-cap'){geometry=new THREE.CircleGeometry(radius,32);material=new THREE.MeshBasicMaterial({color:0xffcd6b,transparent:true,opacity:.35,side:THREE.DoubleSide,wireframe:true});geometry.rotateX(-Math.PI/2);}
+  else {geometry=new THREE.SphereGeometry(radius,16,10);material=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.08,wireframe:true});}
+  const ghost=new THREE.Mesh(geometry,material);ghost.position.copy(p);state.previewGroup.add(ghost);
+  const label=makeTextSprite(`${action} · APPROXIMATE PREVIEW`);label.position.copy(p).add(new THREE.Vector3(0,radius+.12,0));state.previewGroup.add(label);
+}
+function makeTextSprite(text){const c=document.createElement('canvas');c.width=512;c.height=64;const x=c.getContext('2d');x.fillStyle='#111b';x.fillRect(0,0,c.width,c.height);x.fillStyle='white';x.font='bold 24px system-ui';x.fillText(text,10,42);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(.9,.112,1);return s;}
+
+function applyViewMode() {
+  state.viewMode=$('viewMode').value;
+  if(state.object)state.object.traverse(item=>{if(!item.isMesh)return;const original=state.initialMaterials.get(item);if(!original)return;
+    if(state.viewMode==='boundary'){item.visible=false;return;}item.visible=true;
+    if(state.viewMode==='textured'){item.material=original;return;}
+    const materials=(Array.isArray(original)?original:[original]).map(source=>{const mat=source.clone();if(state.viewMode==='unlit')return new THREE.MeshBasicMaterial({color:source.color??0xdedbd4,map:source.map??null,side:THREE.DoubleSide});if(state.viewMode==='wireframe'){mat.wireframe=true;mat.side=THREE.DoubleSide;return mat;}mat.transparent=true;mat.opacity=.23;mat.depthWrite=false;mat.side=THREE.DoubleSide;return mat;});item.material=Array.isArray(original)?materials:materials[0];
+  });
+  state.markerGroup.visible=true;state.previewGroup.visible=state.preview;
+}
+
+function updateStatus() { const n=state.holes.length;setStatus(state.audit?`Audit loaded: ${n} boundary findings · SHA-256 ${state.auditHash.slice(0,16)}… · ${state.audit.intendedHeightM ?? 'unknown'} m intended height`: 'No files loaded.'); }
+function setStatus(text){$('status').textContent=text;}
+function serializeDecisions(){return {protocol:'elsemesh.capture-hole-decisions/1',objectId:$('objectId').value.trim(),auditHash:state.auditHash,intendedHeightM:state.audit?.intendedHeightM??null,createdAt:new Date().toISOString(),decisions:[...state.decisions.values()]};}
+function persist(){if(!state.audit)return;localStorage.setItem(`elsemesh-hole-decisions:${$('objectId').value.trim()}:${state.auditHash}`,JSON.stringify(serializeDecisions()));renderHoleList();}
+
+$('glbInput').addEventListener('change',async e=>{try{await loadGlbs(e.target.files)}catch(error){setStatus(error.message)}});
+$('auditInput').addEventListener('change',async e=>{try{await loadAudit(e.target.files[0]);selectHole(visibleHoles()[0]?.id)}catch(error){setStatus(error.message)}});
+$('lodSelect').addEventListener('change',async e=>{const file=state.glbs.find(item=>item.name===e.target.value);if(file)try{await loadGlb(file)}catch(error){setStatus(error.message)}});
+for(const id of ['search','classificationFilter','decisionFilter'])$(id).addEventListener('input',renderHoleList);
+for(const id of ['action','genuineVoid','continuousSurface'])$(id).addEventListener('change',()=>{const h=state.holes.find(item=>item.id===state.selected);if(h)$('overrideConfirm').closest('label').hidden=!isRiskyPatch(h,$('action').value,$('genuineVoid').value);updatePreview()});
+$('saveDecision').addEventListener('click',()=>{const hole=state.holes.find(item=>item.id===state.selected);if(!hole)return;const action=$('action').value, genuineVoid=$('genuineVoid').value, continuousSurface=$('continuousSurface').value;const risky=isRiskyPatch(hole,action,genuineVoid);if(risky&&!$('overrideConfirm').checked){alert('Confirm the patch override before saving this risky decision.');return}if(action==='patch'&&(genuineVoid!=='no'||continuousSurface!=='yes')){alert('Patch requires “not a genuine void” and “one continuous surface dropout”.');return}
+  state.undo.push({holeId:hole.id,previous:state.decisions.get(hole.id)??null});const previous=state.decisions.get(hole.id);state.decisions.set(hole.id,{holeId:hole.id,action,method:$('method').value,genuineVoid,continuousSurface,confidence:$('confidence').value,note:$('note').value.trim(),...(risky?{overrideConfirmed:true,overrideReason:'reviewer explicitly confirmed the UI warning'}:{}),...(previous?.history?{history:previous.history}: {})});persist();$('decisionState').textContent='Saved locally';$('undoDecision').disabled=false;renderMarkers();updatePreview();});
+$('undoDecision').addEventListener('click',()=>{const index=state.undo.map(item=>item.holeId).lastIndexOf(state.selected);if(index<0)return;const [item]=state.undo.splice(index,1);if(item.previous)state.decisions.set(item.holeId,item.previous);else state.decisions.delete(item.holeId);persist();loadDecisionForm(state.holes.find(h=>h.id===state.selected));});
+$('resetDecision').addEventListener('click',()=>{if(!state.selected)return;state.decisions.delete(state.selected);persist();loadDecisionForm(state.holes.find(h=>h.id===state.selected));});
+$('previewToggle').addEventListener('click',()=>{state.preview=!state.preview;state.previewGroup.visible=state.preview;updatePreview();});
+$('exportButton').addEventListener('click',()=>{if(!state.audit)return;const data=serializeDecisions();const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${data.objectId.replace(/[^\w.-]+/g,'-')}-hole-decisions.json`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)});
+$('importButton').addEventListener('click',()=>$('decisionsInput').click());
+$('decisionsInput').addEventListener('change',async e=>{try{const data=JSON.parse(await e.target.files[0].text());if(data.protocol!=='elsemesh.capture-hole-decisions/1'||data.auditHash!==state.auditHash||data.objectId!==$('objectId').value.trim())throw new Error('Decision file protocol, object ID, or audit hash does not match the loaded audit.');const valid=new Set(state.holes.map(h=>h.id));for(const d of data.decisions??[])if(!valid.has(d.holeId))throw new Error(`Unknown hole ID: ${d.holeId}`);state.decisions=new Map((data.decisions??[]).map(d=>[d.holeId,d]));persist();renderHoleList();if(state.selected)loadDecisionForm(state.holes.find(h=>h.id===state.selected));setStatus('Decision list imported and validated against current audit bytes.')}catch(error){alert(error.message)}});
+
+document.querySelectorAll('[data-camera]').forEach(button=>button.addEventListener('click',()=>setCamera(button.dataset.camera)));
+function setCamera(preset){if(!state.object)return;const bounds=new THREE.Box3().setFromObject(state.object),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),r=Math.max(size.x,size.y,size.z)*1.8;const eye={front:[0,.12,1],back:[0,.12,-1],left:[-1,.12,0],right:[1,.12,0],top:[0,1,.02],underside:[0,-1,.02],portal:[0,.04,1],eye:[0,-.08,1],balcony:[1.6,.9,2.2]}[preset]??[0,.12,1];state.controls.target.copy(center);state.camera.position.copy(center).add(new THREE.Vector3(...eye).normalize().multiplyScalar(r));state.camera.up.set(0,1,0);state.camera.lookAt(center);state.controls.update();}
+$('viewMode').addEventListener('change',applyViewMode);
+$('markerDepth').addEventListener('change',renderMarkers);
+$('references').addEventListener('change',()=>state.referenceGroup.visible=$('references').checked);
+function updateClip(){const bounds=state.object?new THREE.Box3().setFromObject(state.object):new THREE.Box3(new THREE.Vector3(-1,0,-1),new THREE.Vector3(1,4,1));const y=bounds.min.y+(bounds.max.y-bounds.min.y)*Number($('clipHeight').value)/100;state.clipping=new THREE.Plane(new THREE.Vector3(0,-1,0),y);renderer.clippingPlanes=$('clipToggle').checked?[state.clipping]:[];applyViewMode();}
+$('clipToggle').addEventListener('change',updateClip);$('clipHeight').addEventListener('input',updateClip);
+$('objectId').addEventListener('change',()=>{if(state.audit)try{const saved=JSON.parse(localStorage.getItem(`elsemesh-hole-decisions:${$('objectId').value.trim()}:${state.auditHash}`)??'{}');state.decisions=new Map((saved.decisions??[]).map(item=>[item.holeId,item]));renderHoleList()}catch{state.decisions=new Map()}});
+document.addEventListener('keydown',event=>{if(event.target.matches('input,textarea,select'))return;const list=visibleHoles();if(!list.length)return;let index=list.findIndex(h=>h.id===state.selected);if(event.key==='j'||event.key==='ArrowDown'){event.preventDefault();selectHole(list[(index+1+list.length)%list.length].id)}else if(event.key==='k'||event.key==='ArrowUp'){event.preventDefault();selectHole(list[(index-1+list.length)%list.length].id)}else if(event.key==='1'){$('action').value='patch';$('action').dispatchEvent(new Event('change'))}else if(event.key==='2'){$('action').value='occluder';$('action').dispatchEvent(new Event('change'))}else if(event.key==='3'){$('action').value='bottom-cap';$('action').dispatchEvent(new Event('change'))}else if(event.key==='4'){$('action').value='leave';$('action').dispatchEvent(new Event('change'))}else if(event.code==='Space'){event.preventDefault();$('previewToggle').click()}});
+const drop=$('dropTarget');drop.addEventListener('dragover',event=>{event.preventDefault();drop.classList.add('dragover')});drop.addEventListener('dragleave',()=>drop.classList.remove('dragover'));drop.addEventListener('drop',async event=>{event.preventDefault();drop.classList.remove('dragover');const files=[...event.dataTransfer.files];try{const audit=files.find(file=>file.name.toLowerCase().endsWith('.json'));const glbs=files.filter(file=>file.name.toLowerCase().endsWith('.glb'));if(audit)await loadAudit(audit);if(glbs.length)await loadGlbs(glbs);if(audit)selectHole(visibleHoles()[0]?.id)}catch(error){setStatus(error.message)}});
+
+function escapeText(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))}

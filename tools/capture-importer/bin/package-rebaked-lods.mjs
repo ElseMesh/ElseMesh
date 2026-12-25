@@ -5,18 +5,36 @@ import { resolve, join } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
 import { dedup, prune, textureCompress } from '@gltf-transform/functions';
 import sharp from 'sharp';
+import { validateHoleDecisions, sha256 } from './hole-decisions.mjs';
 
-const [ manifestPath, atlasDir, outputDir, maxLevelsArg, lod0SizeArg, meshAuditPath ] = process.argv.slice( 2 );
-if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || process.argv.length > 8 ) {
-	console.error( 'Usage: node bin/package-rebaked-lods.mjs OBJECT.json ATLAS_DIR OUTPUT_DIR [MAX_LEVELS] [LOD0_TEXTURE_SIZE:2048|4096] [MESH_AUDIT_REPORT.json]' );
+const [ manifestPath, atlasDir, outputDir, maxLevelsArg, lod0SizeArg, meshAuditPath, holeDecisionsPath ] = process.argv.slice( 2 );
+if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || process.argv.length > 9 ) {
+	console.error( 'Usage: node bin/package-rebaked-lods.mjs OBJECT.json ATLAS_DIR OUTPUT_DIR [MAX_LEVELS] [LOD0_TEXTURE_SIZE:2048|4096] [MESH_AUDIT_REPORT.json [HOLE_DECISIONS.json]]' );
 	process.exitCode = 2;
 } else {
 	const manifestPathResolved = resolve( manifestPath );
 	const outputPath = resolve( outputDir );
 	const oldManifest = JSON.parse( await readFile( join( outputPath, 'object.json' ), 'utf8' ).catch( () => '{}' ) );
 	const manifest = JSON.parse( await readFile( manifestPathResolved, 'utf8' ) );
-	const meshAudit = meshAuditPath ? JSON.parse( await readFile( resolve( meshAuditPath ), 'utf8' ) ) : null;
+	const meshAuditBytes = meshAuditPath ? await readFile( resolve( meshAuditPath ) ) : null;
+	const meshAudit = meshAuditBytes ? JSON.parse( meshAuditBytes ) : null;
 	if ( meshAudit ) validateMeshAuditReport( meshAudit );
+	if ( holeDecisionsPath && ! meshAudit ) throw new Error( 'HOLE_DECISIONS.json requires MESH_AUDIT_REPORT.json' );
+	const holeDecisionsBytes = holeDecisionsPath ? await readFile( resolve( holeDecisionsPath ) ) : null;
+	const holeDecisions = holeDecisionsBytes ? JSON.parse( holeDecisionsBytes ) : null;
+	let holeReview = null;
+	if ( holeDecisions ) {
+		const check = validateHoleDecisions( { audit: meshAudit, auditBytes: meshAuditBytes, decisions: holeDecisions, objectId: manifest.id } );
+		if ( ! check.applicable ) throw new Error( `Hole decisions rejected: ${check.errors.join( '; ' )}` );
+		const geometryActions = holeDecisions.decisions.filter( decision => [ 'patch', 'occluder', 'bottom-cap' ].includes( decision.action ) );
+		if ( geometryActions.length ) throw new Error( 'Geometry-changing hole decisions are not implemented by the atlas packager; no mesh was changed. Only leave/unsure decisions can be recorded.' );
+		holeReview = {
+			protocol: holeDecisions.protocol, auditHash: check.auditHash, decisionsHash: sha256( holeDecisionsBytes ),
+			createdAt: holeDecisions.createdAt, status: 'validated-no-geometry-actions',
+			actions: holeDecisions.decisions.map( decision => ( { ...decision, result: decision.action === 'leave' ? 'applied-no-op' : 'not-requested' } ) ),
+			remainingHoleCount: meshAudit.summary.holeCount, validatorResult: 'pending-package-validation',
+		};
+	}
 	const atlasPath = resolve( atlasDir );
 	const report = JSON.parse( await readFile( join( atlasPath, 'atlas-report.json' ), 'utf8' ) );
 	const maxLevels = maxLevelsArg === undefined ? report.levels?.length : Number( maxLevelsArg );
@@ -82,6 +100,7 @@ if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || p
 	const includedFiles = new Set( levels.map( level => level.file ) );
 	for ( const staleLevel of oldManifest.lods || [] ) if ( staleLevel.file && /^models\/lod[0-3]\.glb$/.test( staleLevel.file ) && ! includedFiles.has( staleLevel.file ) ) await rm( join( outputPath, staleLevel.file ), { force: true } );
 	manifest.lods = levels;
+	if ( holeReview ) manifest.repairReport = holeReview;
 	manifest.source.processingInput = {
 		method: 'independently reduced and unwrapped whole-mesh LODs with selected-to-active high-poly base-colour atlas bake',
 		sourceTriangles: report.sourceTriangles,
@@ -93,6 +112,7 @@ if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || p
 		qualityGate: report.qualityGate,
 		levels: report.levels.slice( 0, maxLevels ),
 		...( meshAudit ? { meshAudit } : {} ),
+		...( holeReview ? { holeReview } : {} ),
 	};
 	manifest.qualityNotes = [
 		'Each reduced whole-mesh LOD receives its own packed UV atlas baked from the high-poly source with selected-to-active projection and an automatic cage.',

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capture Hole Review</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script>
+</head>
+<body>
+  <header class="topbar">
+    <div><strong>Capture Hole Review</strong><span class="subtle">Local decision tool · source mesh stays untouched</span></div>
+    <div class="file-actions">
+      <label class="tiny">Object ID <input id="objectId" value="capture-object" size="24"></label>
+      <label class="button">Open GLB<input id="glbInput" type="file" accept=".glb,model/gltf-binary" multiple hidden></label>
+      <label class="button">Open audit JSON<input id="auditInput" type="file" accept=".json,application/json" hidden></label>
+      <button id="exportButton" disabled>Export decisions</button>
+      <button id="importButton">Import decisions</button><input id="decisionsInput" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+  <main id="dropTarget">
+    <section class="viewport-panel">
+      <div class="toolbar">
+        <select id="lodSelect" aria-label="LOD"></select>
+        <button data-camera="front">Front</button><button data-camera="back">Back</button><button data-camera="left">Left</button><button data-camera="right">Right</button><button data-camera="top">Top</button><button data-camera="underside">Underside</button><button data-camera="portal">Portal</button><button data-camera="eye">Eye level</button><button data-camera="balcony">Balcony</button>
+        <label><input id="turntable" type="checkbox"> Turntable</label>
+      </div>
+      <div class="viewrow"><div id="viewport"><div class="empty">Drop a GLB and matching audit JSON here, or use the file buttons.</div></div>
+        <aside class="view-controls">
+          <label>View<select id="viewMode"><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Boundary markers only (approx)</option></select></label>
+          <label><input id="markerDepth" type="checkbox" checked> Depth-test markers</label>
+          <label><input id="references" type="checkbox" checked> Scale references</label>
+          <label><input id="clipToggle" type="checkbox"> Clip plane</label>
+          <label>Clip height<input id="clipHeight" type="range" min="0" max="100" value="50"></label>
+          <div class="metric" id="scaleReadout">Scale: waiting for GLB</div>
+          <div class="legend"><span>● Review</span><span>◆ Leave</span><span>○ Auto-patch eligible</span></div>
+          <p class="tiny">Audit reports currently lack ordered loop vertices. Highlight and repair previews are approximate and must not be treated as geometry evidence.</p>
+        </aside>
+      </div>
+      <footer id="status">No files loaded.</footer>
+    </section>
+    <aside class="review-panel">
+      <section class="card">
+        <div class="card-heading"><h2>Findings</h2><span id="progress">0 / 0 decided</span></div>
+        <div class="filters"><input id="search" placeholder="Filter by ID, location or reason"><select id="classificationFilter"><option value="all">All classifications</option><option>auto-patch</option><option>propose-for-review</option><option>leave</option><option>internal-occluder</option></select><select id="decisionFilter"><option value="all">All decisions</option><option value="undecided">Undecided</option><option value="decided">Decided</option></select></div>
+        <ol id="holeList" class="hole-list"><li class="empty-list">Load an audit JSON to see findings.</li></ol>
+        <div class="keyboard-help">Keys: J/K or ←/→ previous/next · 1 patch · 2 occluder · 3 bottom cap · 4 leave · Space preview</div>
+      </section>
+      <section id="evidence" class="card evidence"><h2>Evidence</h2><p>Select a finding.</p></section>
+      <section class="card decision-card">
+        <div class="card-heading"><h2>Decision</h2><span id="decisionState">No selection</span></div>
+        <label>Is this a genuine opening or void?<select id="genuineVoid"><option value="unsure">Unsure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label>Is this one continuous surface with a dropout?<select id="continuousSurface"><option value="unsure">Unsure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label>Action<select id="action"><option value="unsure">Unsure</option><option value="patch">Patch</option><option value="occluder">Internal occluder</option><option value="bottom-cap">Bottom cap</option><option value="leave">Leave open</option></select></label>
+        <label>Patch method<select id="method"><option value="curvature-aware">Curvature-aware patch</option><option value="planar">Planar cap (explicit only)</option><option value="not-applicable">Not applicable</option></select></label>
+        <label>Confidence<select id="confidence"><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select></label>
+        <label>Note<textarea id="note" rows="2" placeholder="Optional review note"></textarea></label>
+        <label class="checkline"><input id="overrideConfirm" type="checkbox"> I confirm this patch override despite the leave/void/weld warning.</label>
+        <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button><button id="previewToggle" disabled>Preview / before</button></div>
+      </section>
+    </aside>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

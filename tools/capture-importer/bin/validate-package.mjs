@@ -68,12 +68,13 @@ if ( ! directory || process.argv.length > 4 || ( process.argv.length === 4 && ! 
 		for ( const problem of problems ) console.error( `  package metadata error: ${problem}` );
 		if ( report.issues.numErrors || problems.length ) failed = true;
 	}
-	if ( meshAudit && recordValidation ) {
-		meshAudit.validator = {
+	if ( ( meshAudit || manifest.repairReport ) && recordValidation ) {
+		if ( meshAudit ) meshAudit.validator = {
 			status: failed ? 'failed' : 'passed',
 			tool: 'elsemesh-capture-importer package validator',
 			lods: lodResults,
 		};
+		if ( manifest.repairReport ) manifest.repairReport.validatorResult = failed ? 'failed' : 'passed';
 		await writeFile( join( root, 'object.json' ), JSON.stringify( manifest, null, 2 ) + '\n' );
 	}
 	if ( failed ) process.exitCode = 1;

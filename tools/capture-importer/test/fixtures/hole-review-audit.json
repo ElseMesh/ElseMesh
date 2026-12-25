@@ -1,0 +1,17 @@
+{
+  "protocol": "elsemesh.capture-mesh-audit/1",
+  "toolVersion": "1.0.0-test",
+  "mode": "audit",
+  "repairEnabled": false,
+  "intendedHeightM": 2.0,
+  "thresholds": { "maxAutoPatchDiameterM": 0.02, "maxAutoPatchAreaM2": 0.0003, "maxTotalPatchedAreaM2": 0.001 },
+  "summary": { "holeCount": 2, "patchedCount": 0, "patchedAreaM2": 0, "componentCount": 1 },
+  "objects": [{
+    "object": "fixture-lod1",
+    "connectedComponents": 1,
+    "holes": [
+      { "id": "fixture-lod1-hole-0001", "boundaryVertices": 8, "boundaryEdges": 8, "diameterM": 0.01, "areaM2": 0.00005, "perimeterM": 0.03, "locationM": [0, 1, 0], "normalSpreadDegrees": 4, "selfIntersection": false, "nearbySeparateComponent": false, "action": "propose-for-review", "reason": "fixture pinhole" },
+      { "id": "fixture-lod1-hole-0002", "boundaryVertices": 28, "boundaryEdges": 28, "diameterM": 0.3, "areaM2": 0.02, "perimeterM": 0.8, "locationM": [0.2, 0.8, 0], "normalSpreadDegrees": 55, "selfIntersection": false, "nearbySeparateComponent": true, "action": "leave", "reason": "fixture genuine opening" }
+    ]
+  }]
+}
