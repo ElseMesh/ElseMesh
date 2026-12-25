@@ -48,6 +48,7 @@ Options:
   --forward -x|+x|-z|+z     Local forward direction metadata (default: -z)
   --source-url URL          Capture/source URL for provenance
   --source-original FILE    Original capture when INPUT is an atlas-rebaked intermediate
+  --mesh-audit-report FILE  Versioned capture mesh audit/repair JSON to embed
   --creator NAME            Capture creator for provenance
   --rights-status STATUS    Rights status (default: unconfirmed)
   --rights-note TEXT        Rights/licence note
@@ -231,6 +232,8 @@ async function main() {
   const source = await io.read(inputPath);
   const sourceStats = documentStats(source);
   if (!sourceStats.triangles) throw new Error('Input contains no triangles');
+  const meshAudit = args['mesh-audit-report'] ? JSON.parse(await readFile(resolve(args['mesh-audit-report']), 'utf8')) : null;
+  if (meshAudit) validateMeshAuditReport(meshAudit);
   if (source.getRoot().listAnimations().length || source.getRoot().listSkins().length) {
     throw new Error('Animated/skinned captures are not supported by this importer yet');
   }
@@ -356,16 +359,19 @@ async function main() {
       materials: originalStats.materials,
       textures: originalStats.textures,
       bounds: originalStats.bounds,
-      processingInput: args['source-original'] ? {
-        file: basename(inputPath),
-        bytes: inputStat.size,
-        sha256: sha256(inputBytes),
-        triangles: sourceStats.triangles,
-        vertices: sourceStats.vertices,
-        primitives: sourceStats.primitives,
-        materials: sourceStats.materials,
-        textures: sourceStats.textures,
-        method: 'welded whole-mesh simplification after base-colour atlas rebake',
+      processingInput: args['source-original'] || meshAudit ? {
+        ...(args['source-original'] ? {
+          file: basename(inputPath),
+          bytes: inputStat.size,
+          sha256: sha256(inputBytes),
+          triangles: sourceStats.triangles,
+          vertices: sourceStats.vertices,
+          primitives: sourceStats.primitives,
+          materials: sourceStats.materials,
+          textures: sourceStats.textures,
+          method: 'welded whole-mesh simplification after base-colour atlas rebake',
+        } : {}),
+        ...(meshAudit ? { meshAudit } : {}),
       } : undefined,
       url: args['source-url'] ?? null,
       creator: args.creator ?? null,
@@ -418,7 +424,7 @@ async function main() {
       'Simplification is per glTF primitive. Captures split into many texture chunks can show seam/crack artefacts in coarse LODs.',
       'The direct path retains source material primitives; use the Blender reduced-target atlas path when a one-primitive whole-mesh LOD is required.',
       'The Blender atlas path reduces and unwraps each target LOD before a selected-to-active bake from the high-poly source. Its report gates UV area, chart sizes, black gutters, and runtime margins.',
-      'Disconnected floaters and boundary holes are not repaired by this importer; use the Blender cleanup script or manual Blender cleanup.',
+      'Boundary holes and disconnected components are measured by the optional Blender mesh-audit tool; repairs require explicit patch-region allow-lists and a fresh atlas rebake.',
       'Collision and LOD thresholds are provisional and need in-world review.',
     ],
   };
@@ -452,6 +458,18 @@ placement rules, provenance, rights status and quality notes. Importing or
 placing this object in ElseMesh remains an owner-reviewed world-source change;
 this package does not sign or publish a world.
 `;
+}
+
+function validateMeshAuditReport(report) {
+  if (report.protocol !== 'elsemesh.capture-mesh-audit/1') throw new Error('Unsupported capture mesh audit report protocol');
+  if (typeof report.repairEnabled !== 'boolean' || !report.thresholds || !report.summary || !Array.isArray(report.objects)) {
+    throw new Error('Capture mesh audit report is incomplete');
+  }
+  const holes = report.objects.flatMap((object) => object.holes ?? []);
+  if (holes.length !== report.summary.holeCount) throw new Error('Capture mesh audit hole count does not match report records');
+  if (report.summary.patchedAreaM2 > report.thresholds.maxTotalPatchedAreaM2) throw new Error('Capture mesh audit exceeds total patch area budget');
+  if ((report.nonManifoldRegression?.edges ?? 0) > 0 || (report.nonManifoldRegression?.vertices ?? 0) > 0) throw new Error('Capture mesh audit has a non-manifold regression');
+  if (report.repairEnabled && (!report.derivedOutput || !Array.isArray(report.repairs))) throw new Error('Repair report must identify derived output and repairs');
 }
 
 main().catch((error) => {

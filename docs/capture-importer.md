@@ -119,6 +119,63 @@ published.
 
 `tools/blender/blender_cleanup_capture.py` is the optional headless Blender cleanup path for loose fragments, normals, holes, scale, and origin. It keeps material slots and does not perform an atlas rebake. Review the saved blend and exported GLB before importing it. `tools/blender/rebake_capture_atlas.py` runs the whole-mesh atlas/simplification path. `tools/blender/render_capture_lods.py` renders package GLBs with one fixed camera and light for visual comparison. The `separate_loose_parts` operator in the cleanup script did not finish in the earlier headless run and was stopped; do not treat that path as verified for this capture.
 
+### Boundary and floater audit
+
+Use the report-first Blender tool for boundary loops, non-manifold topology,
+and disconnected components. It never writes over its source. Audit is
+read-only by default; `--audit-only` is an explicit alias, while `--mode
+review` also emits a front orthographic render and projected numbered SVG
+overlay. Combine them into an annotated PNG with `annotate-mesh-audit.mjs`:
+
+```sh
+blender --background --python tools/blender/audit_capture_mesh.py -- \
+  --input ~/elsemesh-objects/sleeper-statue-4m/models/lod0.glb \
+  --height 4 --mode review \
+  --report /var/tmp/sleeper-mesh-audit.json \
+  --review-render /var/tmp/sleeper-review.png \
+  --review-svg /var/tmp/sleeper-review-overlay.svg
+node tools/capture-importer/bin/annotate-mesh-audit.mjs \
+  /var/tmp/sleeper-review.png /var/tmp/sleeper-review-overlay.svg \
+  /var/tmp/sleeper-review-annotated.png
+```
+
+The report records loop diameter, area, perimeter, centroid in metres at the
+intended height, boundary complexity, normal spread, silhouette proximity,
+non-manifold edge/vertex counts, components and floater locations. Automatic
+thresholds scale with `--height`; use `--max-diameter`, `--max-area`, and
+`--max-total-patched-area` to override them. Geometry alone cannot determine
+whether a cavity is intentional or whether a location is a face, hand, text,
+or sharp feature. Therefore no loop is patch-eligible without an explicit
+`--patch-region X,Y,Z,R` allow-list; use `--protect-region` for semantic
+exclusions. Large, complex, self-intersecting, silhouette-adjacent, and
+unapproved loops remain review/leave actions. The audit canonicalizes exact
+UV-seam vertex duplicates in a temporary BMesh at a recorded sub-micron
+tolerance; the input GLB is never changed. The explicit `--repair` path applies
+that narrow canonicalization and selected loop caps only in Blender's
+in-memory copy, exports to a distinct `--output` GLB, and records the action,
+thresholds and topology changes. It never repairs an opening without an
+approved region. Repaired meshes require a fresh UV unwrap and selected-to-
+active atlas rebake before packaging.
+
+Pass the JSON report to `package-rebaked-lods.mjs` as its final optional
+argument. The package stores it under `source.processingInput.meshAudit`.
+`validate-package.mjs` warns when no topology report is present, warns for
+audit-only loops, rejects patch-budget or non-manifold regressions, requires a
+repair report when repair was enabled, and gates repaired LODs on atlas
+non-black, dark-centroid and runtime-margin checks. Validation is read-only by
+default. Pass `--record-validation` to store the resulting validator status
+and per-LOD mip results in the repair report inside `object.json`.
+
+The asset-free regression fixture
+`tools/capture-importer/test/fixtures/sleeper-audit-regression.json` records
+the reviewed Sleeper topology counts (cleaned source: 999,330 triangles, five
+components, 5,853 boundary edges, 56 non-manifold edges, 106 chains), the
+approximately 4 cm drapery pinhole and 164-triangle detached under-forearm
+fragment, and the decision to leave arm/body/chair gaps and the plinth
+underside open. It includes no generated statue GLBs or renders. Run the
+synthetic Blender topology cases with `npm run test:blender` from
+`tools/capture-importer`.
+
 LOD selection is based on projected/perceived size in the active view. A portal
 uses the mapped destination camera and its render target, so the aperture and
 resolution affect projected size through the normal selector. Reachability and

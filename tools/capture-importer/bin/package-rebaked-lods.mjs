@@ -6,15 +6,17 @@ import { NodeIO } from '@gltf-transform/core';
 import { dedup, prune, textureCompress } from '@gltf-transform/functions';
 import sharp from 'sharp';
 
-const [ manifestPath, atlasDir, outputDir, maxLevelsArg, lod0SizeArg ] = process.argv.slice( 2 );
-if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || process.argv.length > 7 ) {
-	console.error( 'Usage: node bin/package-rebaked-lods.mjs OBJECT.json ATLAS_DIR OUTPUT_DIR [MAX_LEVELS] [LOD0_TEXTURE_SIZE:2048|4096]' );
+const [ manifestPath, atlasDir, outputDir, maxLevelsArg, lod0SizeArg, meshAuditPath ] = process.argv.slice( 2 );
+if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || process.argv.length > 8 ) {
+	console.error( 'Usage: node bin/package-rebaked-lods.mjs OBJECT.json ATLAS_DIR OUTPUT_DIR [MAX_LEVELS] [LOD0_TEXTURE_SIZE:2048|4096] [MESH_AUDIT_REPORT.json]' );
 	process.exitCode = 2;
 } else {
 	const manifestPathResolved = resolve( manifestPath );
 	const outputPath = resolve( outputDir );
 	const oldManifest = JSON.parse( await readFile( join( outputPath, 'object.json' ), 'utf8' ).catch( () => '{}' ) );
 	const manifest = JSON.parse( await readFile( manifestPathResolved, 'utf8' ) );
+	const meshAudit = meshAuditPath ? JSON.parse( await readFile( resolve( meshAuditPath ), 'utf8' ) ) : null;
+	if ( meshAudit ) validateMeshAuditReport( meshAudit );
 	const atlasPath = resolve( atlasDir );
 	const report = JSON.parse( await readFile( join( atlasPath, 'atlas-report.json' ), 'utf8' ) );
 	const maxLevels = maxLevelsArg === undefined ? report.levels?.length : Number( maxLevelsArg );
@@ -90,6 +92,7 @@ if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || p
 		atlasSize: report.atlasSize,
 		qualityGate: report.qualityGate,
 		levels: report.levels.slice( 0, maxLevels ),
+		...( meshAudit ? { meshAudit } : {} ),
 	};
 	manifest.qualityNotes = [
 		'Each reduced whole-mesh LOD receives its own packed UV atlas baked from the high-poly source with selected-to-active projection and an automatic cage.',
@@ -114,4 +117,15 @@ function validateAtlasReport( report, maxLevels ) {
 		if ( ! Number.isInteger( level.islandCount ) || level.islandCount < 1 || ! level.islandAreaTexels2?.p50 || ! level.islandBboxWidthTexels?.p50 ) throw new Error( `LOD${level.level} report is missing UV island distribution metrics` );
 		if ( level.runtimeBakeMarginPixels < 2 ) throw new Error( `LOD${level.level} runtime bake margin is below two texels` );
 	}
+}
+
+function validateMeshAuditReport( report ) {
+	if ( report.protocol !== 'elsemesh.capture-mesh-audit/1' ) throw new Error( 'Expected a version 1 capture mesh audit report' );
+	if ( typeof report.repairEnabled !== 'boolean' || ! report.thresholds || ! report.summary || ! Array.isArray( report.objects ) ) throw new Error( 'Mesh audit report is incomplete' );
+	if ( report.repairEnabled && ( ! report.derivedOutput || ! Array.isArray( report.repairs ) ) ) throw new Error( 'Repair-enabled package requires derived output and repair records' );
+	if ( report.summary.patchedAreaM2 > report.thresholds.maxTotalPatchedAreaM2 ) throw new Error( 'Mesh repair report exceeds total patch area budget' );
+	if ( ( report.nonManifoldRegression?.edges ?? 0 ) > 0 || ( report.nonManifoldRegression?.vertices ?? 0 ) > 0 ) throw new Error( 'Mesh repair report contains a non-manifold regression' );
+	const patched = report.objects.flatMap( object => object.holes ?? [] ).filter( hole => hole.action === 'patched' );
+	if ( report.summary.patchedCount !== patched.length ) throw new Error( 'Mesh repair report patched-hole count does not match hole actions' );
+	if ( report.repairEnabled && patched.length !== report.repairs.length ) throw new Error( 'Mesh repair report is missing per-hole repair records' );
 }

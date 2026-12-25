@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -98,6 +99,47 @@ test( 'atlas packager enforces UV/gutter QA and emits tested 2K and 4K JPEG LOD0
 		assert.deepEqual( fourLodManifest.lods.map( ( lod ) => lod.textureSize[ 0 ] ), [ 4096, 2048, 1024, 256 ] );
 		assert.deepEqual( fourLodManifest.lods.map( ( lod ) => lod.maxScreenFraction ), [ null, 0.45, 0.18, 0.07 ] );
 		assert.equal( spawnSync( process.execPath, [ resolve( 'bin/validate-package.mjs' ), fourLodOutput ], { encoding: 'utf8' } ).status, 0 );
+
+		const meshAuditPath = join( folder, 'mesh-audit.json' );
+		const meshAudit = {
+			protocol: 'elsemesh.capture-mesh-audit/1', repairEnabled: true, derivedOutput: 'source-repaired.glb',
+			thresholds: { maxAutoPatchDiameterM: 0.05, maxAutoPatchAreaM2: 0.002, maxTotalPatchedAreaM2: 0.004 },
+			summary: { holeCount: 1, patchedCount: 1, patchedAreaM2: 0.001 },
+			objects: [ { holes: [ { id: 'mesh-hole-1', action: 'patched', diameterM: 0.04, areaM2: 0.001 } ] } ],
+			repairs: [ { id: 'mesh-hole-1', areaM2: 0.001 } ], atlasRebakeRequired: true,
+		};
+		await writeFile( meshAuditPath, JSON.stringify( meshAudit ) );
+		const repairedOutput = join( folder, 'package-repair-report' );
+		const repairPackage = spawnSync( process.execPath, [ resolve( 'bin/package-rebaked-lods.mjs' ), manifestPath, atlas, repairedOutput, '3', '2048', meshAuditPath ], { encoding: 'utf8' } );
+		assert.equal( repairPackage.status, 0, repairPackage.stdout + repairPackage.stderr );
+		const repairedManifest = JSON.parse( await readFile( join( repairedOutput, 'object.json' ), 'utf8' ) );
+		assert.equal( repairedManifest.source.processingInput.meshAudit.summary.patchedCount, 1 );
+		assert.equal( spawnSync( process.execPath, [ resolve( 'bin/validate-package.mjs' ), repairedOutput, '--record-validation' ], { encoding: 'utf8' } ).status, 0 );
+		const validatedRepairManifest = JSON.parse( await readFile( join( repairedOutput, 'object.json' ), 'utf8' ) );
+		assert.equal( validatedRepairManifest.source.processingInput.meshAudit.validator.status, 'passed' );
+		const repairedLodPath = join( repairedOutput, 'models/lod0.glb' );
+		const repairedLod = await new NodeIO().read( repairedLodPath );
+		const blackJpeg = await sharp( { create: { width: 2048, height: 2048, channels: 3, background: '#000000' } } ).jpeg( { quality: 92 } ).toBuffer();
+		repairedLod.getRoot().listTextures()[ 0 ].setImage( blackJpeg ).setMimeType( 'image/jpeg' );
+		const blackGlb = await new NodeIO().writeBinary( repairedLod );
+		await writeFile( repairedLodPath, blackGlb );
+		validatedRepairManifest.lods[ 0 ].bytes = blackGlb.byteLength;
+		validatedRepairManifest.lods[ 0 ].assetId = `sha256:${createHash( 'sha256' ).update( blackGlb ).digest( 'hex' )}`;
+		validatedRepairManifest.lods[ 0 ].textureBytes = blackJpeg.byteLength;
+		await writeFile( join( repairedOutput, 'object.json' ), JSON.stringify( validatedRepairManifest ) );
+		const darkMipRejected = spawnSync( process.execPath, [ resolve( 'bin/validate-package.mjs' ), repairedOutput ], { encoding: 'utf8' } );
+		assert.notEqual( darkMipRejected.status, 0 );
+		assert.match( darkMipRejected.stdout + darkMipRejected.stderr, /runtime texture mip has excessive dark\/black pixels/ );
+		const overBudgetAuditPath = join( folder, 'mesh-audit-over-budget.json' );
+		await writeFile( overBudgetAuditPath, JSON.stringify( { ...meshAudit, summary: { ...meshAudit.summary, patchedAreaM2: 0.01 } } ) );
+		const overBudget = spawnSync( process.execPath, [ resolve( 'bin/package-rebaked-lods.mjs' ), manifestPath, atlas, join( folder, 'package-over-budget' ), '3', '2048', overBudgetAuditPath ], { encoding: 'utf8' } );
+		assert.notEqual( overBudget.status, 0 );
+		assert.match( overBudget.stderr, /exceeds total patch area budget/ );
+		const nonManifoldReportPath = join( folder, 'mesh-audit-nonmanifold-regression.json' );
+		await writeFile( nonManifoldReportPath, JSON.stringify( { ...meshAudit, nonManifoldRegression: { edges: 1, vertices: 2 } } ) );
+		const nonManifoldRejected = spawnSync( process.execPath, [ resolve( 'bin/package-rebaked-lods.mjs' ), manifestPath, atlas, join( folder, 'package-nonmanifold-regression' ), '3', '2048', nonManifoldReportPath ], { encoding: 'utf8' } );
+		assert.notEqual( nonManifoldRejected.status, 0 );
+		assert.match( nonManifoldRejected.stderr, /non-manifold regression/ );
 
 		const badReport = { ...report, levels: report.levels.map( ( item, index ) => index ? item : { ...item, uvTriangleAreaPercent: 12 } ) };
 		const badAtlas = join( folder, 'bad-atlas' );

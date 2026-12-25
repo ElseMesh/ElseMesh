@@ -1,0 +1,42 @@
+{
+  "case": "sleeper-4m-reviewed-findings",
+  "generatedAssetIncluded": false,
+  "sourceAudit": {
+    "triangles": 999330,
+    "connectedComponents": 5,
+    "boundaryEdges": 5853,
+    "nonManifoldEdges": 56,
+    "boundaryChains": 106
+  },
+  "previousLod0Audit": {
+    "triangles": 166667,
+    "connectedComponents": 6,
+    "boundaryEdges": 4750,
+    "nonManifoldEdges": 29,
+    "boundaryChains": 80
+  },
+  "reviewedFindings": [
+    {
+      "id": "drapery-pinhole",
+      "approximateDiameterM": 0.04,
+      "classification": "propose-for-review",
+      "approvedRepair": "pale-marble-cap-followed-by-full-atlas-rebake"
+    },
+    {
+      "id": "detached-under-forearm-scan-fragment",
+      "componentTriangles": 164,
+      "classification": "propose-for-review",
+      "approvedRepair": "remove-detached-component"
+    },
+    {
+      "id": "arm-body-chair-gaps",
+      "classification": "leave",
+      "reason": "real-negative-spaces-and-shadowed-cavities"
+    },
+    {
+      "id": "plinth-underside",
+      "classification": "leave",
+      "reason": "open-contact-boundary-is-not-an-isolated-pinhole"
+    }
+  ]
+}

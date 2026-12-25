@@ -17,6 +17,7 @@
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:blender": "blender --background --python test/blender_mesh_audit_test.py --",
     "validate": "node bin/validate-package.mjs"
   },
   "type": "module",
