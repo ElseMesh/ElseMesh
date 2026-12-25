@@ -569,3 +569,10 @@ default-route entry, so the Pi3 egress route could not be established from
 this state. No network membership was changed. The existing Player 7 ticket
 remained unexpired at the time of this check; no replacement ticket was
 created, and no invite secret or ZeroTier network ID was recorded.
+
+At 2026-12-25 16:35 UTC, after syncing the committed source to the external
+build tree, `node test/world-rendezvous.mjs` passed. The added malformed-status
+case confirms that dynamic-region validation identifies the specific invalid
+HTTP status while continuing to reject the response. This is a local protocol
+test; it does not reproduce the earlier live-world error or establish that the
+Flip7 route is ready.
