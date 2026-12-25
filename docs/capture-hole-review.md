@@ -97,6 +97,27 @@ label any derived visualization approximate.
 The audit hash is lowercase SHA-256 over the exact selected JSON file bytes.
 The GLB is never mutated by opening or reviewing it.
 
+Audit `locationM` uses Blender world axes in metres: X right, Y depth, Z up,
+after normalization to the intended display height. The review GLB uses glTF
+axes with Y up, so the single audit-to-model transform is `(x, y, z) ->
+(x, z, -y)`. The UI displays both triples and uses the transformed model point
+for markers and camera focus. This is a centroid only: audit v1 does not contain
+ordered boundary vertices. The overview shows numbered centroid markers for all
+filtered findings; selected markers use a ring/cross glyph. Extent overlays are
+opt-in and labelled approximate. Glyphs and labels are sized in screen pixels,
+so focusing close does not grow them into surface-obscuring geometry. Action
+preview is an annotation, not a patch surface or a prediction of final geometry.
+
+Whole-object camera presets fit the mesh bounds from the requested direction.
+Selection focus uses the same transformed centroid and a distance clamped to the
+model size. Manual camera input clears the active preset indicator. Patch
+decisions remain blocked until continuity and genuine-void answers are supplied;
+leave-classified, void, and nearby-component patch overrides require the visible
+explicit confirmation. Save errors and successful local saves are shown inline.
+The finding order is a heuristic based on classification, a silhouette flag,
+area, and diameter; it is not a measured per-camera visibility score. J/Right
+moves next and K/Left moves previous (Up/Down are also supported).
+
 ### Decisions output
 
 `elsemesh.capture-hole-decisions/1` is JSON with `objectId`, `auditHash`,

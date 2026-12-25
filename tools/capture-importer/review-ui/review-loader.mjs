@@ -10,6 +10,11 @@ export async function fetchReviewSelection({ params = {}, fetchImpl = globalThis
     fetchBytes(fetchImpl, meta.glbUrl, 'GLB'),
     fetchBytes(fetchImpl, meta.auditUrl, 'audit JSON'),
   ]);
+  if (meta.auditHash) {
+    const digest = await crypto.subtle.digest('SHA-256', auditBytes);
+    const actualHash = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
+    if (actualHash !== meta.auditHash) throw new Error(`Audit hash mismatch for ${meta.auditName}: resolver ${meta.auditHash}, fetched bytes ${actualHash}.`);
+  }
   const glbFile = fileFactory(glbBytes, meta.glbName, meta.glbName.toLowerCase().endsWith('.gltf') ? 'model/gltf+json' : 'model/gltf-binary');
   const auditFile = fileFactory(auditBytes, meta.auditName, 'application/json');
   await loadAudit(auditFile);

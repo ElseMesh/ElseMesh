@@ -53,6 +53,8 @@ test('package resolution selects manifest LOD and serves only its GLB and matchi
   assert.equal(Buffer.from(await glb.arrayBuffer()).toString(), 'LOD1-GLB');
   assert.match(auditResponse.headers.get('content-type'), /^application\/json/);
   assert.deepEqual(await auditResponse.json(), audit);
+  const { createHash } = await import('node:crypto');
+  assert.equal(meta.auditHash, createHash('sha256').update(Buffer.from(JSON.stringify(audit))).digest('hex'));
 });
 
 test('URL-selected package and explicit files are allowlist checked against traversal', async t => {

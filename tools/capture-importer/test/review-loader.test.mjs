@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { fetchReviewSelection } from '../review-ui/review-loader.mjs';
 
 const meta = { objectId: 'test-object', lod: 1, glbName: 'lod1.glb', auditName: 'lod1-audit-final.json', glbUrl: '/api/files/test/glb', auditUrl: '/api/files/test/audit' };
@@ -34,6 +35,17 @@ test('review loader reports endpoint, HTTP status and body instead of silently f
     fetchImpl: async () => Response.json({ error: 'path is outside the configured allowlist' }, { status: 403 }),
     loadAudit: () => assert.fail('audit callback must not run'), loadGlb: () => assert.fail('GLB callback must not run'),
   }), /\/api\/resolve\?package=.*HTTP 403\s+— path is outside the configured allowlist/);
+});
+
+test('review loader verifies resolver audit hash against exact fetched bytes before loading', async () => {
+  const auditBytes = new TextEncoder().encode('{"protocol":"elsemesh.capture-mesh-audit/1","objects":[]}');
+  const auditHash = createHash('sha256').update(auditBytes).digest('hex');
+  const selection = { ...meta, auditHash: '0'.repeat(64) };
+  const fetchImpl = async endpoint => endpoint.startsWith('/api/resolve') ? Response.json(selection) : endpoint === selection.glbUrl
+    ? new Response(new Uint8Array([0x67, 0x6c, 0x54, 0x46]), { headers: { 'content-type': 'model/gltf-binary' } })
+    : new Response(auditBytes, { headers: { 'content-type': 'application/json' } });
+  assert.notEqual(selection.auditHash, auditHash);
+  await assert.rejects(() => fetchReviewSelection({ params: {}, fetchImpl, loadAudit: () => {}, loadGlb: () => {} }), /audit hash mismatch/i);
 });
 
 test('review loader rejects wrong asset content type with endpoint context', async () => {

@@ -43,14 +43,16 @@
           <p><a href="/help" target="_blank" rel="noopener">Hole review help and safety rules</a></p>
         </section></div>
         <aside class="view-controls">
-          <label>View<select id="viewMode" disabled><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Boundary markers only (approx)</option></select></label>
+          <label>View<select id="viewMode" disabled><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Marker overview (approx)</option></select></label>
           <label><input id="markerDepth" type="checkbox" checked disabled> Depth-test markers</label>
+          <label><input id="showApproxExtent" type="checkbox" disabled> Approximate centroid extent (not boundary)</label>
           <label><input id="references" type="checkbox" checked disabled> Scale references</label>
           <label><input id="clipToggle" type="checkbox" disabled> Clip plane</label>
-          <label>Clip height<input id="clipHeight" type="range" min="0" max="100" value="50" disabled></label>
+          <label>Clip height (m)<input id="clipHeight" type="range" min="0" max="100" value="50" disabled><output id="clipHeightValue">Off</output></label>
+          <div class="focus-controls"><button id="focusButton" disabled>Focus selected finding</button><button id="resetViewButton" disabled>Reset full view</button><label><input id="autoFocus" type="checkbox" checked disabled> Auto-focus on selection</label><p id="focusStatus" hidden></p></div>
           <div class="metric" id="scaleReadout">Scale: waiting for GLB</div>
           <div class="legend"><span>● Propose for review: needs a person</span><span>◆ Leave: keep opening</span><span>○ Auto-patch: eligible by audit only</span><span>◇ Internal occluder: hide a cavity</span></div>
-          <p class="tiny">Orbit: drag · pan: right-drag or Shift-drag · zoom: wheel/pinch. Current audit reports lack ordered boundary vertices, so boundary and repair previews are approximate; importer does not yet apply geometry-changing decisions.</p>
+          <p class="tiny">Orbit: drag · pan: right-drag or Shift-drag · zoom: wheel/pinch. Audit coordinates are Blender X/Y/Z (Z-up); model coordinates are glTF X/Y/Z (Y-up): (x,y,z) → (x,z,−y). Markers show centroids, not boundaries. Audit v1 has no ordered boundary vertices. Action preview is an annotation only; no geometry is applied.</p>
         </aside>
       </div>
       <footer id="status" aria-live="polite">No files loaded.</footer>
@@ -59,8 +61,9 @@
       <section class="card">
         <div class="card-heading"><h2>Findings</h2><span id="progress">0 / 0 decided</span></div>
         <div class="filters"><label class="sr-only" for="search">Filter findings by ID, location or reason</label><input id="search" placeholder="Filter findings by ID, location or reason" disabled><label class="sr-only" for="classificationFilter">Filter by classification</label><select id="classificationFilter" disabled><option value="all">All classifications</option><option>auto-patch</option><option>propose-for-review</option><option>leave</option><option>internal-occluder</option></select><label class="sr-only" for="decisionFilter">Filter by decision state</label><select id="decisionFilter" disabled><option value="all">All decisions</option><option value="undecided">Undecided</option><option value="decided">Decided</option></select></div>
+        <p class="tiny">Ranking is a review heuristic: classification, silhouette flag, area, then diameter. It is not a measured visibility score.</p>
         <ol id="holeList" class="hole-list"><li class="empty-list">Load an audit JSON to see findings.</li></ol>
-        <div class="keyboard-help">Keys: J/K or ←/→ previous/next · 1 patch · 2 occluder · 3 bottom cap · 4 leave · Space preview</div>
+        <div class="keyboard-help">Keys: J / → next · K / ← previous · ↑/↓ also move · 1 patch · 2 occluder · 3 bottom cap · 4 leave · Space action annotation</div>
       </section>
       <section id="evidence" class="card evidence"><h2>Evidence</h2><p>Select a finding.</p></section>
       <section class="card decision-card">
@@ -71,9 +74,10 @@
         <label>Patch method<select id="method" disabled><option value="curvature-aware">Curvature-aware patch</option><option value="planar">Planar cap (explicit only)</option><option value="not-applicable">Not applicable</option></select></label>
         <label>Confidence<select id="confidence" disabled><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select></label>
         <label>Note<textarea id="note" rows="2" placeholder="Optional review note" disabled></textarea></label>
-        <label class="checkline"><input id="overrideConfirm" type="checkbox" disabled> I confirm this patch override despite the leave/void/weld warning.</label>
+        <label id="overrideLabel" class="checkline" hidden><input id="overrideConfirm" type="checkbox" disabled> I confirm this patch override despite the leave/void/weld warning.</label>
+        <p id="decisionWarning" class="decision-warning" role="alert" aria-live="polite" hidden></p>
         <p class="tiny">Use this override only after reviewing a leave classification, genuine void, or nearby-surface weld warning. Record uncertainty in the note.</p>
-        <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button><button id="previewToggle" disabled>Preview / before</button></div>
+        <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button><button id="previewToggle" disabled>Action annotation / before</button></div>
         <p class="tiny">Autosave is local to this browser and keyed by object ID plus exact audit hash. Export writes an <code>elsemesh.capture-hole-decisions/1</code> JSON file; import must match both.</p>
       </section>
     </aside>
