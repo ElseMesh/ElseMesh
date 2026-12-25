@@ -102,9 +102,10 @@ after normalization to the intended display height. The review GLB uses glTF
 axes with Y up, so the single audit-to-model transform is `(x, y, z) ->
 (x, z, -y)`. The UI displays both triples and uses the transformed model point
 for markers and camera focus. This is a centroid only: audit v1 does not contain
-ordered boundary vertices. The overview shows numbered centroid markers for all
-filtered findings; selected markers use a ring/cross glyph. Extent overlays are
-opt-in and labelled approximate. Glyphs and labels are sized in screen pixels,
+ordered boundary vertices. The overview shows classification-coded centroid
+glyphs for all filtered findings; the selected marker gets a numbered/action
+label and ring/cross. Extent overlays are opt-in and labelled approximate.
+Glyphs and labels are sized in screen pixels,
 so focusing close does not grow them into surface-obscuring geometry. Action
 preview is an annotation, not a patch surface or a prediction of final geometry.
 
