@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fetchReviewSelection } from './review-loader.mjs';
-import { auditToModelCoordinates, cameraFrameDistance, focusDistance, markerRecords, validateReviewDecision, worldUnitsForPixels } from './review-geometry.mjs';
+import { auditToModelCoordinates, cameraFrameDistance, chooseFocusCandidate, clampLabelOffset, focusDistance, markerRecords, nearestMarkerAtPixel, nearestSurfacePoint, rankHoles, summarizeDecisionProgress, validateReviewDecision, worldUnitsForPixels } from './review-geometry.mjs';
+import { deriveBoundaryLoops, loopPreviewQuality, makeLoopPreviewGeometry, matchAuditHoleToLoop, resolveMarkerAnchor } from './review-repair-preview.mjs';
 
 const $ = (id) => document.getElementById(id);
-const state = { glbs: [], audit: null, auditBytes: null, auditHash: null, object: null, scene: null, renderer: null, camera: null, controls: null, holes: [], decisions: new Map(), undo: [], selected: null, markerGroup: null, previewGroup: null, referenceGroup: null, clipping: null, viewMode: 'textured', preview: false, initialMaterials: new Map(), frame: 0, serverLoad: null, serverMeta: null, currentGlbName: null, currentAuditName: null, loading: false, heightM: null, bounds: null, settingCamera: false };
+const state = { glbs: [], audit: null, auditBytes: null, auditHash: null, object: null, scene: null, renderer: null, camera: null, controls: null, holes: [], decisions: new Map(), undo: [], selected: null, hoveredId: null, focusResult: null, markerAnchors: new Map(), boundaryLoops: [], previewMatch: null, markerGroup: null, previewGroup: null, referenceGroup: null, clipping: null, viewMode: 'textured', preview: false, initialMaterials: new Map(), frame: 0, serverLoad: null, serverMeta: null, currentGlbName: null, currentAuditName: null, loading: false, heightM: null, bounds: null, settingCamera: false };
 const viewport = $('viewport');
 let renderer, webglAvailable = true;
 try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false }); }
@@ -25,7 +26,7 @@ state.camera.position.set(0, 1.8, 7);
 state.controls = new OrbitControls(state.camera, renderer.domElement);
 state.controls.enableDamping = true;
 state.controls.target.set(0, 1.6, 0);
-state.controls.addEventListener('start', () => { if (!state.settingCamera) setActivePreset(null); });
+state.controls.addEventListener('start', () => { if (!state.settingCamera) { setActivePreset(null); if (state.selected) setFocusStatus('Camera moved; rerun Focus to choose a visible surface view.'); } });
 state.scene.add(new THREE.HemisphereLight(0xe4efff, 0x343b44, 2.0));
 const key = new THREE.DirectionalLight(0xfff2dc, 2.7); key.position.set(-3, 5, 4); state.scene.add(key);
 const fill = new THREE.DirectionalLight(0xb3d4ff, 1.1); fill.position.set(4, 2, -3); state.scene.add(fill);
@@ -35,7 +36,7 @@ state.referenceGroup = new THREE.Group(); state.scene.add(state.referenceGroup);
 
 function renderLoop() {
   requestAnimationFrame(renderLoop);
-  if ($('turntable').checked && state.object) state.object.rotation.y += 0.004;
+  if ($('turntable').checked && state.object) { const target=state.controls.target,offset=state.camera.position.clone().sub(target).applyAxisAngle(new THREE.Vector3(0,1,0),.004);state.camera.position.copy(target).add(offset);state.camera.lookAt(target); }
   state.controls.update();
   scaleMarkerSprites();
   renderer.render(state.scene, state.camera);
@@ -68,24 +69,20 @@ async function loadAudit(file) {
   const keyName = `elsemesh-hole-decisions:${$('objectId').value}:${state.auditHash}`;
   try { const saved = JSON.parse(localStorage.getItem(keyName) ?? '{}'); state.decisions = new Map((saved.decisions ?? []).map(item => [item.holeId, item])); }
   catch { state.decisions = new Map(); }
+  if(state.object)await deriveReviewLoops(state.currentGlbName??'');
   renderHoleList(); renderMarkers(); updateStatus(); updateLoadedMeta(); updateLoadControls();
 }
 
-function impactScore(hole) {
-  const area = Number(hole.areaM2) || 0, diameter = Number(hole.diameterM) || 0;
-  const actionRisk = hole.action === 'propose-for-review' ? 100000 : hole.action === 'leave' ? 30000 : 10000;
-  const silhouetteRisk = Number.isFinite(hole.silhouetteMarginM) && hole.silhouetteMarginM <= diameter ? 100000 : 0;
-  return actionRisk + silhouetteRisk + area * 1000 + diameter;
-}
 function visibleHoles() {
   const query = $('search').value.toLowerCase();
-  const classification = $('classificationFilter').value, filter = $('decisionFilter').value;
-  return [...state.holes].filter(hole => {
+  const classification = $('classificationFilter').value, filter = $('decisionFilter').value, queue=$('queueSort').value;
+  const filtered=state.holes.filter(hole => {
     const decision = state.decisions.get(hole.id);
     const text = `${hole.id} ${hole.reason ?? ''} ${hole.locationM ?? ''}`.toLowerCase();
     return (!query || text.includes(query)) && (classification === 'all' || hole.action === classification) &&
-      (filter === 'all' || (filter === 'decided' ? !!decision && decision.action !== 'unsure' : !decision || decision.action === 'unsure'));
-  }).sort((a, b) => impactScore(b) - impactScore(a));
+      (filter === 'all' || (filter === 'decided' ? !!decision && decision.action !== 'unsure' && decision.genuineVoid !== 'unsure' && decision.continuousSurface !== 'unsure' : filter === 'unsure' ? !!decision && decision.action === 'unsure' : !decision));
+  });
+  return rankHoles(filtered,queue);
 }
 function renderHoleList() {
   const list = $('holeList'); list.replaceChildren();
@@ -99,8 +96,8 @@ function renderHoleList() {
     item.querySelector('.meta').textContent = `${format(hole.diameterM, 'm')} · ${format(hole.areaM2, 'm²')} · ${hole.action}${decision ? ` · decision: ${decision.action}` : ''}`;
     item.addEventListener('click', () => selectHole(hole.id)); list.append(item);
   }
-  const completed = state.holes.filter(hole => { const d = state.decisions.get(hole.id); return d && d.action !== 'unsure'; }).length;
-  $('progress').textContent = `${completed} / ${state.holes.length} decided`;
+  const progress=summarizeDecisionProgress(state.holes,state.decisions);
+  $('progress').textContent = `${progress.decided} decided · ${progress.unsure} unsure · ${progress.unreviewed} unreviewed`;
 }
 function format(value, unit = '') { return Number.isFinite(value) ? `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 })}${unit}` : 'unknown'; }
 function val(value, unit = '') { return value === undefined || value === null ? 'unknown' : format(value, unit); }
@@ -109,7 +106,9 @@ function yesNo(value) { return value === true ? 'yes' : value === false ? 'no' :
 function textCell(dl, label, value) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = label; dd.textContent = value; dl.append(dt, dd); }
 function selectHole(id) {
   const hole = state.holes.find(item => item.id === id); if (!hole) return;
-  state.selected = id; renderHoleList(); renderEvidence(hole); if ($('autoFocus').checked) focusMarker(hole); renderMarkers();updateLoadControls();loadDecisionForm(hole);
+  state.selected = id;
+  if ($('autoFocus').checked && state.object) focusMarker(hole); else { state.focusResult=null; setFocusStatus(''); }
+  renderHoleList(); renderEvidence(hole); renderMarkers(); updateLoadControls(); loadDecisionForm(hole);
 }
 function renderEvidence(hole) {
   const target = $('evidence'); target.replaceChildren(); const title = document.createElement('h2'); title.textContent = 'Evidence'; target.append(title);
@@ -117,7 +116,7 @@ function renderEvidence(hole) {
   const component = state.audit.objects.find(object => object.object === hole.reportObject);
   const values = [
     ['ID', hole.id], ['Audit location (Blender X/Y/Z, Z-up, m)', (hole.locationM ?? []).map(v => format(v, '')).join(', ') || 'unknown'],
-    ['Model location (glTF X/Y/Z, Y-up, m)', auditToModelCoordinates(hole.locationM).map(v => format(v, '')).join(', ')],
+    ['Model centroid (glTF X/Y/Z, Y-up, m)', auditToModelCoordinates(hole.locationM).map(v => format(v, '')).join(', ')],
     ['LOD/report object', hole.reportObject ?? 'unknown'], ['Max dimension', val(hole.diameterM, ' m')], ['Area', val(hole.areaM2, ' m²')],
     ['Perimeter', val(hole.perimeterM, ' m')], ['Boundary complexity', hole.boundaryEdges === undefined ? 'unknown' : `${hole.boundaryEdges} edges / ${hole.boundaryVertices ?? 'unknown'} vertices`],
     ['Component/sheet', component?.connectedComponents === undefined ? 'unknown' : `${component.connectedComponents} components; per-hole sheet unknown`],
@@ -125,15 +124,20 @@ function renderEvidence(hole) {
     ['Nearby non-manifold', 'unknown (not attributed per hole in this audit schema)'], ['Normal coherence', hole.normalSpreadDegrees === undefined ? 'unknown' : `${format(hole.normalSpreadDegrees, '°')} spread`],
     ['Curvature discontinuity', 'unknown (not measured in this audit schema)'], ['Weld risk', hole.nearbySeparateComponent === true ? 'high: separate surface nearby' : hole.nearbySeparateComponent === false ? 'not flagged by current proximity test' : 'unknown'],
     ['Self-intersection risk', hole.selfIntersection === undefined ? 'unknown' : yesNo(hole.selfIntersection)], ['Visual impact', 'unknown (rank is a size/classification heuristic)'],
-    ['Portal / eye / balcony / top / backlit visibility', 'unknown (no per-view projection evidence in audit JSON)'], ['Audit classification', hole.action ?? 'unknown'], ['Rationale', hole.reason ?? 'unknown'],
+    ['Eye / balcony / top / backlit visibility', 'unknown (no per-view projection evidence in audit JSON)'], ['Audit classification', hole.action ?? 'unknown'], ['Rationale', hole.reason ?? 'unknown'],
   ];
+  const focus=state.focusResult?.holeId===hole.id?state.focusResult:null;
+  const anchor=markerPositionInfo(hole);
+  values.splice(3,0,['Marker anchor',`${anchor.kind} locator; ${anchor.centroidFlag}; ${anchor.match?.confident?`${Math.round(anchor.match.confidence*100)}% loop match`:'no confident loop match'}`]);
+  if(focus)values.splice(4,0,['Focus view',focus.visible?`surface line of sight; nearest mesh surface ${focus.distanceFromCentroid.toFixed(3)} m from centroid`:focus.reason??'centroid-only fallback']);
   for (const [label, value] of values) textCell(dl, label, value);
   target.append(dl);
 }
 function loadDecisionForm(hole) {
+  const saved = state.decisions.get(hole.id);
   const decision = state.decisions.get(hole.id) ?? { action: 'unsure', method: 'curvature-aware', genuineVoid: 'unsure', continuousSurface: 'unsure', confidence: 'medium', note: '' };
-  $('action').value = decision.action; $('method').value = decision.method ?? 'curvature-aware'; $('genuineVoid').value = decision.genuineVoid ?? 'unsure'; $('continuousSurface').value = decision.continuousSurface ?? 'unsure'; $('confidence').value = decision.confidence ?? 'medium'; $('note').value = decision.note ?? ''; $('overrideConfirm').checked = decision.overrideConfirmed === true;
-  $('decisionState').textContent = state.decisions.has(hole.id) ? 'Saved locally' : 'Unsaved';
+  $('action').value = decision.action; $('method').value = decision.action==='patch'?(decision.method??'curvature-aware'):'not-applicable'; $('genuineVoid').value = decision.genuineVoid ?? 'unsure'; $('continuousSurface').value = decision.continuousSurface ?? 'unsure'; $('confidence').value = decision.confidence ?? 'medium'; $('note').value = decision.note ?? ''; $('overrideConfirm').checked = decision.overrideConfirmed === true;
+  $('decisionState').textContent = saved ? saved.action === 'unsure' ? 'Saved unsure note · not counted' : 'Saved locally' : 'Unsaved';
   $('saveDecision').disabled = false; $('undoDecision').disabled = !state.undo.some(item => item.holeId === hole.id); $('resetDecision').disabled = false; $('previewToggle').disabled = false;
   updateDecisionValidation();
   updatePreview();
@@ -174,9 +178,11 @@ async function loadGlb(file) {
     $('scaleReadout').textContent = `GLB bounds (model Y-up): ${size.x.toFixed(2)} W × ${size.y.toFixed(2)} H × ${size.z.toFixed(2)} D m`;
     state.currentGlbName=file.name;$('emptyState').hidden=true;$('turntable').disabled=false;$('viewMode').disabled=false;$('markerDepth').disabled=false;$('references').disabled=false;$('clipToggle').disabled=false;$('clipHeight').disabled=!$('clipToggle').checked;
     document.querySelectorAll('[data-camera]').forEach(button=>button.disabled=false);
+    state.preview=false;await deriveReviewLoops(file.name);
     buildReferences(bounds); renderMarkers(); applyViewMode(); updateLoadedMeta(); updateLoadControls(); setCamera('front');setStatus(`Loaded ${file.name}; ${height.toFixed(3)} m high. Source bytes were not modified.${webglAvailable ? '' : ' WebGL is unavailable; 3D preview disabled.'}`);
   } finally { URL.revokeObjectURL(url); }
 }
+async function deriveReviewLoops(fileName){state.boundaryLoops=[];state.previewMatch=null;state.markerAnchors.clear();state.focusResult=null;const triangleCount=meshTriangleCount(state.object);if(!state.object)return;if(/lod0/i.test(fileName)||triangleCount>180000){$('previewInfo').textContent='Boundary preview derivation skipped for this dense LOD; use LOD1 for interactive loop matching.';return;}setStatus(`Loaded ${fileName||'GLB'}; deriving review-only boundary loops…`);await new Promise(resolve=>setTimeout(resolve,0));const derived=deriveBoundaryLoops(state.object,{weldToleranceM:Number(state.audit?.thresholds?.auditWeldToleranceM)||4e-7});state.boundaryLoops=derived.loops;$('previewInfo').textContent=`Derived ${derived.loops.length} closed boundary loops from ${derived.boundaryEdges} boundary edges; ${derived.ignoredBoundaryEdges} branched/open edges ignored. Source geometry was not changed.`;}
 function buildReferences(bounds) {
   state.referenceGroup.clear(); const height = bounds.getSize(new THREE.Vector3()).y; const base = bounds.min.y;
   const x = bounds.getCenter(new THREE.Vector3()).x; const z = bounds.max.z + Math.max(.7, height * .24);
@@ -197,19 +203,41 @@ function addLine(points,color) { const geometry=new THREE.BufferGeometry().setFr
 function addBoxFrame(center,size,color) { const geometry=new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x,size.y,size.z)); const line=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color,depthTest:false})); line.position.copy(center); state.referenceGroup.add(line); }
 
 function markerPosition(hole) {
-  return new THREE.Vector3(...auditToModelCoordinates(hole.locationM));
+  const cached=state.markerAnchors.get(hole.id);if(cached)return cached.point.clone();
+  const centroid=new THREE.Vector3(...auditToModelCoordinates(hole.locationM));
+  if(state.focusResult?.holeId===hole.id&&state.focusResult.markerPoint)return state.focusResult.markerPoint.clone();
+  if(!state.object)return centroid;
+  const anchor=resolveMarkerAnchor(hole,state.boundaryLoops,state.object);state.markerAnchors.set(hole.id,anchor);return anchor.point.clone();
 }
 function renderMarkers() {
   state.markerGroup.clear();
-  const holes = visibleHoles();
-  for (const markerData of markerRecords(state.holes, state.selected, holes.map(hole=>hole.id))) {
+  if(!state.object){$('markerCount').textContent='0 markers; load a matching GLB for spatial context';return;}
+  const holes = visibleHoles(), labelMode=$('markerLabels').value,displayMode=$('markerDisplay').value;
+  const displayHoles=holes.filter(hole=>displayMode!=='selected'||hole.id===state.selected).filter(hole=>displayMode!=='hide-unanchored'||!markerPositionInfo(hole).centroidFlag.startsWith('centroid '));
+  const allLabels=labelMode==='all'?placeMarkerLabels(displayHoles):new Map();
+  for (const baseData of markerRecords(state.holes, state.selected, displayHoles.map(hole=>hole.id))) {
+    const markerData={...baseData,labelled:baseData.selected||labelMode==='hover'&&baseData.id===state.hoveredId};
     const hole=state.holes.find(item=>item.id===markerData.id), marker=makeMarker(hole,markerData); state.markerGroup.add(marker);
-    if(markerData.selected){const ring=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTexture(),color:0x48e4ff,depthTest:$('markerDepth').checked,depthWrite:false}));ring.position.copy(markerPosition(hole));ring.userData.markerPixels=[26,26];ring.userData.holeId=hole.id;ring.renderOrder=10;state.markerGroup.add(ring);const label=makeTextSprite(`${markerData.shortId} · ${hole.action}`,$('markerDepth').checked);label.userData.markerPixels=[180,24];label.userData.labelAnchor=markerPosition(hole);label.userData.labelOffsetPx=[110,20];label.renderOrder=12;state.markerGroup.add(label);}
-    if($('showApproxExtent').checked && Number.isFinite(hole.diameterM)){const radius=Math.max(.02,Math.min(.38,hole.diameterM/2));const extent=new THREE.Mesh(new THREE.SphereGeometry(radius,12,8),new THREE.MeshBasicMaterial({color:0x75dfff,transparent:true,opacity:.1,wireframe:true,depthTest:$('markerDepth').checked,depthWrite:false}));extent.position.copy(markerPosition(hole));extent.userData.approximateExtent=true;state.markerGroup.add(extent);}
+    if(markerData.selected){const ring=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTexture(),color:0x48e4ff,depthTest:$('markerDepth').checked,depthWrite:false}));ring.position.copy(markerPosition(hole));ring.userData.markerPixels=[26,26];ring.userData.holeId=hole.id;ring.renderOrder=10;state.markerGroup.add(ring);}
+    if(markerData.labelled){const label=makeTextSprite(`${markerData.shortId} · ${hole.action}`,$('markerDepth').checked);label.userData.markerPixels=[180,24];label.userData.labelAnchor=markerPosition(hole);label.userData.labelOffsetPx=[110,-20];label.userData.holeId=hole.id;label.renderOrder=12;state.markerGroup.add(label);}
+    if(labelMode==='all'&&allLabels.has(hole.id)){const label=makeIdSprite(baseData.shortId,$('markerDepth').checked);label.userData.markerPixels=[50,20];label.userData.labelAnchor=markerPosition(hole);label.userData.labelOffsetPx=allLabels.get(hole.id);label.userData.holeId=hole.id;label.renderOrder=11;state.markerGroup.add(label);}
+    if($('showApproxExtent').checked && Number.isFinite(hole.diameterM)){const centroid=new THREE.Vector3(...auditToModelCoordinates(hole.locationM)),anchor=markerPositionInfo(hole);const radius=Math.max(.02,Math.min(.38,hole.diameterM/2));const extent=new THREE.Mesh(new THREE.SphereGeometry(radius,12,8),new THREE.MeshBasicMaterial({color:0x75dfff,transparent:true,opacity:.08,wireframe:true,depthTest:$('markerDepth').checked,depthWrite:false}));extent.position.copy(centroid);extent.userData.approximateExtent=true;state.markerGroup.add(extent);if(!['near surface','matched boundary'].includes(anchor.centroidFlag)){const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([centroid,anchor.point]),new THREE.LineDashedMaterial({color:0x75dfff,dashSize:.035,gapSize:.025,depthTest:false}));line.computeLineDistances();line.userData.approximateExtent=true;state.markerGroup.add(line);const badge=makeTextSprite(anchor.centroidFlag.toUpperCase());badge.userData.markerPixels=[180,22];badge.userData.labelAnchor=anchor.point;badge.userData.labelOffsetPx=[14,22];state.markerGroup.add(badge);}}
   }
+  const visibleLabels=labelMode==='all'?allLabels.size:displayHoles.filter(hole=>hole.id===state.selected||labelMode==='hover'&&hole.id===state.hoveredId).length;
+  $('markerCount').textContent=`${displayHoles.length} hole finding markers shown · ${visibleLabels} ID labels fit (hover any marker) · locator size is not hole size`;
 }
+function placeMarkerLabels(holes){state.camera.updateMatrixWorld(true);const rect=renderer.domElement.getBoundingClientRect(),placed=[],result=new Map(),width=50,height=20;for(const hole of holes){const p=markerPosition(hole).clone().project(state.camera);if(p.z< -1||p.z>1)continue;const x=(p.x+1)*rect.width/2,y=(1-p.y)*rect.height/2;for(const offset of [[34,-22],[-34,-22],[34,22],[-34,22],[0,-30],[0,30]]){const ox=clampLabelOffset([x,y],offset,[width,height],[rect.width,rect.height]);const left=x+ox[0]-width/2,top=y+ox[1]-height/2,box={left,top,right:left+width,bottom:top+height};if(placed.every(other=>box.right<other.left||box.left>other.right||box.bottom<other.top||box.top>other.bottom)){placed.push(box);result.set(hole.id,ox);break;}}}return result;}
+function markerPositionInfo(hole){markerPosition(hole);return state.markerAnchors.get(hole.id)??{point:new THREE.Vector3(...auditToModelCoordinates(hole.locationM)),centroidFlag:'unknown'};}
+function displayMarkerHoles(){const mode=$('markerDisplay').value;return visibleHoles().filter(hole=>mode!=='selected'||hole.id===state.selected).filter(hole=>mode!=='hide-unanchored'||!markerPositionInfo(hole).centroidFlag.startsWith('centroid '));}
+function projectedMarkerRecords(clientX,clientY){if(!state.object)return[];state.camera.updateMatrixWorld(true);const rect=renderer.domElement.getBoundingClientRect(),pointer=[clientX-rect.left,clientY-rect.top];return displayMarkerHoles().map(hole=>{const p=markerPosition(hole).clone().project(state.camera);return{id:hole.id,pixel:[(p.x+1)*rect.width/2,(1-p.y)*rect.height/2],depth:p.z,point:markerPositionInfo(hole).point};}).filter(item=>item.depth>=-1&&item.depth<=1);}
+function markerStateLabel(hole){const decision=state.decisions.get(hole.id);if(!decision)return'unreviewed';if(decision.action==='unsure'||decision.genuineVoid==='unsure'||decision.continuousSurface==='unsure')return'unsure note';return'decided';}
+function markerHoverText(hole){const anchor=markerPositionInfo(hole),confidence=anchor.match?.confident?`${Math.round(anchor.match.confidence*100)}% loop match`:anchor.match?`no confident loop match (${Math.round(anchor.match.confidence*100)}%)`:'loop match unavailable';const p=anchor.point;return`${hole.id} · ${hole.action}\nDiameter ${format(hole.diameterM,' m')} · area ${format(hole.areaM2,' m²')}\nModel locator ${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)} m · height ${p.y.toFixed(3)} m\n${markerStateLabel(hole)} · ${confidence}\nRaw centroid to locator ${format(anchor.distance,' m')} · ${anchor.centroidFlag}`;}
+let lastPointerDown=null;
+renderer.domElement.addEventListener('pointerdown',event=>{lastPointerDown=[event.clientX,event.clientY];});
+renderer.domElement.addEventListener('pointermove',event=>{if(lastPointerDown&&Math.hypot(event.clientX-lastPointerDown[0],event.clientY-lastPointerDown[1])>5)return;const hit=nearestMarkerAtPixel(projectedMarkerRecords(event.clientX,event.clientY),[event.clientX-renderer.domElement.getBoundingClientRect().left,event.clientY-renderer.domElement.getBoundingClientRect().top],20);const id=hit?.id??null;if(id!==state.hoveredId){state.hoveredId=id;renderMarkers();}const tooltip=$('markerTooltip');if(id){const hole=state.holes.find(item=>item.id===id);tooltip.textContent=markerHoverText(hole);tooltip.hidden=false;}else tooltip.hidden=true;});
+renderer.domElement.addEventListener('pointerup',event=>{const start=lastPointerDown;lastPointerDown=null;if(!start||Math.hypot(event.clientX-start[0],event.clientY-start[1])>5)return;const rect=renderer.domElement.getBoundingClientRect(),pixel=[event.clientX-rect.left,event.clientY-rect.top],hit=nearestMarkerAtPixel(projectedMarkerRecords(event.clientX,event.clientY),pixel,20);if(hit)selectHole(hit.id);});
 function ringTexture(){const canvas=document.createElement('canvas');canvas.width=96;canvas.height=96;const ctx=canvas.getContext('2d');ctx.strokeStyle='#fff';ctx.lineWidth=8;ctx.beginPath();ctx.arc(48,48,34,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(48,4);ctx.lineTo(48,92);ctx.moveTo(4,48);ctx.lineTo(92,48);ctx.stroke();return new THREE.CanvasTexture(canvas);}
-function scaleMarkerSprites(){if(!state.camera)return;const right=new THREE.Vector3().setFromMatrixColumn(state.camera.matrixWorld,0),up=new THREE.Vector3().setFromMatrixColumn(state.camera.matrixWorld,1);for(const group of [state.markerGroup,state.previewGroup,state.referenceGroup])for(const item of group.children){const pixels=item.userData.markerPixels;if(pixels){const distance=Math.max(.05,state.camera.position.distanceTo(item.position));item.scale.set(worldUnitsForPixels(distance,state.camera.fov,viewport.clientHeight,pixels[0]),worldUnitsForPixels(distance,state.camera.fov,viewport.clientHeight,pixels[1]??pixels[0]),1);}if(item.userData.labelAnchor){const distance=Math.max(.05,state.camera.position.distanceTo(item.userData.labelAnchor));const unit=worldUnitsForPixels(distance,state.camera.fov,viewport.clientHeight,1);item.position.copy(item.userData.labelAnchor).addScaledVector(right,unit*(item.userData.labelOffsetPx?.[0]??0)).addScaledVector(up,unit*(item.userData.labelOffsetPx?.[1]??0));}}}
+function scaleMarkerSprites(){if(!state.camera)return;const right=new THREE.Vector3().setFromMatrixColumn(state.camera.matrixWorld,0),up=new THREE.Vector3().setFromMatrixColumn(state.camera.matrixWorld,1);for(const group of [state.markerGroup,state.previewGroup,state.referenceGroup])for(const item of group.children){const pixels=item.userData.markerPixels;if(pixels){const distance=Math.max(.05,state.camera.position.distanceTo(item.position));item.scale.set(worldUnitsForPixels(distance,state.camera.fov,viewport.clientHeight,pixels[0]),worldUnitsForPixels(distance,state.camera.fov,viewport.clientHeight,pixels[1]??pixels[0]),1);}if(item.userData.labelAnchor){const distance=Math.max(.05,state.camera.position.distanceTo(item.userData.labelAnchor));const unit=worldUnitsForPixels(distance,state.camera.fov,viewport.clientHeight,1);let offset=item.userData.labelOffsetPx??[0,0];if(group===state.markerGroup){const ndc=item.userData.labelAnchor.clone().project(state.camera),anchor=[(ndc.x+1)*viewport.clientWidth/2,(1-ndc.y)*viewport.clientHeight/2];offset=clampLabelOffset(anchor,offset,item.userData.markerPixels,[viewport.clientWidth,viewport.clientHeight]);}item.position.copy(item.userData.labelAnchor).addScaledVector(right,unit*offset[0]).addScaledVector(up,-unit*offset[1]);}}}
 function makeMarker(hole,markerData) {
   const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;const ctx=canvas.getContext('2d');
   const color=hole.action==='leave'?'#43c5d4':hole.action==='auto-patch'?'#43d17c':hole.action==='internal-occluder'?'#b68cff':'#f0a644';
@@ -218,16 +246,43 @@ function makeMarker(hole,markerData) {
   else if(hole.action==='internal-occluder'){ctx.fillRect(22,22,84,84);}
   else{ctx.beginPath();ctx.arc(64,64,45,0,Math.PI*2);ctx.fill();}
   ctx.strokeStyle=markerData.selected?'#8af2ff':'#fff';ctx.lineWidth=markerData.selected?8:4;ctx.beginPath();ctx.arc(64,64,56,0,Math.PI*2);ctx.stroke();
-  if(markerData.selected){ctx.fillStyle='#07111a';ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(markerData.shortId,64,66);}
+  if(markerData.labelled){ctx.fillStyle='#07111a';ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(markerData.shortId,64,66);}
   const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas),depthTest:$('markerDepth').checked,depthWrite:false}));sprite.position.copy(markerPosition(hole));sprite.userData.markerPixels=markerData.selected?[18,18]:[12,12];sprite.userData.holeId=hole.id;sprite.renderOrder=markerData.selected?11:5;return sprite;
 }
-function focusMarker(hole) { const p=markerPosition(hole),offset=state.camera.position.clone().sub(state.controls.target),direction=offset.lengthSq()?offset.normalize():new THREE.Vector3(0,.12,1).normalize(),size=state.bounds?.getSize(new THREE.Vector3())??new THREE.Vector3(1,1,1);state.settingCamera=true;state.controls.target.copy(p);state.camera.position.copy(p).addScaledVector(direction,focusDistance(hole.diameterM,size));state.camera.lookAt(p);state.controls.update();state.settingCamera=false;$('focusStatus').textContent=`Focused ${hole.id} at model ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} m`;$('focusStatus').hidden=false;setActivePreset(null); }
+function focusMarker(hole) {
+  if(!state.object)return;
+  $('references').checked=false;state.referenceGroup.visible=false;
+  const centroid=new THREE.Vector3(...auditToModelCoordinates(hole.locationM)),anchor=markerPositionInfo(hole),nearest=nearestSurfacePoint(state.object,centroid),target=anchor.point.clone();
+  const focusSurface=anchor.kind==='boundary'&&anchor.match?.loop?{point:target.clone().addScaledVector(anchor.match.loop.normal,-.012),normal:anchor.match.loop.normal,distance:anchor.distance}:anchor.kind==='surface'?anchor:nearest;
+  const size=state.bounds?.getSize(new THREE.Vector3())??new THREE.Vector3(1,1,1),center=state.bounds?.getCenter(new THREE.Vector3())??new THREE.Vector3(),current=state.camera.position.clone().sub(state.controls.target).normalize();
+  const raycaster=new THREE.Raycaster();
+  const candidate=focusSurface?chooseFocusCandidate({surfacePoint:focusSurface.point,normal:focusSurface.normal,boundsCenter:center,boundsSize:size,currentDirection:current,diameterM:hole.diameterM,isVisible:(position,point)=>{
+    const ray=point.clone().sub(position),distance=ray.length();if(distance<1e-5)return false;raycaster.set(position,ray.normalize());raycaster.near=.004;raycaster.far=distance+.02;const hit=raycaster.intersectObject(state.object,true)[0];return !!hit&&hit.distance>=distance-.035;
+  }}):null;
+  state.focusResult={holeId:hole.id,surfacePoint:focusSurface?.point??null,distanceFromCentroid:nearest?.distance??Infinity,markerPoint:target.clone(),visible:candidate?.visible??false,reason:candidate?.reason??'no nearby triangle found',direction:candidate?.direction?.toArray()??null,cameraPosition:candidate?.cameraPosition?.toArray()??null};
+  if(candidate?.mode==='overview'){$('references').checked=false;state.referenceGroup.visible=false;state.settingCamera=true;state.controls.target.copy(center);state.camera.position.copy(candidate.cameraPosition);state.camera.up.set(0,0,-1);state.camera.lookAt(center);state.controls.update();state.settingCamera=false;setActivePreset('underside');state.focusResult={holeId:hole.id,surfacePoint:focusSurface?.point??null,distanceFromCentroid:nearest?.distance??Infinity,markerPoint:target.clone(),visible:true,reason:candidate.reason};setFocusStatus(`Focused ${hole.id} with full-object underside framing. Its centroid is only a locator; turn on approximate extent or X-ray to inspect it.`);renderMarkers();return;}
+  let direction=candidate?.direction??current,distance=candidate?.distance??focusDistance(hole.diameterM,size);
+  if(candidate?.cameraPosition){direction=candidate.direction;distance=candidate.distance;}
+  state.settingCamera=true;state.controls.target.copy(target);state.camera.position.copy(target).addScaledVector(direction,distance);state.camera.lookAt(target);state.controls.update();state.settingCamera=false;setActivePreset(null);
+  if(!candidate?.visible)setFocusStatus(`Focused ${hole.id}, but no clear surface view was found (${state.focusResult.reason}). Marker is approximate; use X-ray or turn depth-test off.`);
+  else setFocusStatus(`Focused ${hole.id}; marker is a ${anchor.kind} locator (${anchor.centroidFlag}), not a boundary shape.`);
+  renderMarkers();
+}
+function setFocusStatus(text){$('focusStatus').textContent=text;$('focusStatus').hidden=!text;$('focusBanner').textContent=text;$('focusBanner').hidden=!text;}
+function meshTriangleCount(root){let count=0;root.traverse(item=>{if(item.isMesh)count+=(item.geometry.index?.count??item.geometry.attributes.position.count)/3;});return count;}
 function updatePreview() {
   state.previewGroup.clear(); if(!state.preview||!state.selected)return;
   const hole=state.holes.find(h=>h.id===state.selected);if(!hole)return;
-  const label=makeTextSprite(`${$('action').value.toUpperCase()} · ACTION ONLY · NO PATCH SHAPE`);label.userData.markerPixels=[240,28];label.userData.labelAnchor=markerPosition(hole);label.userData.labelOffsetPx=[14,20];state.previewGroup.add(label);
+  const match=matchAuditHoleToLoop(hole,state.boundaryLoops);state.previewMatch=match;const action=$('action').value;
+  const quality=match.confident?loopPreviewQuality(match.loop):null,geometry=match.confident&&quality.safe?makeLoopPreviewGeometry(match.loop,{offset:action==='occluder'?-0.025:0.012}):null;
+  if(geometry&&['patch','occluder','bottom-cap'].includes(action)){const material=action==='occluder'?new THREE.MeshBasicMaterial({color:0x15191e,transparent:true,opacity:.8,side:THREE.DoubleSide,depthWrite:false}):new THREE.MeshBasicMaterial({color:0xd9d3c7,transparent:true,opacity:.58,side:THREE.DoubleSide,depthWrite:false});const mesh=new THREE.Mesh(geometry,material);mesh.renderOrder=8;state.previewGroup.add(mesh);}
+  const confidence=match.confident?`${Math.round(match.confidence*100)}% loop match; ${match.loop.points.length} boundary vertices`:`not matched (${Math.round((match.confidence??0)*100)}% confidence)`;
+  const explanation=geometry?`${action.toUpperCase()} · planar approximation · ${confidence}`:match.confident?`${action.toUpperCase()} · loop matched but preview suppressed: ${quality.reason}`:`${action.toUpperCase()} · annotation only · ${match.reason}`;
+  $('previewInfo').textContent=`${explanation}. Preview is not an applied repair; geometry, UVs and package are unchanged.`;
+  const label=makeTextSprite(explanation);label.userData.markerPixels=[Math.min(460,Math.max(240,explanation.length*8)),30];label.userData.labelAnchor=markerPosition(hole);label.userData.labelOffsetPx=[16,28];state.previewGroup.add(label);
 }
 function makeTextSprite(text,depthTest=false){const c=document.createElement('canvas');c.width=512;c.height=64;const x=c.getContext('2d');x.fillStyle='#111b';x.fillRect(0,0,c.width,c.height);x.fillStyle='white';x.font='bold 24px system-ui';x.fillText(text,10,42);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest}));s.scale.set(.9,.112,1);return s;}
+function makeIdSprite(text,depthTest=false){const canvas=document.createElement('canvas');canvas.width=160;canvas.height=64;const context=canvas.getContext('2d');context.fillStyle='#111d';context.fillRect(0,0,160,64);context.strokeStyle='#d9e8f4';context.lineWidth=4;context.strokeRect(2,2,156,60);context.fillStyle='#fff';context.font='bold 42px system-ui';context.textAlign='center';context.textBaseline='middle';context.fillText(text,80,33);return new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas),depthTest,depthWrite:false}));}
 
 function applyViewMode() {
   state.viewMode=$('viewMode').value;
@@ -246,7 +301,8 @@ function clearLoadError(){$('loadError').hidden=true;$('loadError').textContent=
 function setLoading(value,message=''){state.loading=value;document.body.setAttribute('aria-busy',String(value));$('status').classList.toggle('loading',value);for(const id of ['loadPackageButton','reloadPackageButton','syntheticFixtureButton'])$(id).disabled=value||id==='reloadPackageButton'&&!state.serverLoad?.package;if(value)$('loadError').hidden=true;if(message)setStatus(message);updateLoadControls();}
 function updateLoadControls(){const hasAudit=!!state.audit,hasModel=!!state.object,hasSelection=!!state.selected&&hasAudit;
   $('exportButton').disabled=!hasAudit||state.loading;$('importButton').disabled=!hasAudit||state.loading;$('reloadPackageButton').disabled=state.loading||!state.serverLoad?.package;
-  for(const id of ['search','classificationFilter','decisionFilter'])$(id).disabled=!hasAudit;
+  for(const id of ['search','classificationFilter','decisionFilter','queueSort'])$(id).disabled=!hasAudit;
+  $('markerLabels').disabled=!hasModel||!hasAudit;$('markerDisplay').disabled=!hasModel||!hasAudit;
   for(const id of ['genuineVoid','continuousSurface','action','method','confidence','note','overrideConfirm','saveDecision','resetDecision','previewToggle'])$(id).disabled=!hasSelection;
   for(const id of ['focusButton','resetViewButton','autoFocus'])$(id).disabled=!hasModel;
   $('showApproxExtent').disabled=!hasAudit;
@@ -268,7 +324,7 @@ async function loadFromServer(params, {replaceUrl=false}={}){
     return meta;
   }catch(error){showLoadError(error);return null;}finally{setLoading(false);}
 }
-function resetLoadedData(){if(state.object)state.scene.remove(state.object);state.object=null;state.bounds=null;state.audit=null;state.auditBytes=null;state.auditHash=null;state.holes=[];state.selected=null;state.decisions=new Map();state.undo=[];state.glbs=[];state.currentGlbName=null;state.currentAuditName=null;state.heightM=null;state.initialMaterials.clear();state.markerGroup.clear();state.previewGroup.clear();$('lodSelect').replaceChildren(new Option('not loaded',''));$('lodSelect').disabled=true;$('emptyState').hidden=false;$('loadedMeta').textContent='Loading selected files…';$('progress').textContent='0 / 0 decided';$('exportButton').disabled=true;$('importButton').disabled=true;renderHoleList();updateLoadControls();}
+function resetLoadedData(){if(state.object)state.scene.remove(state.object);state.object=null;state.bounds=null;state.audit=null;state.auditBytes=null;state.auditHash=null;state.holes=[];state.selected=null;state.decisions=new Map();state.undo=[];state.glbs=[];state.boundaryLoops=[];state.markerAnchors.clear();state.previewMatch=null;state.focusResult=null;state.currentGlbName=null;state.currentAuditName=null;state.heightM=null;state.initialMaterials.clear();state.markerGroup.clear();state.previewGroup.clear();$('lodSelect').replaceChildren(new Option('not loaded',''));$('lodSelect').disabled=true;$('emptyState').hidden=false;$('loadedMeta').textContent='Loading selected files…';$('progress').textContent='0 decided · 0 unsure · 0 unreviewed';$('exportButton').disabled=true;$('importButton').disabled=true;renderHoleList();updateLoadControls();}
 async function loadSynthetic(){clearLoadError();state.serverLoad=null;state.serverMeta=null;setLoading(true,'Loading built-in synthetic fixture…');try{const endpoint='/api/synthetic-fixture',response=await fetch(endpoint);if(!response.ok)throw new Error(`Synthetic fixture failed at ${endpoint}: HTTP ${response.status} ${response.statusText}`);if(!(response.headers.get('content-type')??'').startsWith('application/json'))throw new Error(`Synthetic fixture failed at ${endpoint}: expected application/json, got ${response.headers.get('content-type')??'no content type'}`);const audit=await response.json();if(audit.protocol!=='elsemesh.capture-mesh-audit/1'||!Array.isArray(audit.objects))throw new Error(`Synthetic fixture at ${endpoint} has an invalid audit schema.`);resetLoadedData();state.serverMeta={objectId:'synthetic-capture',lod:'fixture'};$('objectId').value='synthetic-capture';state.currentGlbName='in-memory synthetic demo mesh';await loadAudit(new File([JSON.stringify(audit,null,2)+'\n'],'synthetic-lod1-audit.json',{type:'application/json'}));const geometry=new THREE.SphereGeometry(.55,32,20),material=new THREE.MeshStandardMaterial({color:0xbcb8b0,roughness:.8});state.object=new THREE.Mesh(geometry,material);state.object.position.y=.9;state.scene.add(state.object);state.initialMaterials.clear();state.initialMaterials.set(state.object,material);state.heightM=1.1;const bounds=new THREE.Box3().setFromObject(state.object);state.bounds=bounds.clone();buildReferences(bounds);$('emptyState').hidden=true;document.querySelectorAll('[data-camera]').forEach(button=>button.disabled=false);renderMarkers();updateLoadControls();updateLoadedMeta();selectHole(visibleHoles()[0]?.id);setCamera('front');setStatus(`Loaded synthetic-capture fixture · ${state.holes.length} holes · no external files accessed.`);}catch(error){showLoadError(error);}finally{setLoading(false);}}
 function serializeDecisions(){return {protocol:'elsemesh.capture-hole-decisions/1',objectId:$('objectId').value.trim(),auditHash:state.auditHash,intendedHeightM:state.audit?.intendedHeightM??null,createdAt:new Date().toISOString(),decisions:[...state.decisions.values()]};}
 function persist(){if(!state.audit)return;localStorage.setItem(`elsemesh-hole-decisions:${$('objectId').value.trim()}:${state.auditHash}`,JSON.stringify(serializeDecisions()));renderHoleList();}
@@ -280,25 +336,29 @@ $('reloadPackageButton').addEventListener('click',()=>{if(state.serverLoad?.pack
 $('syntheticFixtureButton').addEventListener('click',loadSynthetic);
 async function startupLoad(){try{const url=new URL(location.href),selection={};for(const key of ['package','lod','glb','audit'])if(url.searchParams.has(key))selection[key]=url.searchParams.get(key);if(selection.package||selection.glb||selection.audit){if(Boolean(selection.glb)!==Boolean(selection.audit))throw new Error('URL load requires both glb and audit parameters.');if(selection.package&&!selection.lod)selection.lod='1';$('packagePathInput').value=selection.package??'';if(selection.lod)$('packageLod').value=selection.lod;await loadFromServer(selection);return;}setStatus('Checking local review server startup selection…');const response=await fetch('/api/config');if(!response.ok)throw new Error(`/api/config failed: HTTP ${response.status} ${response.statusText}`);const config=await response.json();if(config.configured){if(config.packagePath){$('packagePathInput').value=config.packagePath;$('packageLod').value=String(config.lod);await loadFromServer({package:config.packagePath,lod:String(config.lod)});}else await loadFromServer({});}else setStatus('No files loaded. Choose a package or matching GLB and audit JSON, or load the synthetic fixture.');}catch(error){showLoadError(error);}}
 $('lodSelect').addEventListener('change',async e=>{const file=state.glbs.find(item=>item.name===e.target.value);if(file)try{await loadGlb(file)}catch(error){setStatus(error.message)}});
-for(const id of ['search','classificationFilter','decisionFilter'])$(id).addEventListener('input',renderHoleList);
-for(const id of ['action','genuineVoid','continuousSurface','overrideConfirm'])$(id).addEventListener('change',()=>{updateDecisionValidation();updatePreview()});
-$('saveDecision').addEventListener('click',()=>{const hole=state.holes.find(item=>item.id===state.selected);if(!hole)return;const action=$('action').value, genuineVoid=$('genuineVoid').value, continuousSurface=$('continuousSurface').value;const validation=validateReviewDecision({hole,action,genuineVoid,continuousSurface,overrideConfirmed:$('overrideConfirm').checked});if(!validation.valid){$('decisionWarning').hidden=false;$('decisionWarning').textContent=validation.errors.join(' ');$('decisionState').textContent='Not saved · resolve the warning below';return}
+for(const id of ['search','classificationFilter','decisionFilter','queueSort'])$(id).addEventListener('input',()=>{renderHoleList();renderMarkers();});
+for(const id of ['action','genuineVoid','continuousSurface','overrideConfirm','note'])$(id).addEventListener(id==='note'?'input':'change',()=>{updateDecisionValidation();updatePreview()});
+$('saveDecision').addEventListener('click',()=>{const hole=state.holes.find(item=>item.id===state.selected);if(!hole)return;const action=$('action').value, genuineVoid=$('genuineVoid').value, continuousSurface=$('continuousSurface').value;const validation=validateReviewDecision({hole,action,genuineVoid,continuousSurface,overrideConfirmed:$('overrideConfirm').checked,note:$('note').value});if(!validation.valid){$('decisionWarning').hidden=false;$('decisionWarning').textContent=validation.errors.join(' ');$('decisionState').textContent='Not saved · resolve the warning below';return}
   const previous=state.decisions.get(hole.id)??null;state.undo.push({holeId:hole.id,previous});state.decisions.set(hole.id,{holeId:hole.id,action,method:$('method').value,genuineVoid,continuousSurface,confidence:$('confidence').value,note:$('note').value.trim(),...(validation.riskyPatch?{overrideConfirmed:true,overrideReason:'reviewer explicitly confirmed the UI warning'}:{}),...(previous?.history?{history:previous.history}: {})});try{persist();}catch(error){if(previous)state.decisions.set(hole.id,previous);else state.decisions.delete(hole.id);state.undo.pop();$('decisionWarning').hidden=false;$('decisionWarning').textContent=`Could not save to this browser’s local storage: ${error.message}`;$('decisionState').textContent='Not saved · local storage error';return}$('decisionState').textContent=`Saved locally · ${$('objectId').value} · ${state.auditHash.slice(0,12)}…`;$('undoDecision').disabled=false;renderMarkers();updatePreview();});
 $('undoDecision').addEventListener('click',()=>{const index=state.undo.map(item=>item.holeId).lastIndexOf(state.selected);if(index<0)return;const [item]=state.undo.splice(index,1);if(item.previous)state.decisions.set(item.holeId,item.previous);else state.decisions.delete(item.holeId);persist();loadDecisionForm(state.holes.find(h=>h.id===state.selected));});
 $('resetDecision').addEventListener('click',()=>{if(!state.selected)return;state.decisions.delete(state.selected);persist();loadDecisionForm(state.holes.find(h=>h.id===state.selected));});
-$('previewToggle').addEventListener('click',()=>{state.preview=!state.preview;state.previewGroup.visible=state.preview;updatePreview();});
+$('previewToggle').addEventListener('click',()=>{state.preview=!state.preview;state.previewGroup.visible=state.preview;$('previewToggle').textContent=state.preview?'Hide approximate action preview':'Show approximate action preview';updatePreview();});
 $('exportButton').addEventListener('click',()=>{if(!state.audit)return;const data=serializeDecisions();const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${data.objectId.replace(/[^\w.-]+/g,'-')}-hole-decisions.json`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)});
 $('importButton').addEventListener('click',()=>$('decisionsInput').click());
 $('decisionsInput').addEventListener('change',async e=>{try{const data=JSON.parse(await e.target.files[0].text());if(data.protocol!=='elsemesh.capture-hole-decisions/1'||data.auditHash!==state.auditHash||data.objectId!==$('objectId').value.trim())throw new Error('Decision file protocol, object ID, or audit hash does not match the loaded audit.');const valid=new Set(state.holes.map(h=>h.id));for(const d of data.decisions??[])if(!valid.has(d.holeId))throw new Error(`Unknown hole ID: ${d.holeId}`);state.decisions=new Map((data.decisions??[]).map(d=>[d.holeId,d]));persist();renderHoleList();if(state.selected)loadDecisionForm(state.holes.find(h=>h.id===state.selected));setStatus('Decision list imported and validated against current audit bytes.')}catch(error){showLoadError(error)}});
 
 document.querySelectorAll('[data-camera]').forEach(button=>button.addEventListener('click',()=>setCamera(button.dataset.camera)));
 function setActivePreset(preset){document.querySelectorAll('[data-camera]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.camera===preset)));}
-function setCamera(preset){if(!state.object)return;const bounds=state.bounds??new THREE.Box3().setFromObject(state.object),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),r=cameraFrameDistance(size,state.camera.fov,state.camera.aspect,1.18);const eye={front:[-1,.04,0],back:[1,.04,0],left:[0,.04,1],right:[0,.04,-1],top:[0,1,.02],underside:[0,-1,.02],portal:[-1,.08,0],eye:[-1,-.04,0],balcony:[-1.35,.72,1.8]}[preset]??[-1,.04,0];state.settingCamera=true;state.controls.target.copy(center);state.camera.position.copy(center).add(new THREE.Vector3(...eye).normalize().multiplyScalar(r));state.camera.up=(preset==='top'||preset==='underside')?new THREE.Vector3(0,0,-1):new THREE.Vector3(0,1,0);state.camera.lookAt(center);state.controls.update();state.settingCamera=false;setActivePreset(preset);}
+function setCamera(preset){if(!state.object)return;const bounds=state.bounds??new THREE.Box3().setFromObject(state.object),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),eye={front:[-1,.04,0],back:[1,.04,0],left:[0,.04,1],right:[0,.04,-1],top:[0,1,.02],underside:[0,-1,.02],eye:[-1,-.04,0],balcony:[-1.35,.72,1.8]}[preset]??[-1,.04,0],direction=new THREE.Vector3(...eye).normalize(),r=cameraFrameDistance(size,state.camera.fov,state.camera.aspect,1.22,direction);state.settingCamera=true;state.controls.target.copy(center);state.camera.position.copy(center).addScaledVector(direction,r);state.camera.up=(preset==='top'||preset==='underside')?new THREE.Vector3(0,0,-1):new THREE.Vector3(0,1,0);state.camera.lookAt(center);state.controls.update();state.settingCamera=false;state.focusResult=null;setFocusStatus('');$('references').checked=true;state.referenceGroup.visible=true;setActivePreset(preset);}
 $('focusButton').addEventListener('click',()=>{const hole=state.holes.find(item=>item.id===state.selected);if(hole)focusMarker(hole)});
 $('resetViewButton').addEventListener('click',()=>setCamera('front'));
 $('viewMode').addEventListener('change',applyViewMode);
 $('markerDepth').addEventListener('change',renderMarkers);
 $('showApproxExtent').addEventListener('change',renderMarkers);
+$('markerDisplay').addEventListener('change',renderMarkers);$('markerLabels').addEventListener('change',renderMarkers);
+$('turntable').addEventListener('change',()=>{if($('turntable').checked)setActivePreset(null);});
+$('viewControlsSummary')?.addEventListener('click',()=>setTimeout(resize,0));
+window.__holeReviewDebug=()=>({objectId:$('objectId').value,glb:state.currentGlbName,audit:state.currentAuditName,auditHash:state.auditHash,holeCount:state.holes.length,loopCount:state.boundaryLoops.length,markers:state.holes.map(hole=>{const anchor=markerPositionInfo(hole);return{id:hole.id,kind:anchor.kind,flag:anchor.centroidFlag,distanceM:anchor.distance??null,matchConfidence:anchor.match?.confidence??null,matched:!!anchor.match?.confident,point:anchor.point.toArray()};}),projectedMarkers:state.holes.map(hole=>{const p=markerPosition(hole).clone().project(state.camera),rect=renderer.domElement.getBoundingClientRect();return{id:hole.id,x:rect.left+(p.x+1)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2,depth:p.z};}),focusResult:state.focusResult,selected:state.selected,preview:state.preview,previewMatch:state.previewMatch?{confident:state.previewMatch.confident,confidence:state.previewMatch.confidence,reason:state.previewMatch.reason}:null,progress:summarizeDecisionProgress(state.holes,state.decisions)});
 $('references').addEventListener('change',()=>state.referenceGroup.visible=$('references').checked);
 function updateClip(){const bounds=state.object?new THREE.Box3().setFromObject(state.object):new THREE.Box3(new THREE.Vector3(-1,0,-1),new THREE.Vector3(1,4,1));const y=bounds.min.y+(bounds.max.y-bounds.min.y)*Number($('clipHeight').value)/100;state.clipping=new THREE.Plane(new THREE.Vector3(0,-1,0),y);renderer.clippingPlanes=$('clipToggle').checked?[state.clipping]:[];$('clipHeight').disabled=!state.object||!$('clipToggle').checked;$('clipHeightValue').textContent=$('clipToggle').checked?`${y.toFixed(2)} m`:'Off';applyViewMode();}
 $('clipToggle').addEventListener('change',updateClip);$('clipHeight').addEventListener('input',updateClip);

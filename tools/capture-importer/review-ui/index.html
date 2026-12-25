@@ -31,10 +31,10 @@
       </section>
       <div class="toolbar">
         <label class="lod-label">Loaded LOD <select id="lodSelect" aria-label="Loaded LOD" disabled><option value="">not loaded</option></select></label>
-        <div class="camera-presets" aria-label="Camera presets"><button data-camera="front" aria-pressed="false" disabled>Front</button><button data-camera="back" aria-pressed="false" disabled>Back</button><button data-camera="left" aria-pressed="false" disabled>Left</button><button data-camera="right" aria-pressed="false" disabled>Right</button><button data-camera="top" aria-pressed="false" disabled>Top</button><button data-camera="underside" aria-pressed="false" disabled>Underside</button><button data-camera="portal" aria-pressed="false" disabled>Portal</button><button data-camera="eye" aria-pressed="false" disabled>Eye level</button><button data-camera="balcony" aria-pressed="false" disabled>Balcony</button></div>
+        <div class="camera-presets" aria-label="Camera presets"><button data-camera="front" aria-pressed="false" disabled>Front</button><button data-camera="back" aria-pressed="false" disabled>Back</button><button data-camera="left" aria-pressed="false" disabled>Left</button><button data-camera="right" aria-pressed="false" disabled>Right</button><button data-camera="top" aria-pressed="false" disabled>Top</button><button data-camera="underside" aria-pressed="false" disabled>Underside</button><button data-camera="eye" aria-pressed="false" disabled>Eye level</button><button data-camera="balcony" aria-pressed="false" disabled>Balcony</button></div>
         <label><input id="turntable" type="checkbox" disabled> Turntable</label>
       </div>
-      <div class="viewrow"><div id="viewport" aria-label="3D object viewport"><section class="empty-state" id="emptyState">
+      <div class="viewrow"><div id="viewport" aria-label="3D object viewport"><div id="focusBanner" class="focus-banner" role="status" hidden></div><div id="markerTooltip" class="marker-tooltip" role="status" hidden></div><section class="empty-state" id="emptyState">
           <h2>Load a capture to review</h2><p>Choose a package, or load a GLB and its matching audit JSON. You can also try the built-in synthetic fixture.</p><p>Decision object ID is taken from the package or audit; it scopes local autosave and exported decisions.</p>
           <p>Drop files into this outlined viewport. Nothing is uploaded; package files are read-only.</p>
           <div class="empty-commands"><code>npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1</code><code>npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0</code></div>
@@ -42,8 +42,12 @@
           <p>URL loading: <code>?package=/allowed/package&amp;lod=1</code> or <code>?glb=/allowed/model.glb&amp;audit=/allowed/audit.json</code>. Paths must be allowlisted at server startup.</p>
           <p><a href="/help" target="_blank" rel="noopener">Hole review help and safety rules</a></p>
         </section></div>
-        <aside class="view-controls">
+        <details class="view-controls" open>
+          <summary id="viewControlsSummary">View tools</summary>
           <label>View<select id="viewMode" disabled><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Marker overview (approx)</option></select></label>
+          <label>Marker display<select id="markerDisplay" disabled><option value="all">All visible findings</option><option value="selected">Selected only</option><option value="hide-unanchored">Hide centroid far/inside/outside</option></select></label>
+          <label>Marker labels<select id="markerLabels" disabled><option value="selected">Selected only</option><option value="hover">Selected and hover</option><option value="all">All visible markers</option></select></label>
+          <p id="markerCount" class="tiny">0 centroid markers shown</p>
           <label><input id="markerDepth" type="checkbox" checked disabled> Depth-test markers</label>
           <label><input id="showApproxExtent" type="checkbox" disabled> Approximate centroid extent (not boundary)</label>
           <label><input id="references" type="checkbox" checked disabled> Scale references</label>
@@ -51,17 +55,17 @@
           <label>Clip height (m)<input id="clipHeight" type="range" min="0" max="100" value="50" disabled><output id="clipHeightValue">Off</output></label>
           <div class="focus-controls"><button id="focusButton" disabled>Focus selected finding</button><button id="resetViewButton" disabled>Reset full view</button><label><input id="autoFocus" type="checkbox" checked disabled> Auto-focus on selection</label><p id="focusStatus" hidden></p></div>
           <div class="metric" id="scaleReadout">Scale: waiting for GLB</div>
-          <div class="legend"><span>● Propose for review: needs a person</span><span>◆ Leave: keep opening</span><span>○ Auto-patch: eligible by audit only</span><span>◇ Internal occluder: hide a cavity</span></div>
-          <p class="tiny">Orbit: drag · pan: right-drag or Shift-drag · zoom: wheel/pinch. Audit coordinates are Blender X/Y/Z (Z-up); model coordinates are glTF X/Y/Z (Y-up): (x,y,z) → (x,z,−y). Markers show centroids, not boundaries. Audit v1 has no ordered boundary vertices. Action preview is an annotation only; no geometry is applied.</p>
-        </aside>
+          <div class="legend"><span>● Pale/yellow circle: propose for review</span><span>◆ Cyan/blue diamond: leave open</span><span>○ Green circle: auto-patch candidate</span><span>■ Violet square: internal occluder</span><span>Selected finding has a cyan outline</span></div>
+          <p class="tiny">A marker identifies a hole finding. Colour and shape show audit classification; marker size is a screen-sized locator, not hole diameter or area. A confident derived-loop match anchors to that boundary; otherwise it anchors to the nearest mesh surface. The raw audit centroid can be inside or outside and is shown only with the optional centroid extent toggle. Exact boundary is shown only for a confident derived-loop match. Orbit: drag · pan: right-drag or Shift-drag · zoom: wheel/pinch. Audit coordinates are Blender X/Y/Z (Z-up); model coordinates are glTF X/Y/Z (Y-up): (x,y,z) → (x,z,−y).</p>
+        </details>
       </div>
       <footer id="status" aria-live="polite">No files loaded.</footer>
     </section>
     <aside class="review-panel">
       <section class="card">
         <div class="card-heading"><h2>Findings</h2><span id="progress">0 / 0 decided</span></div>
-        <div class="filters"><label class="sr-only" for="search">Filter findings by ID, location or reason</label><input id="search" placeholder="Filter findings by ID, location or reason" disabled><label class="sr-only" for="classificationFilter">Filter by classification</label><select id="classificationFilter" disabled><option value="all">All classifications</option><option>auto-patch</option><option>propose-for-review</option><option>leave</option><option>internal-occluder</option></select><label class="sr-only" for="decisionFilter">Filter by decision state</label><select id="decisionFilter" disabled><option value="all">All decisions</option><option value="undecided">Undecided</option><option value="decided">Decided</option></select></div>
-        <p class="tiny">Ranking is a review heuristic: classification, silhouette flag, area, then diameter. It is not a measured visibility score.</p>
+        <div class="filters"><label class="sr-only" for="search">Filter findings by ID, location or reason</label><input id="search" placeholder="Filter findings by ID, location or reason" disabled><label class="sr-only" for="classificationFilter">Filter by classification</label><select id="classificationFilter" disabled><option value="all">All classifications</option><option>auto-patch</option><option>propose-for-review</option><option>leave</option><option>internal-occluder</option></select><label class="sr-only" for="decisionFilter">Filter by decision state</label><select id="decisionFilter" disabled><option value="all">All decisions</option><option value="undecided">Unreviewed</option><option value="decided">Counted decisions</option><option value="unsure">Unsure notes</option></select><label class="sr-only" for="queueSort">Review queue</label><select id="queueSort" disabled><option value="review-order">Review order</option><option value="largest-area">Largest area first</option><option value="largest-diameter">Largest diameter first</option><option value="propose-for-review">Review-class queue</option><option value="leave">Leave-class queue</option><option value="auto-patch">Auto-patch queue</option><option value="internal-occluder">Occluder queue</option></select></div>
+        <p class="tiny">Review order prioritizes larger areas/diameters before classification. Visibility is unknown; sort by area, diameter or classification queue as needed.</p>
         <ol id="holeList" class="hole-list"><li class="empty-list">Load an audit JSON to see findings.</li></ol>
         <div class="keyboard-help">Keys: J / → next · K / ← previous · ↑/↓ also move · 1 patch · 2 occluder · 3 bottom cap · 4 leave · Space action annotation</div>
       </section>
@@ -77,7 +81,9 @@
         <label id="overrideLabel" class="checkline" hidden><input id="overrideConfirm" type="checkbox" disabled> I confirm this patch override despite the leave/void/weld warning.</label>
         <p id="decisionWarning" class="decision-warning" role="alert" aria-live="polite" hidden></p>
         <p class="tiny">Use this override only after reviewing a leave classification, genuine void, or nearby-surface weld warning. Record uncertainty in the note.</p>
-        <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button><button id="previewToggle" disabled>Action annotation / before</button></div>
+        <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button><button id="previewToggle" disabled>Show approximate action preview</button></div>
+        <p id="previewInfo" class="tiny">No repair preview shown. Preview is derived from GLB boundary topology when a confident audit match exists.</p>
+        <p class="tiny">Approximate repair preview — final fix requires importer rebuild, UV/atlas rebake, LOD/collision/manifest regeneration and re-audit. Preview geometry is never saved or applied.</p>
         <p class="tiny">Autosave is local to this browser and keyed by object ID plus exact audit hash. Export writes an <code>elsemesh.capture-hole-decisions/1</code> JSON file; import must match both.</p>
       </section>
     </aside>

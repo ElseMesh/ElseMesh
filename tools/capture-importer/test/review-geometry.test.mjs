@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { auditToModelCoordinates, cameraFrameDistance, focusDistance, markerRecords, validateReviewDecision, worldUnitsForPixels } from '../review-ui/review-geometry.mjs';
+import { auditToModelCoordinates, cameraFrameDistance, chooseFocusCandidate, focusDistance, markerRecords, validateReviewDecision, worldUnitsForPixels } from '../review-ui/review-geometry.mjs';
 
 test('Blender Z-up audit coordinates map to glTF Y-up model coordinates', () => {
   assert.deepEqual(auditToModelCoordinates([0.28, 0.55, 3.941]), [0.28, 3.941, -0.55]);
@@ -29,6 +30,19 @@ test('camera presets fit whole bounds and finding focus is clamped to model scal
   assert.ok(worldUnitsForPixels(0.9, 42, 900, 20) < worldUnitsForPixels(9, 42, 900, 20));
 });
 
+test('focus candidate stays on outward side, reports occlusion, and uses overview for huge base holes', () => {
+  const point = new THREE.Vector3(0, 0, 0), normal = new THREE.Vector3(0, 0, 1);
+  const boundsCenter = new THREE.Vector3(0, 1, 0), boundsSize = new THREE.Vector3(2, 4, 2);
+  const candidate = chooseFocusCandidate({ surfacePoint: point, normal, boundsCenter, boundsSize, currentDirection: new THREE.Vector3(0, 0, -1), diameterM: .25, isVisible: position => position.z > 0 });
+  assert.equal(candidate.visible, true);
+  assert.ok(candidate.direction.dot(normal) > 0);
+  const occluded = chooseFocusCandidate({ surfacePoint: point, normal, boundsCenter, boundsSize, currentDirection: new THREE.Vector3(0, 0, 1), diameterM: .25, isVisible: () => false });
+  assert.equal(occluded.visible, false);
+  const base = chooseFocusCandidate({ surfacePoint: point, normal, boundsCenter, boundsSize, currentDirection: normal, diameterM: 3.4, isVisible: () => true });
+  assert.equal(base.mode, 'overview');
+  assert.equal(base.preset, 'underside');
+});
+
 test('patch validation reports missing continuity and requires override for leave findings', () => {
   const hole = { action: 'leave', nearbySeparateComponent: false };
   const invalid = validateReviewDecision({ hole, action: 'patch', genuineVoid: 'unsure', continuousSurface: 'unsure', overrideConfirmed: false });
@@ -47,12 +61,12 @@ test('Sleeper audit fixture hash is SHA-256 over exact bytes and decision bindin
   assert.match(digest, /^[a-f0-9]{64}$/);
 });
 
-test('UI has explicit marker overview, axis map, decision warning and focus controls', async () => {
+test('UI has honest marker semantics, ordinary camera presets, marker controls, and focus/preview controls', async () => {
   const html = await readFile(new URL('../review-ui/index.html', import.meta.url), 'utf8');
   const app = await readFile(new URL('../review-ui/app.js', import.meta.url), 'utf8');
   assert.match(html, /Marker overview \(approx\)/);
   assert.match(html, /Blender X\/Y\/Z \(Z-up\).*glTF X\/Y\/Z \(Y-up\)/);
-  for (const id of ['focusButton', 'resetViewButton', 'autoFocus', 'decisionWarning', 'showApproxExtent']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['focusButton', 'resetViewButton', 'autoFocus', 'decisionWarning', 'showApproxExtent', 'markerDisplay', 'markerLabels', 'markerTooltip', 'focusBanner', 'previewInfo']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /J \/ → next · K \/ ← previous/);
   assert.match(app, /markerRecords\(state\.holes, state\.selected/);
   assert.match(app, /event\.key==='ArrowRight'/);
@@ -61,4 +75,11 @@ test('UI has explicit marker overview, axis map, decision warning and focus cont
   assert.match(app, /2\.1 m doorway/);
   assert.doesNotMatch(app, /new THREE\.SphereGeometry\(radius, 18, 12\)/);
   assert.match(app, /Saved locally ·/);
+  assert.match(html, /marker size is a screen-sized locator, not hole diameter or area/i);
+  assert.match(html, /exact boundary is shown only for a confident derived-loop match/i);
+  assert.match(html, /Approximate repair preview — final fix requires importer rebuild, UV\/atlas rebake, LOD\/collision\/manifest regeneration and re-audit/);
+  const presets=[...html.matchAll(/data-camera="([a-z]+)"/g)].map(match=>match[1]);
+  assert.deepEqual(presets,['front','back','left','right','top','underside','eye','balcony']);
+  assert.match(app, /resolveMarkerAnchor/);
+  assert.match(app, /markerHoverText/);
 });

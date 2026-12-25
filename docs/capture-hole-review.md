@@ -62,19 +62,27 @@ server's startup `--allow-root` or `--package` scope.
   Package and explicit-file startup, allowlisted URL loading, and visible
   labelled in-page inputs are supported. The server binds to loopback and
   never exposes an arbitrary-path endpoint.
-- 3D orbit/pan/zoom, turntable, front/back/left/right/top/underside/portal/
-  eye-level/balcony presets, scale ruler, 1.8 m person and 2.1 m doorway
+- 3D orbit/pan/zoom, turntable, front/back/left/right/top/underside/eye-level/balcony camera presets,
+  scale ruler, 1.8 m person and 2.1 m doorway
   references, textured/unlit/wireframe/x-ray/boundary-only modes, and clipping
   plane where supported. Balcony and top are required presets.
-- Ranked/filterable hole list, numbered marker and selected finding details.
-  Marker encodings use colour plus text/icon. A depth-test toggle is available.
+- Ranked/filterable hole list and finding details. Markers identify findings;
+  colour and shape show the audit classification. Marker size is a screen-sized
+  locator and does not encode hole size. The classification filter also filters
+  markers. Marker display can show all, only the selected finding, or hide
+  findings whose centroid is far from/inside/outside the nearby surface. Labels
+  are collision-checked; hover shows the ID and evidence, and clicking a marker
+  selects and focuses the finding. A depth-test toggle is available.
 - Questions: genuine void, continuous-surface dropout, action, patch method,
   confidence, and note. Patch override of leave/genuine-void/high-weld-risk
   findings requires explicit confirmation, preserved in the decision record.
-- Patch ghost, occluder volume, bottom cap, and leave previews. Every preview
-  states whether it is exact or approximate. Before/after uses the same camera.
-  Curvature-aware patch is the default visible-surface method; flat caps are
-  never presented as the default. Proximity/weld risk is called out.
+- Patch, occluder-disc, bottom-cap, and leave previews. The reviewer derives
+  closed degree-two loops from the selected GLB in memory, welds duplicate
+  coordinates only for analysis at the audit tolerance, and matches each loop
+  to audit centroid/diameter/perimeter/area. Only confident, simple, near-planar
+  matches show a planar schematic closure. Curved or self-crossing loops and
+  unmatched audit findings remain annotation-only. Before/after uses the same
+  camera. These are not repair outputs and do not alter the GLB or audit.
 - Keyboard previous/next, action shortcuts, preview toggle, presets, undo/reset,
   local autosave, decision import/export, and progress counts.
 
@@ -100,18 +108,20 @@ The GLB is never mutated by opening or reviewing it.
 Audit `locationM` uses Blender world axes in metres: X right, Y depth, Z up,
 after normalization to the intended display height. The review GLB uses glTF
 axes with Y up, so the single audit-to-model transform is `(x, y, z) ->
-(x, z, -y)`. The UI displays both triples and uses the transformed model point
-for markers and camera focus. This is a centroid only: audit v1 does not contain
-ordered boundary vertices. The overview shows classification-coded centroid
-glyphs for all filtered findings; the selected marker gets a numbered/action
-label and ring/cross. Extent overlays are opt-in and labelled approximate.
-Glyphs and labels are sized in screen pixels,
-so focusing close does not grow them into surface-obscuring geometry. Action
-preview is an annotation, not a patch surface or a prediction of final geometry.
+(x, z, -y)`. The UI displays both triples. Markers prefer a confident derived
+boundary-loop point; otherwise they use the nearest surface point to the
+transformed centroid. A marker is only a locator, not a hole centre or boundary
+shape. Raw centroid and approximate extent/leader are opt-in. The selected
+marker gets a cyan ring and label; other markers remain available for hover and
+click. Labels use short IDs and are omitted when they would overlap; the count
+reports how many fit, and zoom/filter improves separation.
 
 Whole-object camera presets fit the mesh bounds from the requested direction.
-Selection focus uses the same transformed centroid and a distance clamped to the
-model size. Manual camera input clears the active preset indicator. Patch
+Selection focus uses derived boundary or nearest surface geometry, tries
+outward-facing camera directions with ray visibility checks, and falls back to
+explicitly labelled centroid/X-ray recovery when no clear view is found. Large
+base loops use full-object underside framing. Manual camera input clears the
+active preset indicator. Patch
 decisions remain blocked until continuity and genuine-void answers are supplied;
 leave-classified, void, and nearby-component patch overrides require the visible
 explicit confirmation. Save errors and successful local saves are shown inline.
@@ -142,11 +152,12 @@ failed actions.
 
 ## Importer and repair safety
 
-The importer accepts a decisions file only alongside the matching audit. It
-rejects stale decisions and unknown/duplicate hole IDs. `unsure` is never
-applied. `leave` is a no-op. Patch, occluder, and bottom-cap actions are
-deterministic derived outputs; the original source is never overwritten. An
-ambiguous or unreviewed loop is never silently filled.
+The decisions schema validator rejects stale hashes and unknown/duplicate hole
+IDs. The current reviewer does not apply geometry-changing decisions to a
+package: `unsure` cannot be applied, `leave` is a no-op, and patch/occluder/
+bottom-cap remain review records plus in-memory previews. A deterministic
+package repair job is a separate, unimplemented contract gate; no generated
+geometry is written from this UI.
 
 Auto-patching is restricted to tiny, simple, continuous single loops with
 coherent surrounding normals/curvature, no self-intersection, no nearby

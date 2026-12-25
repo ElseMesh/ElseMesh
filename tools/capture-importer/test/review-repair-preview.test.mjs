@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { deriveBoundaryLoops, loopPreviewQuality, makeLoopPreviewGeometry, matchAuditHoleToLoop, nearestPointOnLoop, resolveMarkerAnchor } from '../review-ui/review-repair-preview.mjs';
+
+function plane(points, indices) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+}
+const square = [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5]];
+
+test('derives one ordered loop from an open flat surface and builds planar preview only from it', () => {
+  const mesh = plane(square, [0, 2, 1, 0, 3, 2]);
+  const before = [...mesh.geometry.attributes.position.array];
+  const result = deriveBoundaryLoops(mesh, { weldToleranceM: 1e-5 });
+  assert.equal(result.loops.length, 1);
+  assert.equal(result.loops[0].points.length, 4);
+  assert.ok(Math.abs(result.loops[0].areaM2 - 1) < 1e-6);
+  assert.ok(Math.abs(result.loops[0].perimeterM - 4) < 1e-6);
+  const preview = makeLoopPreviewGeometry(result.loops[0]);
+  assert.ok(preview && preview.index.count >= 6);
+  assert.deepEqual([...mesh.geometry.attributes.position.array], before, 'preview does not mutate source mesh');
+});
+
+test('derives a curved open-surface loop and keeps two close separate surfaces distinct', () => {
+  const curved = [];
+  for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) {
+    const theta = col * Math.PI / 8;
+    curved.push([Math.sin(theta), row * 0.5, Math.cos(theta)]);
+  }
+  const triangles = [];
+  for (let row = 0; row < 2; row++) for (let col = 0; col < 2; col++) {
+    const a = row * 3 + col, b = a + 1, c = a + 3, d = c + 1;
+    triangles.push(a, c, b, b, c, d);
+  }
+  const curvedResult = deriveBoundaryLoops(plane(curved, triangles), { weldToleranceM: 1e-5 });
+  assert.equal(curvedResult.loops.length, 1);
+  assert.ok(curvedResult.loops[0].points.length >= 8);
+  const group = new THREE.Group();
+  group.add(plane(square, [0, 2, 1, 0, 3, 2]));
+  group.add(plane(square, [0, 2, 1, 0, 3, 2]));
+  assert.equal(deriveBoundaryLoops(group, { weldToleranceM: 1e-5 }).loops.length, 2);
+});
+
+test('matches audit evidence only when centroid and scale metrics agree; otherwise honest fallback', () => {
+  const { loops } = deriveBoundaryLoops(plane(square, [0, 2, 1, 0, 3, 2]), { weldToleranceM: 1e-5 });
+  const match = matchAuditHoleToLoop({ locationM: [0, 0, 0], diameterM: Math.SQRT2, areaM2: 1, perimeterM: 4 }, loops);
+  assert.equal(match.confident, true);
+  const far = matchAuditHoleToLoop({ locationM: [0, 0, 2], diameterM: Math.SQRT2, areaM2: 1, perimeterM: 4 }, loops);
+  assert.equal(far.confident, false);
+  assert.match(far.reason, /confidence gate/);
+  const nearest = nearestPointOnLoop(loops[0], new THREE.Vector3(0, 1, 0));
+  assert.ok(Math.abs(nearest.distance - Math.sqrt(1.25)) < 1e-6);
+});
+
+test('loop geometry is a preview-only planar closure, suitable for bottom-cap schematic but not curved repair proof', () => {
+  const loop = { points: square.map(point => new THREE.Vector3(...point)), center: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0) };
+  const geometry = makeLoopPreviewGeometry(loop, { offset: -0.02 });
+  assert.ok(geometry);
+  assert.equal(geometry.attributes.position.count, 4);
+  assert.match('planar approximation; final repair needs importer rebake', /planar approximation/);
+});
+
+test('curved or crossing loops are suppressed instead of suggesting a misleading cap', () => {
+  const points = [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0.4, 1), new THREE.Vector3(-1, 0, 0.4)];
+  const warped = { points, center: new THREE.Vector3(0, .1, .35), normal: new THREE.Vector3(0, 0, 1), diameterM: 2.5 };
+  assert.equal(loopPreviewQuality(warped).safe, false);
+  assert.equal(makeLoopPreviewGeometry(warped), null);
+});
+
+test('concave audit centroid outside the surface anchors at matched boundary; unmatched far centroid anchors to mesh surface', () => {
+  const points=[],indices=[];
+  const rect = (x0, x1, z0, z1) => {const base=points.length;points.push([x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]);indices.push(base,base+2,base+1,base,base+3,base+2);};
+  rect(-1,-.5,0,.5);rect(-.5,.5,0,.5);rect(.5,1,0,.5);rect(-1,-.5,.5,2);rect(.5,1,.5,2);
+  const uShape=plane(points,indices);
+  const { loops } = deriveBoundaryLoops(uShape, { weldToleranceM: 1e-5 });
+  const concave = resolveMarkerAnchor({ locationM:[0,-1,0], diameterM:2.828, areaM2:2.5, perimeterM:12 }, loops, uShape);
+  assert.equal(concave.kind, 'boundary');
+  assert.equal(concave.match.confident, true);
+  assert.ok(concave.distance >= .49 && concave.distance <= .51, 'centroid lies in the open notch, half a metre from the boundary');
+  assert.ok(Math.abs(concave.point.y) < .02, 'default marker is on the loop plane, not at centroid');
+
+  const flat = plane(square, [0,2,1,0,3,2]);
+  const fallback = resolveMarkerAnchor({ locationM:[0,-2,0], diameterM:.2, areaM2:.01, perimeterM:.4 }, deriveBoundaryLoops(flat,{weldToleranceM:1e-5}).loops, flat);
+  assert.equal(fallback.kind, 'surface');
+  assert.equal(fallback.centroidFlag, 'centroid far from surface');
+  assert.ok(Math.abs(fallback.point.y - .012) < 1e-6);
+});
+
+test('centroid on the inside side of a nearest surface is disclosed while marker stays surface-anchored', () => {
+  const cube = new THREE.Group();
+  for (const [axis, sign] of [['x',-1],['x',1],['y',-1],['y',1],['z',-1],['z',1]]) {
+    const axes=['x','y','z'].filter(value=>value!==axis), points=[];
+    for (const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]]) { const point={x:0,y:0,z:0};point[axis]=sign;point[axes[0]]=a;point[axes[1]]=b;points.push([point.x,point.y,point.z]); }
+    cube.add(plane(points,[0,2,1,0,3,2]));
+  }
+  const anchor=resolveMarkerAnchor({locationM:[0,0,0],diameterM:.1},[],cube);
+  assert.equal(anchor.kind,'surface');
+  assert.match(anchor.centroidFlag,/inside side of surface/);
+  assert.ok(anchor.distance>0);
+});

@@ -1,0 +1,169 @@
+import * as THREE from 'three';
+import { auditToModelCoordinates, nearestSurfacePoint } from './review-geometry.mjs';
+
+/** Derive closed, degree-two boundary loops from the selected GLB mesh. This is
+ * a review aid only: duplicated coordinates are welded for analysis, never in
+ * the loaded source geometry. Branched/open chains are intentionally ignored. */
+export function deriveBoundaryLoops(root, { weldToleranceM = 4e-7 } = {}) {
+  if (!(weldToleranceM > 0)) throw new RangeError('weldToleranceM must be positive.');
+  root.updateMatrixWorld(true);
+  const vertexPositions = [], edgeUse = new Map();
+  root.traverse(mesh => {
+    if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+    const geometry = mesh.geometry, attr = geometry.attributes.position, index = geometry.index;
+    // Keep each mesh node in a separate weld domain so touching or coincident
+    // shells from distinct nodes can never be fused by the review tolerance.
+    const vertices = new Map();
+    const vertexId = point => {
+      const key = `${Math.round(point.x / weldToleranceM)},${Math.round(point.y / weldToleranceM)},${Math.round(point.z / weldToleranceM)}`;
+      let id = vertices.get(key);
+      if (id === undefined) { id = vertexPositions.length; vertices.set(key, id); vertexPositions.push(point.clone()); }
+      return id;
+    };
+    const idAt = i => vertexId(new THREE.Vector3().fromBufferAttribute(attr, i).applyMatrix4(mesh.matrixWorld));
+    const count = index?.count ?? attr.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const a = idAt(index ? index.getX(i) : i), b = idAt(index ? index.getX(i + 1) : i + 1), c = idAt(index ? index.getX(i + 2) : i + 2);
+      for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+        if (u === v) continue;
+        const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+        const edge = edgeUse.get(key) ?? { a: Math.min(u, v), b: Math.max(u, v), count: 0 };
+        edge.count++; edgeUse.set(key, edge);
+      }
+    }
+  });
+  const boundary = [...edgeUse.values()].filter(edge => edge.count === 1), adjacency = new Map();
+  for (const edge of boundary) for (const [a, b] of [[edge.a, edge.b], [edge.b, edge.a]]) {
+    if (!adjacency.has(a)) adjacency.set(a, []);
+    adjacency.get(a).push(b);
+  }
+  const unused = new Set(boundary.map(edge => edge.a < edge.b ? `${edge.a}:${edge.b}` : `${edge.b}:${edge.a}`)), loops = [];
+  while (unused.size) {
+    const first = unused.values().next().value, [start, next] = first.split(':').map(Number);
+    const ids = [start]; let previous = start, current = next; unused.delete(first); let closed = false;
+    while (ids.length <= boundary.length + 1) {
+      if (current === start) { closed = true; break; }
+      ids.push(current);
+      const neighbors = adjacency.get(current) ?? [];
+      if (neighbors.length !== 2) break;
+      const following = neighbors[0] === previous ? neighbors[1] : neighbors[0];
+      const edgeKey = current < following ? `${current}:${following}` : `${following}:${current}`;
+      if (!unused.has(edgeKey)) break;
+      unused.delete(edgeKey); previous = current; current = following;
+    }
+    if (!closed || ids.length < 3) continue;
+    const points = ids.map(id => vertexPositions[id]);
+    const metrics = measureLoop(points);
+    loops.push({ points, ...metrics });
+  }
+  return { loops, boundaryEdges: boundary.length, ignoredBoundaryEdges: [...unused].length };
+}
+
+function measureLoop(points) {
+  const center = points.reduce((sum, point) => sum.add(point), new THREE.Vector3()).multiplyScalar(1 / points.length);
+  const normal = new THREE.Vector3();
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    normal.x += (a.y - b.y) * (a.z + b.z); normal.y += (a.z - b.z) * (a.x + b.x); normal.z += (a.x - b.x) * (a.y + b.y);
+  }
+  if (normal.lengthSq() < 1e-16) return { center, normal: new THREE.Vector3(0, 1, 0), perimeterM: perimeter(points), areaM2: 0, diameterM: diameter(points) };
+  normal.normalize();
+  const areaM2 = Math.abs(points.reduce((sum, point, index) => {
+    const next = points[(index + 1) % points.length];
+    return sum + new THREE.Vector3().crossVectors(point.clone().sub(center), next.clone().sub(center)).dot(normal) / 2;
+  }, 0));
+  return { center, normal, perimeterM: perimeter(points), areaM2, diameterM: diameter(points) };
+}
+function perimeter(points) { let total = 0; for (let i = 0; i < points.length; i++) total += points[i].distanceTo(points[(i + 1) % points.length]); return total; }
+function diameter(points) {
+  const bounds = new THREE.Box3().setFromPoints(points);
+  return bounds.getSize(new THREE.Vector3()).length();
+}
+
+export function matchAuditHoleToLoop(hole, loops, { distanceLimitM = null } = {}) {
+  const location = new THREE.Vector3(...auditToModelCoordinates(hole.locationM));
+  const limit = distanceLimitM ?? Math.max(0.035, (Number(hole.diameterM) || 0) * 0.5);
+  let best = null;
+  for (const loop of loops) {
+    const distanceM = loop.center.distanceTo(location);
+    const diameterRatio = ratio(loop.diameterM, hole.diameterM);
+    const perimeterRatio = ratio(loop.perimeterM, hole.perimeterM);
+    const areaRatio = ratio(loop.areaM2, hole.areaM2);
+    const distanceScore = Math.max(0, 1 - distanceM / limit);
+    const score = 0.42 * distanceScore + 0.22 * (1 - Math.min(1, diameterRatio)) + 0.2 * (1 - Math.min(1, perimeterRatio)) + 0.16 * (1 - Math.min(1, areaRatio));
+    if (!best || score > best.confidence) best = { loop, distanceM, diameterRatio, perimeterRatio, areaRatio, confidence: score };
+  }
+  const confident = !!best && best.distanceM <= limit && best.confidence >= 0.66 && best.diameterRatio <= 0.8;
+  return best ? { ...best, confident, reason: confident ? 'centroid and loop scale metrics agree' : 'no loop met the centroid and scale confidence gate' } : { confident: false, confidence: 0, reason: 'no closed degree-two boundary loops were derived' };
+}
+
+export function nearestPointOnLoop(loop, point) {
+  const target = point.isVector3 ? point : new THREE.Vector3(...point);
+  let nearest = null;
+  for (let i = 0; i < loop.points.length; i++) {
+    const a = loop.points[i], b = loop.points[(i + 1) % loop.points.length], edge = b.clone().sub(a);
+    const t = Math.max(0, Math.min(1, target.clone().sub(a).dot(edge) / Math.max(edge.lengthSq(), 1e-20)));
+    const candidate = a.clone().addScaledVector(edge, t), distance = candidate.distanceTo(target);
+    if (!nearest || distance < nearest.distance) nearest = { point: candidate, distance };
+  }
+  return nearest;
+}
+
+export function resolveMarkerAnchor(hole, loops, root, { markerOffsetM = 0.012 } = {}) {
+  const centroid = new THREE.Vector3(...auditToModelCoordinates(hole.locationM));
+  const match = matchAuditHoleToLoop(hole, loops);
+  if (match.confident) {
+    const closest = nearestPointOnLoop(match.loop, centroid), point = closest.point.clone().addScaledVector(match.loop.normal, markerOffsetM);
+    const centroidFlag = closest.distance > Math.max(0.15, (hole.diameterM ?? 0) * 0.2) ? 'centroid far from matched boundary' : 'matched boundary';
+    return { point, kind: 'boundary', match, centroidFlag, distance: closest.distance, centroid };
+  }
+  const nearest = root ? nearestSurfacePoint(root, centroid) : null;
+  if (!nearest) return { point: centroid, kind: 'unmatched', match, centroidFlag: 'no nearby surface', distance: Infinity, centroid };
+  const point = nearest.point.clone().addScaledVector(nearest.normal, markerOffsetM), signed = centroid.clone().sub(nearest.point).dot(nearest.normal), distance = nearest.distance;
+  const centroidFlag = signed > 0.015 ? 'centroid outside side of surface (approx)' : signed < -0.015 ? 'centroid inside side of surface (approx)' : distance > Math.max(0.15, (hole.diameterM ?? 0) * 0.35) ? 'centroid far from surface' : 'near surface';
+  return { point, kind: 'surface', match, centroidFlag, distance, centroid, normal: nearest.normal };
+}
+
+/** Generate a planar preview mesh from a matched boundary. It is not a final
+ * repair: curved patches need importer-side surface fitting, UV rebake and audit. */
+export function makeLoopPreviewGeometry(loop, { offset = 0 } = {}) {
+  const points = loop.points;
+  if (points.length < 3 || !loop.normal?.lengthSq()) return null;
+  const axis = Math.abs(loop.normal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+  const u = new THREE.Vector3().crossVectors(axis, loop.normal).normalize(), v = new THREE.Vector3().crossVectors(loop.normal, u).normalize();
+  const center = loop.center.clone().addScaledVector(loop.normal, offset);
+  const contour = points.map(point => new THREE.Vector2(point.clone().sub(center).dot(u), point.clone().sub(center).dot(v)));
+  if (!loopPreviewQuality(loop, contour).safe) return null;
+  const triangles = THREE.ShapeUtils.triangulateShape(contour, []);
+  if (!triangles.length) return null;
+  const positions = [], indices = [];
+  for (const point of contour) positions.push(center.x + u.x * point.x + v.x * point.y, center.y + u.y * point.x + v.y * point.y, center.z + u.z * point.x + v.z * point.y);
+  for (const triangle of triangles) indices.push(...triangle);
+  const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setIndex(indices); geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function loopPreviewQuality(loop, contour = null) {
+  const points = loop.points, normal = loop.normal;
+  const maxDeviationM = Math.max(...points.map(point => Math.abs(point.clone().sub(loop.center).dot(normal))));
+  const planarLimitM = Math.max(0.01, loop.diameterM * 0.1);
+  if (maxDeviationM > planarLimitM) return { safe: false, maxDeviationM, planarLimitM, reason: 'loop is too curved for an honest planar preview' };
+  if (!contour) {
+    const axis = Math.abs(normal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const u = new THREE.Vector3().crossVectors(axis, normal).normalize(), v = new THREE.Vector3().crossVectors(normal, u).normalize();
+    contour = points.map(point => new THREE.Vector2(point.clone().sub(loop.center).dot(u), point.clone().sub(loop.center).dot(v)));
+  }
+  for (let i = 0; i < contour.length; i++) for (let j = i + 1; j < contour.length; j++) {
+    if (j === i || j === (i + 1) % contour.length || i === (j + 1) % contour.length) continue;
+    if (segmentsIntersect(contour[i], contour[(i + 1) % contour.length], contour[j], contour[(j + 1) % contour.length])) return { safe: false, maxDeviationM, planarLimitM, reason: 'projected loop self-intersects' };
+  }
+  return { safe: true, maxDeviationM, planarLimitM, reason: 'simple loop is near-planar enough for a schematic closure' };
+}
+
+function segmentsIntersect(a, b, c, d) {
+  const orient = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const abC = orient(a, b, c), abD = orient(a, b, d), cdA = orient(c, d, a), cdB = orient(c, d, b);
+  return abC * abD < -1e-12 && cdA * cdB < -1e-12;
+}
+
+function ratio(actual, expected) { if (!(expected > 0) || !Number.isFinite(actual)) return 1; return Math.abs(actual - expected) / expected; }
