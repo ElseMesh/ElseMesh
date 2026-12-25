@@ -19,6 +19,12 @@ def arguments():
     parser.add_argument("--labels", help="comma-separated output labels matching the model arguments")
     parser.add_argument("--normalize-first", action="store_true", help="normalize the first model to the requested Blender Z-up height and floor origin")
     parser.add_argument("--height", type=float, default=1.8)
+    parser.add_argument("--target-height", type=float,
+                        help="camera target height in Blender Z; defaults to half of --height")
+    parser.add_argument("--target-point", type=float, nargs=3, metavar=("X", "Y", "Z"),
+                        help="explicit camera target point in Blender coordinates")
+    parser.add_argument("--scale-reference-height", type=float,
+                        help="draw a simple render-only scale-reference frame of this height")
     parser.add_argument("--samples", type=int, default=8)
     parser.add_argument("--resolution", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"), default=(640, 800))
     parser.add_argument("--ortho-scale", type=float, default=2.5)
@@ -102,20 +108,43 @@ def render(path, output_dir, label, options, normalize=False):
     light_data.size = 4
     light = bpy.data.objects.new("Capture LOD QA key", light_data)
     scene.collection.objects.link(light)
-    light.location = (-2.5, -2.5, 3)
+    target_height = options.target_height if options.target_height is not None else options.height / 2
+    target = Vector(options.target_point) if options.target_point else Vector((0, 0, target_height))
+    light.location = (-2.5, -2.5, target.z + 2.1)
     camera_data = bpy.data.cameras.new("Capture LOD QA camera")
     camera_data.type = "ORTHO"
     camera_data.ortho_scale = options.ortho_scale
     camera = bpy.data.objects.new("Capture LOD QA camera", camera_data)
     scene.collection.objects.link(camera)
-    camera.location = (-3.4, -0.5, 0.9)
-    target = Vector((0, 0, 0.9))
+    camera.location = target + Vector((-3.4, -0.5, 0))
     camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera = camera
+    if options.scale_reference_height:
+        add_scale_reference(scene, camera, target, options.scale_reference_height)
     output = os.path.join(output_dir, label + ".png")
     scene.render.filepath = output
     bpy.ops.render.render(write_still=True)
     print("same-view render: %s -> %s (%d mesh objects)" % (path, output, len(meshes)))
+
+
+def add_scale_reference(scene, camera, target, height):
+    """Draw a render-only doorway frame beside the asset as a height reference."""
+    right = camera.rotation_euler.to_quaternion() @ Vector((1, 0, 0))
+    centre = Vector((target.x, target.y, height / 2)) + right * 1.65
+    width = 1.0
+    depth = 0.10
+    for label, location, dimensions in (
+            ("left jamb", centre + right * (-width / 2), (depth, depth, height)),
+            ("right jamb", centre + right * (width / 2), (depth, depth, height)),
+            ("lintel", Vector((centre.x, centre.y, height - depth / 2)), (width + depth, depth, depth))):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=location)
+        obj = bpy.context.object
+        obj.name = "Scale reference doorway " + label
+        obj.dimensions = dimensions
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        material = bpy.data.materials.new("Scale reference dark grey")
+        material.diffuse_color = (0.12, 0.14, 0.16, 1)
+        obj.data.materials.append(material)
 
 
 def main():

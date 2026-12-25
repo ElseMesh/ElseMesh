@@ -33,13 +33,14 @@ async function writeFixtureGLB( path, triangleCount ) {
 function level( index, triangles ) {
 	return {
 		level: index, triangles, bytes: 1, sha256: '0'.repeat( 64 ), materials: 1,
+		runtimeTextureSize: [ 4096, 2048, 1024, 256 ][ index ],
 		uvTriangleAreaPercent: 60, islandCount: 6,
 		islandAreaTexels2: { min: 32, p50: 256, p90: 2048, max: 4096 },
 		islandBboxWidthTexels: { min: 8, p50: 16, p90: 64, max: 128 },
 		islandBboxHeightTexels: { min: 8, p50: 16, p90: 64, max: 128 },
 		nonBlackPixelPercentBeforeGutterFill: 75, nonBlackPixelPercent: 100,
 		blackGutterPixelsFilled: 100, darkFaceCentroidPercent: 0,
-		runtimeBakeMarginPixels: [ 16, 4, 2 ][ index ],
+		runtimeBakeMarginPixels: [ 32, 16, 8, 2 ][ index ],
 	};
 }
 
@@ -48,16 +49,16 @@ test( 'atlas packager enforces UV/gutter QA and emits tested 2K and 4K JPEG LOD0
 	try {
 		const atlas = join( folder, 'atlas' );
 		await mkdir( atlas );
-		for ( let lod = 0; lod < 3; lod ++ ) {
+		for ( let lod = 0; lod < 4; lod ++ ) {
 			const path = join( atlas, `lod${lod}.glb` );
-			await writeFixtureGLB( path, [ 12, 6, 2 ][ lod ] );
+			await writeFixtureGLB( path, [ 12, 6, 2, 1 ][ lod ] );
 			assert.equal( ( await new NodeIO().read( path ) ).getRoot().listTextures().length, 1 );
 		}
 		const report = {
 			protocol: 'elsemesh.capture-atlas-report/2', atlasSize: [ 4096, 4096 ],
 			sourceTriangles: 40, sourceMaterials: 4, processingSourceTrianglesAfterWeld: 36, processingSourceMaterialSlots: 1,
 			qualityGate: { minUvTriangleAreaPercent: 43, minNonBlackPixelPercent: 98, maxDarkFaceCentroidPercent: 1 },
-			levels: [ level( 0, 12 ), level( 1, 6 ), level( 2, 2 ) ],
+			levels: [ level( 0, 12 ), level( 1, 6 ), level( 2, 2 ), level( 3, 1 ) ],
 		};
 		await writeFile( join( atlas, 'atlas-report.json' ), JSON.stringify( report ) );
 		const manifest = {
@@ -82,6 +83,7 @@ test( 'atlas packager enforces UV/gutter QA and emits tested 2K and 4K JPEG LOD0
 			assert.deepEqual( packaged.lods[ 0 ].textureSize, [ size, size ] );
 			assert.ok( packaged.lods[ 0 ].textureBytes > 0 );
 			assert.equal( packaged.lods[ 0 ].textureQuality, 92 );
+			assert.deepEqual( packaged.lods.map( ( lod ) => lod.textureSize[ 0 ] ), [ size, 2048, 1024 ] );
 			const doc = await new NodeIO().read( join( output, 'models/lod0.glb' ) );
 			assert.equal( doc.getRoot().listMeshes().flatMap( ( mesh ) => mesh.listPrimitives() ).length, 1 );
 			const image = doc.getRoot().listTextures()[ 0 ].getImage();
@@ -89,6 +91,13 @@ test( 'atlas packager enforces UV/gutter QA and emits tested 2K and 4K JPEG LOD0
 			const validation = spawnSync( process.execPath, [ resolve( 'bin/validate-package.mjs' ), output ], { encoding: 'utf8' } );
 			assert.equal( validation.status, 0, validation.stdout + validation.stderr );
 		}
+		const fourLodOutput = join( folder, 'package-four-lods' );
+		const fourLodRun = spawnSync( process.execPath, [ resolve( 'bin/package-rebaked-lods.mjs' ), manifestPath, atlas, fourLodOutput, '4', '4096' ], { encoding: 'utf8' } );
+		assert.equal( fourLodRun.status, 0, fourLodRun.stderr );
+		const fourLodManifest = JSON.parse( await readFile( join( fourLodOutput, 'object.json' ), 'utf8' ) );
+		assert.deepEqual( fourLodManifest.lods.map( ( lod ) => lod.textureSize[ 0 ] ), [ 4096, 2048, 1024, 256 ] );
+		assert.deepEqual( fourLodManifest.lods.map( ( lod ) => lod.maxScreenFraction ), [ null, 0.45, 0.18, 0.07 ] );
+		assert.equal( spawnSync( process.execPath, [ resolve( 'bin/validate-package.mjs' ), fourLodOutput ], { encoding: 'utf8' } ).status, 0 );
 
 		const badReport = { ...report, levels: report.levels.map( ( item, index ) => index ? item : { ...item, uvTriangleAreaPercent: 12 } ) };
 		const badAtlas = join( folder, 'bad-atlas' );
@@ -103,6 +112,12 @@ test( 'atlas packager enforces UV/gutter QA and emits tested 2K and 4K JPEG LOD0
 		const blackRejected = spawnSync( process.execPath, [ resolve( 'bin/package-rebaked-lods.mjs' ), manifestPath, badAtlas, join( folder, 'black-output' ), '3', '2048' ], { encoding: 'utf8' } );
 		assert.notEqual( blackRejected.status, 0 );
 		assert.match( blackRejected.stderr, /black gutter risk/ );
+
+		const unsafeMarginReport = { ...report, levels: report.levels.map( ( item, index ) => index === 3 ? { ...item, runtimeBakeMarginPixels: 1 } : item ) };
+		await writeFile( join( badAtlas, 'atlas-report.json' ), JSON.stringify( unsafeMarginReport ) );
+		const unsafeMarginRejected = spawnSync( process.execPath, [ resolve( 'bin/package-rebaked-lods.mjs' ), manifestPath, badAtlas, join( folder, 'unsafe-margin-output' ), '4', '4096' ], { encoding: 'utf8' } );
+		assert.notEqual( unsafeMarginRejected.status, 0 );
+		assert.match( unsafeMarginRejected.stderr, /below two texels/ );
 	} finally {
 		await rm( folder, { recursive: true, force: true } );
 	}

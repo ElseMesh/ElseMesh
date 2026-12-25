@@ -29,7 +29,7 @@ if ( ! manifestPath || ! atlasDir || ! outputDir || process.argv.length < 5 || p
 	const levels = [];
 	for ( const [ index, sourceLevel ] of report.levels.slice( 0, maxLevels ).entries() ) {
 		const document = await io.read( join( atlasPath, `lod${index}.glb` ) );
-		const textureSize = index === 0 ? lod0Size : [ 1024, 512, 256 ][ index - 1 ];
+		const textureSize = index === 0 ? lod0Size : sourceLevel.runtimeTextureSize;
 		const quality = [ 92, 88, 84, 82 ][ index ];
 		await document.transform(
 			textureCompress( { encoder: sharp, targetFormat: 'jpeg', quality, resize: [ textureSize, textureSize ] } ),
@@ -110,6 +110,7 @@ function validateAtlasReport( report, maxLevels ) {
 		if ( ! Number.isFinite( level.uvTriangleAreaPercent ) || level.uvTriangleAreaPercent < report.qualityGate.minUvTriangleAreaPercent || level.uvTriangleAreaPercent > 100 ) throw new Error( `LOD${level.level} UV area utilization is below policy or has overlapping charts` );
 		if ( ! Number.isFinite( level.nonBlackPixelPercent ) || level.nonBlackPixelPercent < report.qualityGate.minNonBlackPixelPercent ) throw new Error( `LOD${level.level} atlas has black gutter risk` );
 		if ( ! Number.isFinite( level.darkFaceCentroidPercent ) || level.darkFaceCentroidPercent > report.qualityGate.maxDarkFaceCentroidPercent ) throw new Error( `LOD${level.level} bake has excessive dark face-centre samples` );
+		if ( ! Number.isInteger( level.runtimeTextureSize ) || ! [ 256, 512, 1024, 2048, 4096 ].includes( level.runtimeTextureSize ) ) throw new Error( `LOD${level.level} has an unsupported runtime texture size` );
 		if ( ! Number.isInteger( level.islandCount ) || level.islandCount < 1 || ! level.islandAreaTexels2?.p50 || ! level.islandBboxWidthTexels?.p50 ) throw new Error( `LOD${level.level} report is missing UV island distribution metrics` );
 		if ( level.runtimeBakeMarginPixels < 2 ) throw new Error( `LOD${level.level} runtime bake margin is below two texels` );
 	}

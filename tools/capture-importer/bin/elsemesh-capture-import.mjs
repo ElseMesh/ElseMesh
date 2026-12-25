@@ -32,6 +32,7 @@ import {
 } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
+import { deriveDefaultThresholds, deriveQualityTargets } from './quality-targets.mjs';
 
 const HELP = `Usage:
   elsemesh-capture-import INPUT.glb --out DIR [options]
@@ -51,8 +52,8 @@ Options:
   --rights-status STATUS    Rights status (default: unconfirmed)
   --rights-note TEXT        Rights/licence note
   --collision MODE          auto | compound-statue | none (default: auto)
-  --lod-triangles LIST      Target triangles (default: 75000,22500,8000)
-  --texture-caps LIST       Max texture dimension per LOD (default: 2048,1024,512)
+  --lod-triangles LIST      Target triangles (human defaults: 75000,22500,8000; scales with --height)
+  --texture-caps LIST       Max texture dimension per LOD (human defaults: 2048,1024,512; scales with --height)
   --jpeg-quality LIST       JPEG quality per LOD (default: 92,88,84)
   --simplify-errors LIST    Meshoptimizer error limits (default: 0.005,0.02,0.05)
   --thresholds LIST         maxScreenFraction for lod1.. (default: 0.45,0.07)
@@ -212,11 +213,12 @@ async function main() {
   }
   await mkdir(join(outDir, 'models'), { recursive: true });
 
-  const lodTargets = numberList(args['lod-triangles'], '75000,22500,8000', 'lod-triangles');
-  const textureCaps = numberList(args['texture-caps'], '2048,1024,512', 'texture-caps');
-  const jpegQuality = numberList(args['jpeg-quality'], '92,88,84', 'jpeg-quality');
-  const simplifyErrors = numberList(args['simplify-errors'], '0.005,0.02,0.05', 'simplify-errors');
-  const thresholds = numberList(args.thresholds, '0.45,0.07', 'thresholds');
+  const scaledQualityTargets = deriveQualityTargets(args.height ?? 1.8);
+  const lodTargets = numberList(args['lod-triangles'] ?? scaledQualityTargets.lodTriangles.join(','), '75000,22500,8000', 'lod-triangles');
+  const textureCaps = numberList(args['texture-caps'] ?? scaledQualityTargets.textureCaps.join(','), '2048,1024,512', 'texture-caps');
+  const jpegQuality = numberList(args['jpeg-quality'] ?? [92, 88, 84, 82].slice(0, lodTargets.length).join(','), '92,88,84', 'jpeg-quality');
+  const simplifyErrors = numberList(args['simplify-errors'] ?? [0.005, 0.02, 0.05, 0.08].slice(0, lodTargets.length).join(','), '0.005,0.02,0.05', 'simplify-errors');
+  const thresholds = numberList(args.thresholds ?? deriveDefaultThresholds(lodTargets.length).join(','), '0.45,0.07', 'thresholds');
   const lodCount = lodTargets.length;
   for (const [name, list] of Object.entries({ textureCaps, jpegQuality, simplifyErrors })) {
     if (list.length !== lodCount) throw new Error(`${name} must have ${lodCount} entries to match --lod-triangles`);
