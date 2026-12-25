@@ -1,5 +1,18 @@
 # ElseMesh project direction
 
+## Queued roadmap: captured worlds from ordinary imagery
+
+**0% done — guided captured-world creation.** After the capture-importer/statue
+work, scope a no-LiDAR photo/video path that uses splats as reconstruction
+intermediates and produces editable tiers, lighting, navigation, provenance,
+rights, privacy and confidence records. The proposed bundle and smallest
+Tier 0/1 investigation are in [`docs/captured-world-pipeline.md`](docs/captured-world-pipeline.md).
+Do not implement reconstruction until Edmund confirms the scope. Treat the
+Sleeper room as a future local test only; rights remain unconfirmed. Keep each
+world's content and policy with its owner/worldd. A neighbour may replicate or
+serve it only under an explicit destination-owner grant to that exact
+worldd identity; adjacency or a portal link alone grants no permission.
+
 Completion percentages below are working estimates for each named requirement,
 based on the evidence and open acceptance gates in [implementation status](docs/elsemesh-status.md)
 and the linked runbooks. They measure requirement completion, not code volume.
@@ -425,7 +438,7 @@ selects a free spawn candidate, preventing simultaneous entrants from
 reserving the same spot. Invitation entry fails closed when the owner cannot
 admit the visitor, because capacity and occupancy cannot otherwise be checked.
 Signed experience metadata must declare bootstrap, minimum-visible, and
-portal-preview content; the client must hold at the threshold until crossing
+visible content; the client must hold at the threshold until crossing
 requirements are met, then continue prioritized streaming. Portal lighting is a
 provisional/refining result from the rendered destination scene, scoped to the
 portal and bounded in cost; it is not a separately published light descriptor.
@@ -490,7 +503,7 @@ the whole world, all background assets, or every shader variant is loaded.
 
 The existing world streamer should continue loading visible, nearby, portal,
 and background content after the first frame. Portal preparation remains a
-separate readiness problem: a portal preview and a crossing must wait for the
+separate readiness problem: a portal view and a crossing must wait for the
 destination content needed to render and safely cross that portal.
 
 ## Current process and blockers
@@ -580,7 +593,7 @@ change.
 
 ## Portal behavior (65%)
 
-Portal previews and crossings keep their own readiness thresholds. Before showing
+Portal views and crossings keep their own readiness thresholds. Before showing
 a useful preview, fetch the destination manifest and the structures, textures,
 lights, and objects visible through the aperture, plus the destination global
 environment and dominant light baseline. Show a provisional view when data is
@@ -602,7 +615,7 @@ deferred.
 - Verify minimum pipeline compilation permits a usable first frame.
 - Verify progressive loading reprioritizes and cancels correctly as the player
   moves.
-- Verify portal previews remain provisional until destination data arrives and
+- Verify portal views remain provisional until destination data arrives and
   refine progressively.
 - Verify portal crossing still waits for its declared destination requirements.
 - Verify large monolithic assets are documented as a remaining packaging gate.
