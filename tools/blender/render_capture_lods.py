@@ -21,10 +21,12 @@ def arguments():
     parser.add_argument("--height", type=float, default=1.8)
     parser.add_argument("--samples", type=int, default=8)
     parser.add_argument("--resolution", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"), default=(640, 800))
+    parser.add_argument("--ortho-scale", type=float, default=2.5)
+    parser.add_argument("--unlit-base-color", action="store_true", help="compare base colour with an emission-only material")
     parser.add_argument("models", nargs="+")
     options = parser.parse_args(values)
-    if options.height <= 0 or options.samples < 1 or min(options.resolution) < 1:
-        parser.error("height, samples, and resolution must be positive")
+    if options.height <= 0 or options.samples < 1 or min(options.resolution) < 1 or options.ortho_scale <= 0:
+        parser.error("height, samples, resolution, and orthographic scale must be positive")
     if options.labels and len(options.labels.split(",")) != len(options.models):
         parser.error("--labels must have one comma-separated label per model")
     return options
@@ -51,6 +53,28 @@ def normalize_height(meshes, height):
         obj.data.update()
 
 
+def use_unlit_base_color():
+    for material in bpy.data.materials:
+        if not material.use_nodes:
+            continue
+        nodes = material.node_tree.nodes
+        output = next((node for node in nodes if node.type == "OUTPUT_MATERIAL"), None)
+        shader = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+        if output is None or shader is None:
+            continue
+        base_color = shader.inputs["Base Color"]
+        emission = nodes.new("ShaderNodeEmission")
+        emission.inputs["Strength"].default_value = 1.0
+        if base_color.is_linked:
+            source_socket = base_color.links[0].from_socket
+            material.node_tree.links.new(source_socket, emission.inputs["Color"])
+        else:
+            emission.inputs["Color"].default_value = base_color.default_value
+        for link in list(output.inputs["Surface"].links):
+            material.node_tree.links.remove(link)
+        material.node_tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
+
+
 def render(path, output_dir, label, options, normalize=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
@@ -59,6 +83,8 @@ def render(path, output_dir, label, options, normalize=False):
         raise RuntimeError("no mesh objects imported from %s" % path)
     if normalize:
         normalize_height(meshes, options.height)
+    if options.unlit_base_color:
+        use_unlit_base_color()
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples = options.samples
@@ -79,7 +105,7 @@ def render(path, output_dir, label, options, normalize=False):
     light.location = (-2.5, -2.5, 3)
     camera_data = bpy.data.cameras.new("Capture LOD QA camera")
     camera_data.type = "ORTHO"
-    camera_data.ortho_scale = 2.5
+    camera_data.ortho_scale = options.ortho_scale
     camera = bpy.data.objects.new("Capture LOD QA camera", camera_data)
     scene.collection.objects.link(camera)
     camera.location = (-3.4, -0.5, 0.9)
