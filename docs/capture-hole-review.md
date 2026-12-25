@@ -1,0 +1,126 @@
+# Capture hole review UI MVP
+
+## Purpose and safety boundary
+
+The local capture hole-review app is a decision instrument for an already
+audited GLB. It helps an author inspect boundary findings in context and export
+versioned decisions. It is not a general mesh editor and never writes to the
+source GLB. It has no account, upload, paid service, or cloud dependency. The
+browser loads local files and stores drafts in local storage, keyed by object
+ID and audit hash.
+
+The UI must keep two questions separate: whether the topology is a continuous
+surface with a capture dropout, and whether the opening is semantically meant
+to remain open. A smooth patch preview is not evidence that an opening should
+be closed. Genuine voids remain open by default. Ambiguous openings can be
+reviewed for a hidden internal occluder; underside sealing is a distinct
+bottom-cap decision.
+
+## Workflow
+
+1. Run the Blender mesh audit in audit/review mode and open the local review
+   app with `npm run review:holes` from `tools/capture-importer/`.
+2. Select a GLB and matching audit JSON using the file picker or drag/drop.
+   LOD1 is selected when present; LOD0 is available for hero inspection.
+3. Inspect the ranked hole list and 3D context. Record semantic/topology
+   answers, action, method, confidence, and an optional note. The UI shows
+   unknown when the report lacks evidence; it does not infer a fact.
+4. Export decisions JSON. The importer validates the object ID and SHA-256 of
+   the exact audit JSON bytes before applying decisions. A mismatch is stale
+   and rejected unless an explicit force option is supplied; forced use emits
+   a warning and is recorded in the repair report.
+
+## MVP interaction requirements
+
+- Local static browser app; file picker and drag/drop for GLB plus audit JSON.
+- 3D orbit/pan/zoom, turntable, front/back/left/right/top/underside/portal/
+  eye-level/balcony presets, scale ruler, 1.8 m person and 2.1 m doorway
+  references, textured/unlit/wireframe/x-ray/boundary-only modes, and clipping
+  plane where supported. Balcony and top are required presets.
+- Ranked/filterable hole list, numbered marker and selected finding details.
+  Marker encodings use colour plus text/icon. A depth-test toggle is available.
+- Questions: genuine void, continuous-surface dropout, action, patch method,
+  confidence, and note. Patch override of leave/genuine-void/high-weld-risk
+  findings requires explicit confirmation, preserved in the decision record.
+- Patch ghost, occluder volume, bottom cap, and leave previews. Every preview
+  states whether it is exact or approximate. Before/after uses the same camera.
+  Curvature-aware patch is the default visible-surface method; flat caps are
+  never presented as the default. Proximity/weld risk is called out.
+- Keyboard previous/next, action shortcuts, preview toggle, presets, undo/reset,
+  local autosave, decision import/export, and progress counts.
+
+## Versioned data contracts
+
+### Audit input
+
+Current Blender reports use `protocol: "elsemesh.capture-mesh-audit/1"` and
+contain `toolVersion`, `intendedHeightM`, `thresholds`, `summary`, and
+`objects[]`. Each object has `object`, topology counts, components/floaters,
+and `holes[]`. A hole can include `id`, `boundaryVertices`, `boundaryEdges`,
+`diameterM`, `areaM2`, `perimeterM`, `locationM`, `normalSpreadDegrees`,
+`selfIntersection`, `nearbyComponentDistanceM`, `nearbySeparateComponent`,
+`silhouetteMarginM`, `action`, and `reason`. Missing fields are unknown.
+Reports written for display do not currently include ordered boundary vertex
+positions or per-edge adjacency, so exact boundary highlighting/curvature and
+nearby non-manifold detail require an audit protocol extension; the MVP must
+label any derived visualization approximate.
+
+The audit hash is lowercase SHA-256 over the exact selected JSON file bytes.
+The GLB is never mutated by opening or reviewing it.
+
+### Decisions output
+
+`elsemesh.capture-hole-decisions/1` is JSON with `objectId`, `auditHash`,
+`intendedHeightM`, `createdAt`, and `decisions[]`. Each decision has
+`holeId`, `action` (`patch`, `occluder`, `bottom-cap`, `leave`, or `unsure`),
+`method`, `genuineVoid` (`yes`, `no`, `unsure`), `continuousSurface`
+(`yes`, `no`, `unsure`), `confidence` (`low`, `medium`, `high`), optional
+`note`, and optional explicit override evidence. Decisions are keyed by hole
+ID, never by list position. The importer requires an exact audit hash and
+matching object identity by default.
+
+### Repair report
+
+An applied repair report records protocol/version, source-not-overwritten,
+object ID, audit and decisions hashes, tool version, thresholds, each reviewed
+hole/action/method/result, forced-stale status, added patch area and budget,
+remaining holes, non-manifold regression, atlas/UV and dark-sample gates,
+validator result, and QA evidence paths. A decision is not proof of successful
+application: the report must distinguish requested, applied, skipped, and
+failed actions.
+
+## Importer and repair safety
+
+The importer accepts a decisions file only alongside the matching audit. It
+rejects stale decisions and unknown/duplicate hole IDs. `unsure` is never
+applied. `leave` is a no-op. Patch, occluder, and bottom-cap actions are
+deterministic derived outputs; the original source is never overwritten. An
+ambiguous or unreviewed loop is never silently filled.
+
+Auto-patching is restricted to tiny, simple, continuous single loops with
+coherent surrounding normals/curvature, no self-intersection, no nearby
+separate component or weld risk, no face/hand/text/sharp/silhouette critical
+region, and passing scale-aware per-hole/total budgets plus UV/atlas gates.
+Genuine voids stay open unless an explicit occluder or bottom cap is approved.
+Every geometry-changing result requires rebake/atlas and package validation.
+
+## Limitations and next contract gate
+
+The MVP can rank and record review decisions from existing reports. Existing
+audit JSON does not retain ordered loop coordinates, stable source triangle
+references, curvature samples, per-hole visual projections, or nearby
+non-manifold attribution. Those fields are needed for exact boundary overlay,
+evidence-backed visibility and curvature previews, and stable deterministic
+repair of an individually selected loop. Until that audit contract and
+application path exist, the UI must show approximate context only and the
+importer must reject geometry-changing decisions instead of pretending they
+were applied. Leave/no-op decisions can be validated and recorded safely.
+
+## Tests and fixtures
+
+Keep small synthetic JSON/mesh fixtures for flat and curved pinholes, a genuine
+opening, nearby separate surfaces, underside sealing, stale audit rejection,
+and decision round-trip. Keep only the Sleeper audit metrics needed for
+regression in the repository; generated Sleeper GLBs, source meshes, and QA
+renders remain outside Git. Tests must prove reviewing does not mutate bytes.
+
