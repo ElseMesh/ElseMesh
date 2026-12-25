@@ -45,13 +45,77 @@ node tools/capture-importer/bin/package-rebaked-lods.mjs \
 
 Defaults are three ratios 0.075/0.0226/0.008, 89-degree Smart UV charts, a two-pixel chart gap at the 4096 bake resolution, 16-pixel bake dilation, 16 Cycles bake samples, a 0.01 m automatic cage extrusion and a 0.06 m maximum ray distance. The default atlas gate requires at least 43% summed UV triangle area, 98% non-black texels after guarded gutter fill, and no more than 1% dark face-centre samples. It rejects low UV coverage and dark-gutter reports before packaging. The bake colour is sRGB base colour only; indirect/direct lighting are disabled. The resulting material uses metallic 0, roughness 1, and no normal map; exported vertex normals are present. JPEG runtime atlases use q92/q88/q84 at 2048/1024/512 by default. LOD selection remains the ordinary perceived-size selector in every view, including through portals.
 
-For Edmund's high-poly source, the original GLB is 39,912,024 bytes with 999,939 triangles, 701,656 vertices and 81 primitives/materials/textures. A 0.001 m weld leaves 951,745 source triangles for reduction. The selected two-pixel-gap bake produced 71,380 / 21,509 / 7,612 triangles. Its UV triangle areas are 43.364% / 44.121% / 44.899%, with 2,828 / 1,669 / 806 connected islands. LOD0 islands have area min/p50/p90/max 0.056 / 71.31 / 1,008 / 899,716 texel², bounding-box width 0.050 / 7.24 / 26.82 / 1,179.11 texels, and height 1.13 / 21.41 / 78.45 / 1,836.22 texels. LOD1 and LOD2 distributions are retained in each package's `source.processingInput.levels`.
+For the high-poly source, the original GLB is 39,912,024 bytes with 999,939 triangles, 701,656 vertices and 81 primitives/materials/textures. A 0.001 m weld leaves 951,745 source triangles for reduction. The selected two-pixel-gap bake produced 71,380 / 21,509 / 7,612 triangles. Its UV triangle areas are 43.364% / 44.121% / 44.899%, with 2,828 / 1,669 / 806 connected islands. LOD0 islands have area min/p50/p90/max 0.056 / 71.31 / 1,008 / 899,716 texel², bounding-box width 0.050 / 7.24 / 26.82 / 1,179.11 texels, and height 1.13 / 21.41 / 78.45 / 1,836.22 texels. LOD1 and LOD2 distributions are retained in each package's `source.processingInput.levels`.
 
 The requested 50% UV triangle coverage was not reached. Recorded trials were 42.51% with 3,175 LOD0 islands, 43.656% with 2,978 islands after the 1 mm weld and 85-degree chart limit, and 45.606% with 2,828 islands at 89 degrees, all using a one-pixel pack gap. The 89-degree result was visually checked against the source and retained folds and silhouette. A two-pixel gap at 4096 then lowered coverage to 43.364% while keeping 2,828 charts; it gives a one-pixel nominal separation after 2K downsampling. A four-pixel trial fell to 34.48%. The limitation is the capture's thousands of small/disconnected surface charts, including subpixel islands; gaining more area by merging across sharp folds risks texture distortion, while merging disconnected pieces requires remeshing/retopology and changes the source surface. We keep the 2 px gap and 43% measured gate rather than shrink it to chase area.
 
 Bake dilation is 16 texels at 4096: runtime equivalent is 8 px at 2048, 4 px at 1024, and 2 px at 512. The 2 px pack gap becomes 1 px at LOD0 runtime size. Black bake-background pixels are replaced by the median non-black baked colour only when dark face-centre samples remain below the 1% safety threshold. In selected LOD0, 69.62% of atlas texels were non-black before this guarded fill, 100% after, and 0.0028% of face-centre samples were dark. Decoded runtime JPEG downscales to 2048/1024/512/256 had 0 pixels with all RGB channels below 8; the 2048 image had 4 pixels below 24 and smaller mips had none. The 9 m orthographic base-colour render from the packaged GLB shows no black flecking or pale halo. The same-camera close crops of face/head, hands, drapery/chair and plinth show no new seams; source and LOD0 retain the same small tan/grey capture variation. JPEG 2K and 4K LOD0 were visually indistinguishable at 960x1200. The 4K atlas is 1.89 MB versus 0.70 MB at 2K and increases the LOD0 GLB by about 1.19 MB, so 2048 q92 is selected.
 
-QA renders and the 4096 atlas/UV overlay are kept outside the repository under `~/elsemesh-objects/sleeper-statue/qa/20261225T052000Z-atlas-fix/`. Blender 4.3.2 was run headlessly with `tools/blender/render_capture_lods.py`, a 960x1200 frame, 32 Cycles samples, orthographic scale 2.5 for source/LOD0/1/2 and 2K/4K A/B, plus an unlit base-colour pair and a scale-9 distance view. The logs and exact commands are in that directory. Cycles denoising is disabled because OIDN is unavailable in this headless environment; low-sample diffuse grain is visible in lit renders, so compare silhouettes and surface features against the unlit base-colour pair as well. The original source is public-domain video as confirmed by Edmund; the local object manifest records that provenance. This workflow remains local and does not sign or publish a world.
+QA renders and the 4096 atlas/UV overlay are kept outside the repository under `~/elsemesh-objects/sleeper-statue/qa/20261225T052000Z-atlas-fix/`. Blender 4.3.2 was run headlessly with `tools/blender/render_capture_lods.py`, a 960x1200 frame, 32 Cycles samples, orthographic scale 2.5 for source/LOD0/1/2 and 2K/4K A/B, plus an unlit base-colour pair and a scale-9 distance view. The logs and exact commands are in that directory. Cycles denoising is disabled because OIDN is unavailable in this headless environment; low-sample diffuse grain is visible in lit renders, so compare silhouettes and surface features against the unlit base-colour pair as well. The asset owner confirms the source is their own public-domain video; the local object manifest records that provenance. This workflow remains local and does not sign or publish a world.
+
+## 4 m monument quality preset
+
+The importer derives quality targets from intended display height while leaving
+human-scale defaults unchanged. At 1.8 m the targets remain 75,000 / 22,500 /
+8,000 triangles and 2048 / 1024 / 512 textures. At 4 m they become 166,667 /
+50,000 / 12,000 / 3,000 and 4096 / 2048 / 1024 / 256. The optional fourth
+level is added only at intended heights of at least 3 m. These are quality
+budgets, not a promise that every capture will hit the exact triangle counts.
+
+The 4 m package was independently regenerated from the 39,912,024-byte
+high-poly GLB (999,939 triangles, 701,656 vertices and 81 primitive/material/
+texture chunks), with a 0.001 m weld leaving 951,745 triangles for whole-mesh
+simplification. Its final levels use 166,667 / 50,000 / 11,999 / 2,400
+triangles. LOD3 was set to 2,400 instead of the default 3,000 after the
+screen-size check showed the seated figure and plinth silhouette remained
+recognizable at about 7.3% of frame height; it is visibly softer at inspection
+scale and is for distant skyline/portal views only. Transitions at 45%, 18%,
+and 7% projected height are provisional; this was a fixed-camera proxy, not a
+runtime portal test. The selector remains the same perceived-size selector in
+world and through a portal.
+
+Each level has one primitive, one material and one JPEG texture. Package
+metrics (bounds are local metres; hashes are SHA-256 of each GLB):
+
+| LOD | Triangles | GLB bytes | Texture | Texture bytes / quality | UV area | Islands | Runtime dilation | GLB SHA-256 | Bounds min to max |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- | --- |
+| 0 | 166,667 | 7,677,024 | 4096² JPEG | 1,937,639 / q92 | 42.853% | 4,070 | 32 px | `35fde8115bfab8740f36132b8dfe025e804a930a23fe4fa51f33458dcf1ada22` | (-1.6331, 0, -1.3408) to (1.6328, 3.9999, 1.3408) |
+| 1 | 50,000 | 2,204,064 | 2048² JPEG | 582,603 / q88 | 43.553% | 2,535 | 16 px | `42d03114a3e0c39731b2709462dc6bd8234940e3358d4c993058045662b50812` | (-1.6322, 0, -1.3409) to (1.6336, 4, 1.3419) |
+| 2 | 11,999 | 635,504 | 1024² JPEG | 168,692 / q84 | 43.345% | 1,251 | 8 px | `6b744ab2be7063f2300155b89c087d336321b180c89058a39ef1d1ef16ba0bdc` | (-1.6362, 0.0073, -1.3423) to (1.6327, 3.9975, 1.3407) |
+| 3 | 2,400 | 119,224 | 256² JPEG | 14,972 / q82 | 45.103% | 362 | 2 px | `0ebe5bf47351dd9ba4e2329f2002668d6898edf9b33c34fb8b8925429fbe9fd3` | (-1.6523, 0.0034, -1.3356) to (1.6348, 4.0136, 1.3463) |
+
+The source-wide intended bounds are 3.2656 × 4 × 2.682 m, bottom-centre
+origin, forward -x. The provisional floor footprint is an ellipse with 1.4696
+× 1.2069 m radii. The compound collision uses a plinth box and a figure/chair
+box; its status remains a visual estimate for owner review.
+
+The four reduced meshes were independently unwrapped with 89-degree Smart UV
+charts, average island scale and packing. The two-pixel pack gap is at 4096;
+selected-to-active sRGB base-colour bake used 16 samples, an automatic cage
+with 0.025 m extrusion, 0.12 m max ray distance, and 32 px `EXTEND` dilation.
+That yields 32 / 16 / 8 / 2 dilation texels at the four runtime texture sizes.
+Guarded gutter fill replaced near-black bake-background RGB with the median
+pale baked colour, only after the dark-face-centre check passed. Every atlas
+reports 100% non-black pixels after fill and 0% dark face-centre samples. UV
+coverage remains below the aspirational 50%: the measured 42.85–45.10% and
+island distributions are recorded above and in `object.json`. Joining more
+charts across folds would trade away surface fidelity; the 42% gate is kept.
+
+JPEG mip inspection found only 3 pure-black pixels in the 4096 LOD0 level and
+1 in the 2048 LOD1 level (each below 0.00005%); counts fall to zero at their
+next mip and remain zero at smaller levels. LOD2 and LOD3 have zero at all
+checked mips. The same-view distance render showed no black-gutter flecking or
+pale halos. Some dark marks visible around the crossed arms and drapery are
+also present in the source capture, rather than newly introduced bake seams.
+Source-to-LOD0 base-colour and lit comparisons, full-height contact, face,
+hands, drapery/chair and plinth crops, 2,400-triangle small-projection view,
+scale reference, atlas, UV overlay, and exact headless render logs are under
+`~/elsemesh-objects/sleeper-statue-4m/qa/20261225T120000Z-monument-review/`.
+The scale reference includes a 2.1 m doorway guide. Blender 4.3.2 ran in
+background at 960×1200 and 32 Cycles samples. Headless OIDN denoising was
+unavailable, so low-sample grain is visible in lit images; unlit/base-colour
+views were used to judge texture transfer and seams. No world was signed or
+published.
 
 `tools/blender/blender_cleanup_capture.py` is the optional headless Blender cleanup path for loose fragments, normals, holes, scale, and origin. It keeps material slots and does not perform an atlas rebake. Review the saved blend and exported GLB before importing it. `tools/blender/rebake_capture_atlas.py` runs the whole-mesh atlas/simplification path. `tools/blender/render_capture_lods.py` renders package GLBs with one fixed camera and light for visual comparison. The `separate_loose_parts` operator in the cleanup script did not finish in the earlier headless run and was stopped; do not treat that path as verified for this capture.
 
