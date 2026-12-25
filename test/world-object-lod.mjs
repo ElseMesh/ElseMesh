@@ -11,10 +11,18 @@ import { MeshRenderer } from '../src/engine/render/MeshRenderer.js';
 import { SunShadows } from '../src/engine/render/Shadows.js';
 import { Scene } from '../src/engine/scene/Scene.js';
 import { Vector3 } from '../src/engine/math/Vector3.js';
+import { mapPortalCamera } from '../src/network/PortalHandoff.js';
 
 const camera = new PerspectiveCamera(60,1,.1,1000);
 const object = {id:'elsemesh-object:lod', kind:'asset-instance', label:'LOD fixture', assetId:'full', transform:{position:[0,0,-10],yaw:0},scale:[1,1,1], streamingBounds:{center:[0,0,0],radius:1}, collision:{enabled:true,shape:'box',center:[0,0,0],halfExtents:[1,1,1],walkable:true,solid:true},lods:[{assetId:'medium',maxScreenFraction:.12},{assetId:'low',maxScreenFraction:.04}]};
 assert.equal(selectObjectLOD(object,camera),0);
+const throughPortalSourceCamera = new PerspectiveCamera( 60, 1, 0.1, 1000 );
+throughPortalSourceCamera.position.set( 0, 0, 2 ); throughPortalSourceCamera.lookAt( 0, 0, 1 ); throughPortalSourceCamera.updateMatrixWorld( true );
+const throughPortalCamera = new PerspectiveCamera( 60, 0.5, 0.1, 1000 );
+mapPortalCamera( throughPortalSourceCamera, throughPortalCamera, { position: [ 0, 0, 0 ], yaw: 0 }, { position: [ 0, 0, 20 ], yaw: 0 } );
+const throughPortalObject = { ...object, transform: { position: [ 0, 0, 10 ], yaw: 0 } };
+const directlyViewedDestinationCamera = throughPortalCamera.clone();
+assert.equal( selectObjectLOD( throughPortalObject, throughPortalCamera ), selectObjectLOD( throughPortalObject, directlyViewedDestinationCamera ), 'the mapped portal camera selects the same perceived-size LOD as the same destination view in-world' );
 camera.position.z = 20;
 assert.equal(selectObjectLOD(object,camera),1);
 camera.position.z = 60;

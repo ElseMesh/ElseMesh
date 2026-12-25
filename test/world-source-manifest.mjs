@@ -34,6 +34,24 @@ try {
 	source.entryPointPrompt = 'Choose a start';
 	source.entryPoints = [ { id: 'start', label: 'Start here', position: [ 1, 2, 3 ], yaw: 0, avatarOptionId: 'traveler' } ];
 	source.rules.requiredFeatures = [ 'elsemesh.static-glb/1' ];
+	const oldSource = {
+		...source,
+		rules: { ...source.rules, requiredFeatures: [ 'elsemesh.portal-preview-static/1', 'elsemesh.portal-handoff/1' ] },
+		objects: [
+			{ id: 'elsemesh-object:old-placeholder', kind: 'asset-instance', label: 'Old placeholder', assetId, priority: 'portal-preview', transform: { position: [ 0, 0, 0 ], yaw: 0 }, scale: [ 1, 1, 1 ], collision: { enabled: false, shape: 'none' } },
+			{ id: 'elsemesh-object:old-main', kind: 'asset-instance', label: 'Main object', assetId, priority: 'visible', replacesObjectId: 'elsemesh-object:old-placeholder', transform: { position: [ 0, 0, 0 ], yaw: 0 }, scale: [ 1, 1, 1 ], collision: { enabled: false, shape: 'none' } },
+		],
+	};
+	assert.throws( () => validateWorldSource( oldSource, { allowUnregisteredBehaviors: true } ), /Retired portal-preview feature|Unsupported world object field/, 'source validators reject the pre-release portal-preview schema' );
+	const oldPrioritySource = { ...oldSource, rules: { ...oldSource.rules, requiredFeatures: [ 'elsemesh.portal-handoff/1' ] } };
+	assert.throws( () => validateWorldSource( oldPrioritySource, { allowUnregisteredBehaviors: true } ), /Invalid or duplicate object record/, 'source validation rejects the retired priority token' );
+	const oldReplacementSource = { ...oldPrioritySource, objects: oldPrioritySource.objects.map( object => ( { ...object, priority: 'visible' } ) ) };
+	assert.throws( () => validateWorldSource( oldReplacementSource, { allowUnregisteredBehaviors: true } ), /Unsupported world object field/, 'source validation rejects the retired replacement relation' );
+	const oldSourcePath = path.join( root, 'old-world-source.json' );
+	const oldManifestPath = path.join( root, 'old-world-manifest.json' );
+	await writeFile( oldSourcePath, JSON.stringify( oldSource ) );
+	assert.throws( () => execFileSync( process.execPath, [ 'tools/world-source-to-manifest.mjs', '--source', oldSourcePath, '--owner', 'owner-peer', '--assets', assetsPath, '--out', oldManifestPath ], { stdio: 'pipe' } ), error => /Retired portal-preview feature|Unsupported world object field/.test( error.stderr.toString() ), 'the publishing converter rejects rather than migrates legacy source' );
+	assert.equal( await readFile( oldSourcePath, 'utf8' ), JSON.stringify( oldSource ), 'rejected conversion leaves owner source unchanged' );
 	source.rules.avatarPolicy = { allowedProfiles: [ 'elsemesh.avatar.stock-male/1' ] };
 	source.rules.vehiclePolicy = { enabled: true, maxSpeed: 8, maxCombinedComplexity: 50000, allowedCombinations: [ { avatarProfileId: 'elsemesh.avatar.stock-male/1', vehicleType: 'elsemesh.downeast-boat/1' } ] };
 	source.rules.movementProfiles = { avatars: { 'elsemesh.avatar.stock-male/1': { stepHeightMeters: 0.45, maxWalkableSlopeDegrees: 34 } }, vehicles: { 'elsemesh.downeast-boat/1': { stepHeightMeters: 0.3, maxWalkableSlopeDegrees: 24 } } };

@@ -53,6 +53,18 @@ try {
 	assert.deepEqual( await cache.get( 'cell-1:visual' ), bytes );
 	await new Promise( resolve => setTimeout( resolve, 1100 ) );
 	assert.ok( files.has( 'index.json' ), 'cache writes a compact metadata index after content is stored' );
+	const oldRankID = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'pre-release-schema-2-cache-entry' ) ) ).toString( 'hex' );
+	const oldRankMetadata = { schema: 2, id: oldRankID, bytes: 8, digest: null, cachedAt: Date.now(), lastUsed: Date.now(), priorityRank: 2 };
+	files.set( `${oldRankID}.meta`, new TextEncoder().encode( JSON.stringify( oldRankMetadata ) ) );
+	files.set( `${oldRankID}.bin`, new Uint8Array( 8 ) );
+	const oldIndex = JSON.parse( new TextDecoder().decode( files.get( 'index.json' ) ) );
+	oldIndex.entries.push( oldRankMetadata );
+	files.set( 'index.json', new TextEncoder().encode( JSON.stringify( oldIndex ) ) );
+	const noLegacyCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'revision-1' } );
+	openedCaches.push( noLegacyCache );
+	await noLegacyCache.ready;
+	assert.equal( noLegacyCache.entries.has( oldRankID ), false, 'pre-release schema-2 cache metadata is discarded instead of interpreting portal-preview ranks' );
+	assert.equal( files.has( `${oldRankID}.meta` ), false, 'discarded rank metadata and its disposable cache bytes are removed' );
 	const readsBeforeIndexedOpen = metadataFileReads;
 	const indexedCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'revision-3' } );
 	openedCaches.push( indexedCache );
@@ -71,7 +83,7 @@ try {
 	const deltaBytes = new TextEncoder().encode( 'recovered from a write after the last index snapshot' );
 	const deltaId = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:private-content\0revision-1\0interrupted-write' ) ) ).toString( 'hex' );
 	files.set( `${deltaId}.bin`, deltaBytes );
-	files.set( `${deltaId}.meta`, new TextEncoder().encode( JSON.stringify( { schema: 2, id: deltaId, bytes: deltaBytes.byteLength, digest: null, cachedAt: Date.now(), lastUsed: Date.now() } ) ) );
+	files.set( `${deltaId}.meta`, new TextEncoder().encode( JSON.stringify( { schema: 3, id: deltaId, bytes: deltaBytes.byteLength, digest: null, cachedAt: Date.now(), lastUsed: Date.now() } ) ) );
 	const readsBeforeDeltaOpen = metadataFileReads;
 	const recoveredCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:private-content', cacheRevision: 'revision-1' } );
 	openedCaches.push( recoveredCache );

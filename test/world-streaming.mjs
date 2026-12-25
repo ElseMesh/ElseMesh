@@ -4,6 +4,7 @@ import { assetConcurrencyForConnection, WorldConnector, worldResponseError } fro
 import { isVegetationWorldComponent, selectWorldComponentsForView, selectWorldObjectsForView } from '../src/network/WorldStreaming.js';
 import { PerspectiveCamera } from '../src/engine/scene/Camera.js';
 import { projectedBoundsScreenFraction } from '../src/network/WorldPackage.js';
+import { mapPortalCamera } from '../src/network/PortalHandoff.js';
 await import( '../worlds/tidewater/register-components.js' );
 
 const connector = new WorldConnector( { worldId: 'elsemesh:stream-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
@@ -13,7 +14,7 @@ assert.equal( invalidInviteError.code, 'INVITE_INVALID', 'invite errors retain a
 const alreadyAborted = new AbortController();
 alreadyAborted.abort( new DOMException( 'Portal is no longer in view', 'AbortError' ) );
 await assert.rejects( connector.preparePortal( { enabled: true, destinationWorldId: 'elsemesh:destination' }, { signal: alreadyAborted.signal } ), { name: 'AbortError' }, 'a world-ID portal honors cancellation before provider discovery starts' );
-const priorities = [ 'portal-preview', 'visible', 'nearby', 'background' ];
+const priorities = [ 'visible', 'nearby', 'background' ];
 assert.equal( assetConcurrencyForConnection( null ), 3, 'unknown connection capability keeps the default bounded concurrency' );
 assert.equal( assetConcurrencyForConnection( { effectiveType: '4g', downlink: 12 } ), 3, 'fast links keep three parallel asset downloads' );
 assert.equal( assetConcurrencyForConnection( { effectiveType: '3g', downlink: 2 } ), 2, 'moderate links limit parallel downloads' );
@@ -36,16 +37,16 @@ connector.getAsset = async ( id ) => {
 };
 
 const visible = await connector.preload( { through: 'visible', concurrency: 3 } );
-assert.equal( visible.size, 4, 'initial load includes preview and visible tiers only' );
-assert.deepEqual( requested.map( ( id ) => connector.manifest.assets.find( ( asset ) => asset.id === id ).priority ), [ 'portal-preview', 'portal-preview', 'visible', 'visible' ], 'lower-priority tiers wait for higher-priority assets' );
+assert.equal( visible.size, 2, 'initial load fetches ordinary visible assets only' );
+assert.deepEqual( requested.map( ( id ) => connector.manifest.assets.find( ( asset ) => asset.id === id ).priority ), [ 'visible', 'visible' ], 'nearby and background tiers wait for in-view work' );
 assert.ok( maxActive <= 3 && maxActive > 1, 'same-tier requests run concurrently with the configured bound' );
 
 requested.length = 0;
-await connector.preload( { through: 'background', assetIDs: new Set( [ connector.manifest.assets[ 6 ].id ] ) } );
-assert.deepEqual( requested, [ connector.manifest.assets[ 6 ].id ], 'view-driven asset selection can request one asset without fetching unrelated tiers' );
+await connector.preload( { through: 'background', assetIDs: new Set( [ connector.manifest.assets[ 5 ].id ] ) } );
+assert.deepEqual( requested, [ connector.manifest.assets[ 5 ].id ], 'view-driven asset selection can request one asset without fetching unrelated tiers' );
 
 requested.length = 0;
-const projectedWall = connector.manifest.assets[ 7 ].id;
+const projectedWall = connector.manifest.assets[ 5 ].id;
 const nearbyProp = connector.manifest.assets[ 0 ].id;
 const collisionAsset = connector.manifest.assets[ 3 ].id;
 await connector.preload( { assetIDs: [ nearbyProp, projectedWall, collisionAsset ], viewPriorityByAsset: new Map( [ [ nearbyProp, 0.05 ], [ projectedWall, 0.8 ] ] ), concurrency: 1 } );
@@ -87,6 +88,21 @@ assert.ok( farWallScreenFraction > nearPropScreenFraction, 'a large visible faca
 assert.equal( projectedBoundsScreenFraction( {
 	transform: { position: [ 0, 0, 10 ] }, scale: [ 1, 1, 1 ], streamingBounds: { center: [ 0, 0, 0 ], radius: 1 },
 }, camera ), null, 'bounds behind the camera receive no visual preload priority' );
+const sourcePortalCamera = new PerspectiveCamera( 60, 1, 0.1, 100 );
+sourcePortalCamera.position.set( 0, 0, 2 ); sourcePortalCamera.lookAt( 0, 0, 1 ); sourcePortalCamera.updateMatrixWorld( true );
+const mappedDestinationCamera = new PerspectiveCamera( 60, 0.5, 0.1, 100 );
+mapPortalCamera( sourcePortalCamera, mappedDestinationCamera, { position: [ 0, 0, 0 ], yaw: 0 }, { position: [ 10, 0, 20 ], yaw: 0 } );
+const destinationPortalObject = { id: 'elsemesh-object:portal-background', assetId: 'portal-background', priority: 'background', transform: { position: [ 10, 0, 10 ], yaw: 0 }, scale: [ 1, 1, 1 ], streamingBounds: { center: [ 0, 0, 0 ], radius: 2 } };
+const portalVisible = selectWorldObjectsForView( { assets: [], objects: [ destinationPortalObject ] }, mappedDestinationCamera, { nearbyDistance: 0 } );
+assert.deepEqual( portalVisible.map( object => object.id ), [ destinationPortalObject.id ], 'destination-world objects are tested against the mapped through-portal camera' );
+const destinationConnector = new WorldConnector( { worldId: 'elsemesh:destination-view-stream-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
+destinationConnector.manifest = { assets: [ { id: 'portal-background', priority: 'background' } ], objects: [ destinationPortalObject ], components: [] };
+const portalPromoted = [];
+destinationConnector.getAsset = async id => { portalPromoted.push( id ); return new Uint8Array( [ 7 ] ); };
+const portalViewPriority = new Map( [ [ destinationPortalObject.assetId, projectedBoundsScreenFraction( destinationPortalObject, mappedDestinationCamera ) ] ] );
+const portalViewBytes = await destinationConnector.preload( { assetIDs: portalVisible.map( object => object.assetId ), viewPriorityByAsset: portalViewPriority } );
+assert.deepEqual( portalPromoted, [ 'portal-background' ], 'a background destination asset becomes an immediate view request when visible through the portal' );
+assert.deepEqual( [ ...portalViewBytes.get( 'portal-background' ) ], [ 7 ], 'the promoted destination asset is ready to append and render when its request completes' );
 const objects = [
 	{ id: 'front', assetId: 'front', priority: 'visible', transform: { position: [ 0, 0, -10 ], yaw: 0 }, scale: [ 1, 1, 1 ], streamingBounds: { center: [ 0, 0, 0 ], radius: 1 } },
 	{ id: 'behind', assetId: 'behind', priority: 'visible', transform: { position: [ 0, 0, 10 ], yaw: 0 }, scale: [ 1, 1, 1 ], streamingBounds: { center: [ 0, 0, 0 ], radius: 1 } },
@@ -94,30 +110,29 @@ const objects = [
 	{ id: 'distance-capped', assetId: 'distance-capped', priority: 'visible', transform: { position: [ 0, 0, -40 ], yaw: 0 }, scale: [ 1, 1, 1 ], streamingBounds: { center: [ 0, 0, 0 ], radius: 1, maxDistanceMeters: 20 } },
 	{ id: 'near', assetId: 'near', priority: 'nearby', transform: { position: [ 0, 0, 3 ], yaw: 0 }, scale: [ 1, 1, 1 ], streamingBounds: { center: [ 0, 0, 0 ], radius: 0.5 } },
 	{ id: 'legacy', assetId: 'legacy', priority: 'background', transform: { position: [ 0, 0, 10 ], yaw: 0 }, scale: [ 1, 1, 1 ] },
-	{ id: 'preview-only', assetId: 'preview-only', priority: 'portal-preview', transform: { position: [ 0, 0, -8 ], yaw: 0 }, scale: [ 1, 1, 1 ] },
-	{ id: 'preview-placeholder', assetId: 'preview-placeholder', priority: 'portal-preview', transform: { position: [ 0, 0, -8 ], yaw: 0 }, scale: [ 1, 1, 1 ] },
-	{ id: 'full-detail', assetId: 'full-detail', priority: 'visible', replacesObjectId: 'preview-placeholder', transform: { position: [ 0, 0, -8 ], yaw: 0 }, scale: [ 1, 1, 1 ] },
+	{ id: 'destination-visible-a', assetId: 'destination-visible-a', priority: 'visible', transform: { position: [ 0, 0, -8 ], yaw: 0 }, scale: [ 1, 1, 1 ] },
+	{ id: 'destination-visible-b', assetId: 'destination-visible-b', priority: 'visible', transform: { position: [ 0, 0, -8 ], yaw: 0 }, scale: [ 1, 1, 1 ] },
 ];
 const viewIDs = selectWorldObjectsForView( { assets: [], objects }, camera, { nearbyDistance: 5 } ).map( ( object ) => object.id );
-assert.deepEqual( viewIDs, [ 'preview-only', 'front', 'full-detail', 'near', 'legacy' ], 'active worlds load standalone portal-preview content, skip replaceable preview placeholders, include in-view visible content, and preserve legacy unbounded objects' );
+assert.deepEqual( viewIDs, [ 'front', 'destination-visible-a', 'destination-visible-b', 'near', 'legacy' ], 'the same ordinary visible records are selected from this camera view without replacement objects' );
 const startupViewIDs = selectWorldObjectsForView( { assets: [], objects }, camera, { nearbyDistance: 5, maxPriority: 'nearby' } ).map( ( object ) => object.id );
-assert.deepEqual( startupViewIDs, [ 'preview-only', 'front', 'full-detail', 'near' ], 'startup selection excludes unbounded background objects while retaining immediate visible and nearby content' );
+assert.deepEqual( startupViewIDs, [ 'front', 'destination-visible-a', 'destination-visible-b', 'near' ], 'startup selection excludes unbounded background objects while retaining visible and nearby content' );
 const components = [
 	{ id: 'elsemesh-component:front', type: 'elsemesh.static-vegetation/1', assets: [ { assetId: 'front', kind: 'vegetation-placement/1' } ], priority: 'visible', streamingBounds: { center: [ 0, 0, -10 ], radius: 1 } },
 	{ id: 'elsemesh-component:behind', type: 'elsemesh.static-vegetation/1', assets: [ { assetId: 'behind', kind: 'vegetation-placement/1' } ], priority: 'nearby', streamingBounds: { center: [ 0, 0, 10 ], radius: 1 } },
 	{ id: 'elsemesh-component:near', type: 'elsemesh.static-vegetation/1', assets: [ { assetId: 'near', kind: 'vegetation-placement/1' } ], priority: 'nearby', streamingBounds: { center: [ 0, 0, 3 ], radius: 0.5 } },
 	{ id: 'elsemesh-component:distance-capped', type: 'elsemesh.static-vegetation/1', assets: [ { assetId: 'distance-capped', kind: 'vegetation-placement/1' } ], priority: 'visible', streamingBounds: { center: [ 0, 0, -40 ], radius: 1, maxDistanceMeters: 20 } },
-	{ id: 'elsemesh-component:legacy', type: 'elsemesh.island-ocean/1', priority: 'portal-preview' },
+	{ id: 'elsemesh-component:legacy', type: 'elsemesh.island-ocean/1', priority: 'visible' },
 	{ id: 'elsemesh-component:ambience', type: 'elsemesh.ambient-audio/1', assets: [ { assetId: 'ambient-loop', kind: 'audio/ogg' } ] },
 	{ id: 'elsemesh-component:whale', type: 'elsemesh.humpback-whale/1', assets: [ { assetId: 'whale-model', kind: 'model/gltf-binary' } ], streamingBounds: { center: [ 0, 0, -10 ], radius: 1 } },
 ];
-const componentIDs = selectWorldComponentsForView( { assets: [ { id: 'ambient-loop', priority: 'portal-preview' }, { id: 'whale-model', priority: 'nearby' } ], components }, camera, { nearbyDistance: 5 } ).map( ( component ) => component.id );
-assert.deepEqual( componentIDs, [ 'elsemesh-component:legacy', 'elsemesh-component:ambience', 'elsemesh-component:front', 'elsemesh-component:near', 'elsemesh-component:whale' ], 'component selection uses world-space bounds and uses the whale manifest asset priority when the component has none' );
+const componentIDs = selectWorldComponentsForView( { assets: [ { id: 'ambient-loop', priority: 'visible' }, { id: 'whale-model', priority: 'nearby' } ], components }, camera, { nearbyDistance: 5 } ).map( ( component ) => component.id );
+assert.deepEqual( componentIDs, [ 'elsemesh-component:front', 'elsemesh-component:legacy', 'elsemesh-component:ambience', 'elsemesh-component:near', 'elsemesh-component:whale' ], 'component selection uses world-space bounds and uses the whale manifest asset priority when the component has none' );
 assert.equal( isVegetationWorldComponent( components[ 0 ] ), true, 'vegetation filtering reads the package registered capability instead of component type names' );
 const genericVegetationComponent = { id: 'elsemesh-component:generic-vegetation', type: 'elsemesh.static-model-instance-set/1', data: { contentRole: 'vegetation' } };
 assert.equal( isVegetationWorldComponent( genericVegetationComponent ), true, 'a generic static-model component can opt into the engine vegetation visibility policy through authored content role' );
-const startupComponentIDs = selectWorldComponentsForView( { assets: [ { id: 'ambient-loop', priority: 'portal-preview' }, { id: 'whale-model', priority: 'nearby' } ], components }, camera, { nearbyDistance: 5, maxPriority: 'nearby' } ).map( ( component ) => component.id );
-assert.deepEqual( startupComponentIDs, [ 'elsemesh-component:legacy', 'elsemesh-component:ambience', 'elsemesh-component:front', 'elsemesh-component:near', 'elsemesh-component:whale' ], 'startup component selection excludes records above the entry priority while retaining required visible and nearby systems' );
+const startupComponentIDs = selectWorldComponentsForView( { assets: [ { id: 'ambient-loop', priority: 'visible' }, { id: 'whale-model', priority: 'nearby' } ], components }, camera, { nearbyDistance: 5, maxPriority: 'nearby' } ).map( ( component ) => component.id );
+assert.deepEqual( startupComponentIDs, [ 'elsemesh-component:front', 'elsemesh-component:legacy', 'elsemesh-component:ambience', 'elsemesh-component:near', 'elsemesh-component:whale' ], 'startup component selection excludes records above the entry priority while retaining required visible and nearby systems' );
 
 const originalWebTransport = globalThis.WebTransport;
 const originalWebSocket = globalThis.WebSocket;

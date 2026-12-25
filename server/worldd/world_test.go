@@ -163,6 +163,61 @@ func TestWorldManifestOwnerAndScopedHostGrant(t *testing.T) {
 	}
 }
 
+func TestDecodeLegacySignedManifestRejectsRetiredFields(t *testing.T) {
+	owner, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerID, _ := peer.IDFromPublicKey(owner.GetPublic())
+	manifest := newStarterManifest("Legacy portal destination", ownerID.String())
+	manifest.Rules.RequiredFeatures = []string{"elsemesh.static-glb/1", "elsemesh.portal-handoff/1"}
+	previewAsset := "sha256:" + strings.Repeat("a", 64)
+	mainAsset := "sha256:" + strings.Repeat("b", 64)
+	manifest.Assets = []assetRef{{ID: previewAsset, Bytes: 8, Kind: "glb", Priority: "portal-preview"}, {ID: mainAsset, Bytes: 8, Kind: "glb", Priority: "visible"}}
+	manifest.Objects = []worldObject{
+		{ID: "elsemesh-object:legacy-placeholder", Kind: "asset-instance", Label: "Placeholder", AssetID: previewAsset, Priority: "visible", Transform: transform{}, Scale: vector3{1, 1, 1}, Collision: worldObjectCollision{Shape: "none"}},
+		{ID: "elsemesh-object:legacy-main", Kind: "asset-instance", Label: "Destination object", AssetID: mainAsset, Priority: "visible", Transform: transform{}, Scale: vector3{1, 1, 1}, Collision: worldObjectCollision{Shape: "none"}},
+	}
+	document, err := signDocument(manifestProtocol, manifest, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyDocument(document, manifestProtocol); err != nil {
+		t.Fatalf("old owner signature should still be cryptographically verifiable: %v", err)
+	}
+	if _, err := decodeManifest(document, ownerID.String(), time.Now()); err == nil || !strings.Contains(err.Error(), "invalid priority") {
+		t.Fatalf("retired priority should be rejected without a runtime adapter, got %v", err)
+	}
+	manifest.Assets[0].Priority = "visible"
+	manifest.Rules.RequiredFeatures = append(manifest.Rules.RequiredFeatures, "elsemesh.portal-preview-static/1")
+	document, err = signDocument(manifestProtocol, manifest, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeManifest(document, ownerID.String(), time.Now()); err == nil || !strings.Contains(err.Error(), "retired portal-preview feature") {
+		t.Fatalf("retired feature should be rejected, got %v", err)
+	}
+
+	manifest.Rules.RequiredFeatures = []string{"elsemesh.static-glb/1", "elsemesh.portal-handoff/1"}
+	docBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(docBytes, &payload); err != nil {
+		t.Fatal(err)
+	}
+	objects := payload["objects"].([]any)
+	objects[1].(map[string]any)["replacesObjectId"] = "elsemesh-object:legacy-placeholder"
+	document, err = signDocument(manifestProtocol, payload, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeManifest(document, ownerID.String(), time.Now()); err == nil || !strings.Contains(err.Error(), "unsupported world object field") {
+		t.Fatalf("retired replacement relation should be rejected, got %v", err)
+	}
+}
+
 func TestInteractiveDoorComponentRequiresExplicitStateAndSignedSoundAssets(t *testing.T) {
 	d := presenceTestDaemon(t)
 	manifest := d.world
@@ -504,7 +559,7 @@ func TestWorldManifestValidatesRequiredFeatureIdentifiers(t *testing.T) {
 	ownerID, _ := peer.IDFromPublicKey(owner.GetPublic())
 	manifest := newStarterManifest("Feature rules", ownerID.String())
 	manifest.WorldID = "elsemesh:feature-rules"
-	manifest.Rules.RequiredFeatures = []string{"elsemesh.portal-handoff/1", "elsemesh.portal-preview-static/1"}
+	manifest.Rules.RequiredFeatures = []string{"elsemesh.portal-handoff/1"}
 	if err := validateManifest(manifest, ownerID.String(), time.Now()); err != nil {
 		t.Fatalf("valid required features rejected: %v", err)
 	}

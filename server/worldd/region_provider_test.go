@@ -58,7 +58,7 @@ func TestRegionProviderSelectionZonesAreScopedAndLocationBased(t *testing.T) {
 	portalID := "elsemesh-portal:north-gate"
 	zones := []regionProviderSelectionZone{
 		{RegionIDs: []string{"nearby"}, Importance: "nearby", Bounds: &regionProviderSelectionBounds{Min: vector3{10, -1, -1}, Max: vector3{20, 1, 1}}, PrefetchDistanceMeters: 4},
-		{RegionIDs: []string{"portal", "entry"}, Importance: "portal-preview", PortalID: portalID, PrefetchDistanceMeters: 10},
+		{RegionIDs: []string{"portal", "entry"}, Importance: "visible", PortalID: portalID, PrefetchDistanceMeters: 10},
 		{RegionIDs: []string{"small-world"}, Importance: "background", AlwaysSelected: true},
 	}
 	validated, err := validateRegionProviderSelection(zones, authorized)
@@ -90,7 +90,7 @@ func TestRegionProviderSelectionZonesAreScopedAndLocationBased(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if selected["portal"] != "portal-preview" || selected["entry"] != "portal-preview" {
+	if selected["portal"] != "visible" || selected["entry"] != "visible" {
 		t.Fatalf("signed portal proximity did not select preview zone: %v", selected)
 	}
 	if _, err := validateRegionProviderSelection([]regionProviderSelectionZone{{RegionIDs: []string{"unlisted"}, Importance: "nearby", Bounds: &regionProviderSelectionBounds{}, PrefetchDistanceMeters: 1}}, authorized); err == nil {

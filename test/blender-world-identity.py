@@ -61,6 +61,28 @@ class BlenderWorldIdentityTests(unittest.TestCase):
         self.assertIs(world_source.validate(self.source), self.source)
         self.assertIs(world_actions.validate_source(self.source), self.source)
 
+    def test_blender_actions_reject_legacy_preview_fields(self):
+        legacy = {**self.source, "objects": [{
+            "id": "elsemesh-object:legacy", "kind": "asset-instance", "label": "legacy",
+            "assetId": "sha256:" + "a" * 64, "priority": "portal-preview",
+            "replacesObjectId": "elsemesh-object:placeholder", "transform": {"position": [0, 0, 0], "yaw": 0},
+            "scale": [1, 1, 1], "collision": {"enabled": False, "shape": "none"},
+        }]}
+        with self.assertRaisesRegex(ValueError, "retired portal-preview object fields"):
+            world_source.validate(legacy)
+        legacy_feature = {**self.source, "rules": {**self.source["rules"], "requiredFeatures": ["elsemesh.portal-preview-static/1"]}}
+        with self.assertRaisesRegex(ValueError, "retired portal-preview feature"):
+            world_source.validate(legacy_feature)
+        with self.assertRaisesRegex(ValueError, "invalid source object fields"):
+            world_actions.validate_source(legacy)
+        legacy["objects"][0].pop("replacesObjectId")
+        with self.assertRaisesRegex(ValueError, "invalid object streaming priority"):
+            world_actions.validate_source(legacy)
+        legacy["objects"][0].pop("priority")
+        legacy["rules"]["requiredFeatures"] = ["elsemesh.portal-preview-static/1"]
+        with self.assertRaisesRegex(ValueError, "retired portal-preview feature"):
+            world_actions.validate_source(legacy)
+
     def test_blender_world_source_uses_only_current_thruhold_metadata(self):
         for legacy_name in ("PREVIOUS_TEXT_NAME", "LEGACY_TEXT_NAME"):
             with self.subTest(legacy_name=legacy_name):

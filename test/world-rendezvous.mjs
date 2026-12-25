@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { WorldConnector } from '../src/network/WorldConnector.js';
+import { verifySignedWorldManifest, WorldConnector } from '../src/network/WorldConnector.js';
 
 globalThis.crypto ||= webcrypto;
 
@@ -41,6 +41,29 @@ function emit( socket, type, data ) {
 }
 
 const owner = await identity();
+const legacyDestinationPayload = {
+	protocol: 'elsemesh.world/1', worldId: 'elsemesh:legacy-destination', ownerPeerId: owner.peerId, authorityPeerId: owner.peerId,
+	authorityEpoch: 1, version: 3, discoverable: false, title: 'Legacy destination', updatedAt: Math.floor( Date.now() / 1000 ),
+	rules: { gravity: 1, maxVisitors: 8, spawnRadius: 8, avatarComplexity: 1000, physicsProfile: 'elsemesh-default', requiredFeatures: [ 'elsemesh.static-glb/1', 'elsemesh.portal-handoff/1', 'elsemesh.portal-preview-static/1' ] },
+	assets: [
+		{ id: `sha256:${'a'.repeat( 64 )}`, bytes: 8, kind: 'glb', priority: 'portal-preview' },
+		{ id: `sha256:${'b'.repeat( 64 )}`, bytes: 8, kind: 'glb', priority: 'visible' },
+	],
+	objects: [
+		{ id: 'elsemesh-object:legacy-placeholder', kind: 'asset-instance', label: 'Old placeholder', assetId: `sha256:${'a'.repeat( 64 )}`, priority: 'portal-preview', transform: { position: [ 0, 0, 0 ], yaw: 0 }, scale: [ 1, 1, 1 ], collision: { enabled: false, shape: 'none' } },
+		{ id: 'elsemesh-object:legacy-main', kind: 'asset-instance', label: 'Destination object', assetId: `sha256:${'b'.repeat( 64 )}`, priority: 'visible', replacesObjectId: 'elsemesh-object:legacy-placeholder', transform: { position: [ 0, 0, -4 ], yaw: 0 }, scale: [ 1, 1, 1 ], collision: { enabled: false, shape: 'none' } },
+	], components: [], portals: [], hosts: [],
+};
+const legacySigned = await signedDocument( 'elsemesh.world/1', legacyDestinationPayload, owner );
+await assert.rejects( verifySignedWorldManifest( legacySigned ), /retired portal-preview|required feature|invalid streaming priority/i, 'new clients reject legacy signed manifests and never rewrite destination-owned signed content' );
+const oldPriorityOnly = structuredClone( legacyDestinationPayload );
+oldPriorityOnly.rules.requiredFeatures = [ 'elsemesh.static-glb/1', 'elsemesh.portal-handoff/1' ];
+await assert.rejects( verifySignedWorldManifest( await signedDocument( 'elsemesh.world/1', oldPriorityOnly, owner ) ), /invalid asset reference/i, 'old priority tokens are not accepted as runtime aliases' );
+const oldReplacementOnly = structuredClone( legacyDestinationPayload );
+oldReplacementOnly.assets.forEach( asset => { asset.priority = 'visible'; } );
+oldReplacementOnly.objects.forEach( object => { object.priority = 'visible'; } );
+oldReplacementOnly.rules.requiredFeatures = [ 'elsemesh.static-glb/1', 'elsemesh.portal-handoff/1' ];
+await assert.rejects( verifySignedWorldManifest( await signedDocument( 'elsemesh.world/1', oldReplacementOnly, owner ) ), /unsupported object field/i, 'old replacesObjectId records are rejected instead of being silently dropped' );
 const worldId = 'elsemesh:rendezvous-test';
 const now = Math.floor( Date.now() / 1000 );
 let node = await signedDocument( 'elsemesh.node/1', {
