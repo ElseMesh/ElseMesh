@@ -561,3 +561,11 @@ not resolve the declared `@noble/ed25519` dependency because source
 These results cover rendezvous/region response handling, view-streaming and
 recovery behavior, and local publisher policy. They do not prove a live CDN
 publication or browser download.
+
+At 2026-12-25 16:29 UTC, a read-only SSH check of Flip7's ZeroTier state found
+it connected to a network other than the shared ElseMesh network and with no
+assigned `172.22.0.0/16` IPv4 address. The Android route query returned no
+default-route entry, so the Pi3 egress route could not be established from
+this state. No network membership was changed. The existing Player 7 ticket
+remained unexpired at the time of this check; no replacement ticket was
+created, and no invite secret or ZeroTier network ID was recorded.
