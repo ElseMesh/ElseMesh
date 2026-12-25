@@ -1,0 +1,24 @@
+{
+  "bin": {
+    "elsemesh-capture-import": "bin/elsemesh-capture-import.mjs"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6"
+  },
+  "description": "Convert a real-world capture GLB into a normalised ElseMesh placeable-object package with distance LODs.",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "elsemesh-capture-importer",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "validate": "node bin/validate-package.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

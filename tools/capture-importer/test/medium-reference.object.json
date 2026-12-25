@@ -1,0 +1,275 @@
+{
+  "protocol": "elsemesh.placeable-object/1-draft",
+  "id": "elsemesh-object:sleeper-statue",
+  "title": "Sleeper statue",
+  "status": "prototype",
+  "source": {
+    "file": "sleeper_textured_mesh_medpoly_glb_0_fl39.glb",
+    "bytes": 11767124,
+    "sha256": "6d2bc34dfd901b840b2215e3a21cbcba99fae4b0f04628cb1767d52222a9a0de",
+    "triangles": 149923,
+    "vertices": 123340,
+    "primitives": 33,
+    "materials": 33,
+    "textures": 33,
+    "bounds": {
+      "min": [
+        -1.4012260437011719,
+        -1.3477120399475098,
+        -0.9398069977760315
+      ],
+      "max": [
+        0.9425060153007507,
+        1.5223230123519897,
+        0.9847080111503601
+      ],
+      "size": [
+        2.3437320590019226,
+        2.8700350522994995,
+        1.9245150089263916
+      ]
+    },
+    "url": "https://lumalabs.ai/capture/185de1cb-80ed-43b8-ae5f-17804b45f452?mode=sparkles",
+    "creator": null,
+    "rights": {
+      "status": "unconfirmed",
+      "note": "Do not publish or redistribute until capture/artwork rights and licence are confirmed."
+    }
+  },
+  "coordinateSystem": {
+    "units": "metres",
+    "up": [
+      0,
+      1,
+      0
+    ],
+    "forward": [
+      -1,
+      0,
+      0
+    ],
+    "origin": "bottom-centre of overall bounds"
+  },
+  "dimensionsM": [
+    1.4699,
+    1.8,
+    1.207
+  ],
+  "boundsM": {
+    "min": [
+      -0.735,
+      0,
+      -0.6035
+    ],
+    "max": [
+      0.735,
+      1.8,
+      0.6035
+    ]
+  },
+  "streamingBounds": {
+    "center": [
+      0,
+      0.9,
+      0
+    ],
+    "radius": 1.3093
+  },
+  "placement": {
+    "surface": "floor",
+    "defaultScale": 1,
+    "scaleRange": [
+      0.5,
+      2
+    ],
+    "yaw": "free",
+    "footprint": {
+      "shape": "ellipse",
+      "radiiM": [
+        0.6615,
+        0.5431
+      ],
+      "status": "provisional"
+    }
+  },
+  "collision": {
+    "status": "provisional-visual-estimate-review-in-blender",
+    "shape": "compound-boxes",
+    "walkable": false,
+    "solid": true,
+    "boxes": [
+      {
+        "label": "plinth",
+        "center": [
+          0.0294,
+          0.0756,
+          0
+        ],
+        "halfExtents": [
+          0.6615,
+          0.0756,
+          0.5431
+        ]
+      },
+      {
+        "label": "figure-and-chair",
+        "center": [
+          -0.0294,
+          0.9504,
+          0
+        ],
+        "halfExtents": [
+          0.6027,
+          0.8496,
+          0.4707
+        ]
+      }
+    ]
+  },
+  "lodSelection": {
+    "basis": "perceived-screen-size",
+    "portal": "same-as-in-world",
+    "note": "No portal-specific preview asset. A portal is a view into another world; select LOD by projected/perceived size through the portal aperture and render target, exactly as for in-world viewing."
+  },
+  "lods": [
+    {
+      "level": 0,
+      "name": "lod0",
+      "file": "models/lod0.glb",
+      "assetId": "sha256:6e3e85e01a89293294da4063a6aeed4bca5bf5fc8765d468ea6d13e8a7c98573",
+      "bytes": 5114248,
+      "triangles": 75048,
+      "vertices": 81848,
+      "primitives": 33,
+      "materials": 33,
+      "textures": 33,
+      "boundsM": {
+        "min": [
+          -0.735,
+          0,
+          -0.6035
+        ],
+        "max": [
+          0.7349,
+          1.8,
+          0.6035
+        ],
+        "size": [
+          1.4698,
+          1.8,
+          1.207
+        ]
+      },
+      "maxScreenFraction": null,
+      "thresholdStatus": "provisional"
+    },
+    {
+      "level": 1,
+      "name": "lod1",
+      "file": "models/lod1.glb",
+      "assetId": "sha256:59661b16cec107c72e9aa51f6365c058a6be1f22d79bc5c7980005b25c7069ee",
+      "bytes": 2166356,
+      "triangles": 22427,
+      "vertices": 34627,
+      "primitives": 33,
+      "materials": 33,
+      "textures": 33,
+      "boundsM": {
+        "min": [
+          -0.735,
+          0,
+          -0.6028
+        ],
+        "max": [
+          0.7349,
+          1.7998,
+          0.6035
+        ],
+        "size": [
+          1.4698,
+          1.7998,
+          1.2063
+        ]
+      },
+      "maxScreenFraction": 0.45,
+      "thresholdStatus": "provisional"
+    },
+    {
+      "level": 2,
+      "name": "lod2",
+      "file": "models/lod2.glb",
+      "assetId": "sha256:85559b3e917c094ef0ea60665c5a41cec33611427aed6ff4f4a8a0c6e81e9601",
+      "bytes": 804684,
+      "triangles": 8018,
+      "vertices": 15271,
+      "primitives": 33,
+      "materials": 33,
+      "textures": 33,
+      "boundsM": {
+        "min": [
+          -0.7336,
+          0.0043,
+          -0.6028
+        ],
+        "max": [
+          0.7341,
+          1.7997,
+          0.6035
+        ],
+        "size": [
+          1.4677,
+          1.7954,
+          1.2063
+        ]
+      },
+      "maxScreenFraction": 0.18,
+      "thresholdStatus": "provisional"
+    },
+    {
+      "level": 3,
+      "name": "lod3",
+      "file": "models/lod3.glb",
+      "assetId": "sha256:46b02c2a2d4e0944fe357c19dc2d4c50d8d405b2b937756da121df1a812f84da",
+      "bytes": 638396,
+      "triangles": 7325,
+      "vertices": 13268,
+      "primitives": 33,
+      "materials": 33,
+      "textures": 33,
+      "boundsM": {
+        "min": [
+          -0.7336,
+          0.0043,
+          -0.6028
+        ],
+        "max": [
+          0.7341,
+          1.7997,
+          0.6035
+        ],
+        "size": [
+          1.4677,
+          1.7954,
+          1.2063
+        ]
+      },
+      "maxScreenFraction": 0.07,
+      "thresholdStatus": "provisional"
+    }
+  ],
+  "material": {
+    "doubleSided": true,
+    "metallicFactor": 0,
+    "roughnessFactor": 1,
+    "textureFormat": "jpeg"
+  },
+  "warnings": [
+    "Source has 33 primitives/materials; draw-call reduction needs texture-atlas rebake/material merging."
+  ],
+  "qualityNotes": [
+    "Simplification is per glTF primitive. Captures split into many texture chunks can show seam/crack artefacts in coarse LODs.",
+    "Production optimisation should simplify the welded whole mesh with attribute/material-boundary awareness, or rebake textures into fewer atlases after whole-mesh simplification.",
+    "Disconnected floaters and boundary holes are not repaired by this importer; use the Blender cleanup script or manual Blender cleanup.",
+    "Collision and LOD thresholds are provisional and need in-world review."
+  ]
+}
