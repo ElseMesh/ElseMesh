@@ -5,67 +5,76 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Capture Hole Review</title>
   <link rel="stylesheet" href="./style.css">
-  <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script>
+  <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/":"/vendor/three/"}}</script>
 </head>
 <body>
   <header class="topbar">
-    <div><strong>Capture Hole Review</strong><span class="subtle">Local decision tool · source mesh stays untouched</span></div>
+    <div class="brand"><strong>Capture Hole Review</strong><span class="subtle">Local review · files stay on this machine</span></div>
     <div class="file-actions">
-      <label class="tiny">Object ID <input id="objectId" value="capture-object" size="24"></label>
-      <button id="exportButton" disabled>Export decisions</button>
-      <button id="importButton">Import decisions</button><input id="decisionsInput" type="file" accept=".json,application/json" hidden>
+      <label class="tiny">Decision object ID <input id="objectId" value="capture-object" size="24" disabled title="Set from the audit when it loads"></label>
+      <button id="exportButton" disabled title="Available after an audit loads">Export decisions JSON</button>
+      <button id="importButton" disabled title="Available after an audit loads">Import decisions JSON</button><input id="decisionsInput" type="file" accept=".json,application/json" hidden>
     </div>
   </header>
-  <main id="dropTarget">
+  <main>
     <section class="viewport-panel">
       <section class="load-panel" aria-label="Load review files">
-        <label>Package directory <input id="packagePathInput" type="text" placeholder="/home/rebroad/elsemesh-objects/sleeper-statue-4m"></label>
-        <label>LOD <select id="packageLod"><option>0</option><option selected>1</option><option>2</option><option>3</option></select></label>
-        <button id="loadPackageButton">Load package</button><button id="reloadPackageButton" disabled>Reload package</button>
-        <label class="file-label">Load GLB <input id="glbInput" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label>
-        <label class="file-label">Load audit JSON <input id="auditInput" type="file" accept=".json,application/json"></label>
-        <button id="syntheticFixtureButton">Load synthetic fixture</button>
-        <p id="loadHelp" class="load-help"></p>
-        <p id="loadError" role="alert" hidden></p>
+        <label>Local package directory <input id="packagePathInput" type="text" spellcheck="false" placeholder="/home/rebroad/elsemesh-objects/sleeper-statue-4m" aria-describedby="pairHelp"></label>
+        <label>Package LOD <select id="packageLod" aria-label="Package LOD"><option>0</option><option selected>1</option><option>2</option><option>3</option></select></label>
+        <button id="loadPackageButton" title="Resolve object.json and matching LOD/audit files">Load package</button><button id="reloadPackageButton" disabled title="Reload the current package from disk">Reload package</button>
+        <label class="file-label" for="glbInput">Load GLB <input id="glbInput" type="file" accept=".glb,model/gltf-binary" multiple aria-describedby="pairHelp" title="Choose one or more GLB LOD files"></label>
+        <label class="file-label" for="auditInput">Load audit JSON <input id="auditInput" type="file" accept=".json,application/json" aria-describedby="pairHelp" title="Choose the matching mesh audit JSON"></label>
+        <button id="syntheticFixtureButton" title="Load an in-memory demo mesh and audit">Load synthetic fixture</button>
+        <p id="pairHelp" class="load-help">Load either a package, or the matching GLB and audit JSON. Manual files may be chosen in either order; LOD numbers in filenames must match.</p>
+        <p id="loadError" role="alert" aria-live="assertive" hidden></p>
         <p id="loadedMeta">No object loaded.</p>
       </section>
       <div class="toolbar">
-        <select id="lodSelect" aria-label="LOD"></select>
-        <button data-camera="front">Front</button><button data-camera="back">Back</button><button data-camera="left">Left</button><button data-camera="right">Right</button><button data-camera="top">Top</button><button data-camera="underside">Underside</button><button data-camera="portal">Portal</button><button data-camera="eye">Eye level</button><button data-camera="balcony">Balcony</button>
-        <label><input id="turntable" type="checkbox"> Turntable</label>
+        <label class="lod-label">Loaded LOD <select id="lodSelect" aria-label="Loaded LOD" disabled><option value="">not loaded</option></select></label>
+        <div class="camera-presets" aria-label="Camera presets"><button data-camera="front" aria-pressed="false" disabled>Front</button><button data-camera="back" aria-pressed="false" disabled>Back</button><button data-camera="left" aria-pressed="false" disabled>Left</button><button data-camera="right" aria-pressed="false" disabled>Right</button><button data-camera="top" aria-pressed="false" disabled>Top</button><button data-camera="underside" aria-pressed="false" disabled>Underside</button><button data-camera="portal" aria-pressed="false" disabled>Portal</button><button data-camera="eye" aria-pressed="false" disabled>Eye level</button><button data-camera="balcony" aria-pressed="false" disabled>Balcony</button></div>
+        <label><input id="turntable" type="checkbox" disabled> Turntable</label>
       </div>
-      <div class="viewrow"><div id="viewport"><div class="empty">Drop a GLB and matching audit JSON here, or use the labelled controls above.</div></div>
+      <div class="viewrow"><div id="viewport" aria-label="3D object viewport"><section class="empty-state" id="emptyState">
+          <h2>Load a capture to review</h2><p>Choose a package, or load a GLB and its matching audit JSON. You can also try the built-in synthetic fixture.</p><p>Decision object ID is taken from the package or audit; it scopes local autosave and exported decisions.</p>
+          <p>Drop files into this outlined viewport. Nothing is uploaded; package files are read-only.</p>
+          <div class="empty-commands"><code>npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1</code><code>npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0</code></div>
+          <p>Package layout: <code>object.json</code>, <code>models/lodN.glb</code>, and <code>qa/&lt;run&gt;/lodN-audit-*.json</code>.</p>
+          <p>URL loading: <code>?package=/allowed/package&amp;lod=1</code> or <code>?glb=/allowed/model.glb&amp;audit=/allowed/audit.json</code>. Paths must be allowlisted at server startup.</p>
+          <p><a href="/help" target="_blank" rel="noopener">Hole review help and safety rules</a></p>
+        </section></div>
         <aside class="view-controls">
-          <label>View<select id="viewMode"><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Boundary markers only (approx)</option></select></label>
-          <label><input id="markerDepth" type="checkbox" checked> Depth-test markers</label>
-          <label><input id="references" type="checkbox" checked> Scale references</label>
-          <label><input id="clipToggle" type="checkbox"> Clip plane</label>
-          <label>Clip height<input id="clipHeight" type="range" min="0" max="100" value="50"></label>
+          <label>View<select id="viewMode" disabled><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Boundary markers only (approx)</option></select></label>
+          <label><input id="markerDepth" type="checkbox" checked disabled> Depth-test markers</label>
+          <label><input id="references" type="checkbox" checked disabled> Scale references</label>
+          <label><input id="clipToggle" type="checkbox" disabled> Clip plane</label>
+          <label>Clip height<input id="clipHeight" type="range" min="0" max="100" value="50" disabled></label>
           <div class="metric" id="scaleReadout">Scale: waiting for GLB</div>
-          <div class="legend"><span>● Review</span><span>◆ Leave</span><span>○ Auto-patch eligible</span></div>
-          <p class="tiny">Audit reports currently lack ordered loop vertices. Highlight and repair previews are approximate and must not be treated as geometry evidence.</p>
+          <div class="legend"><span>● Propose for review: needs a person</span><span>◆ Leave: keep opening</span><span>○ Auto-patch: eligible by audit only</span><span>◇ Internal occluder: hide a cavity</span></div>
+          <p class="tiny">Orbit: drag · pan: right-drag or Shift-drag · zoom: wheel/pinch. Current audit reports lack ordered boundary vertices, so boundary and repair previews are approximate; importer does not yet apply geometry-changing decisions.</p>
         </aside>
       </div>
-      <footer id="status">No files loaded.</footer>
+      <footer id="status" aria-live="polite">No files loaded.</footer>
     </section>
     <aside class="review-panel">
       <section class="card">
         <div class="card-heading"><h2>Findings</h2><span id="progress">0 / 0 decided</span></div>
-        <div class="filters"><input id="search" placeholder="Filter by ID, location or reason"><select id="classificationFilter"><option value="all">All classifications</option><option>auto-patch</option><option>propose-for-review</option><option>leave</option><option>internal-occluder</option></select><select id="decisionFilter"><option value="all">All decisions</option><option value="undecided">Undecided</option><option value="decided">Decided</option></select></div>
+        <div class="filters"><label class="sr-only" for="search">Filter findings by ID, location or reason</label><input id="search" placeholder="Filter findings by ID, location or reason" disabled><label class="sr-only" for="classificationFilter">Filter by classification</label><select id="classificationFilter" disabled><option value="all">All classifications</option><option>auto-patch</option><option>propose-for-review</option><option>leave</option><option>internal-occluder</option></select><label class="sr-only" for="decisionFilter">Filter by decision state</label><select id="decisionFilter" disabled><option value="all">All decisions</option><option value="undecided">Undecided</option><option value="decided">Decided</option></select></div>
         <ol id="holeList" class="hole-list"><li class="empty-list">Load an audit JSON to see findings.</li></ol>
         <div class="keyboard-help">Keys: J/K or ←/→ previous/next · 1 patch · 2 occluder · 3 bottom cap · 4 leave · Space preview</div>
       </section>
       <section id="evidence" class="card evidence"><h2>Evidence</h2><p>Select a finding.</p></section>
       <section class="card decision-card">
         <div class="card-heading"><h2>Decision</h2><span id="decisionState">No selection</span></div>
-        <label>Is this a genuine opening or void?<select id="genuineVoid"><option value="unsure">Unsure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
-        <label>Is this one continuous surface with a dropout?<select id="continuousSurface"><option value="unsure">Unsure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
-        <label>Action<select id="action"><option value="unsure">Unsure</option><option value="patch">Patch</option><option value="occluder">Internal occluder</option><option value="bottom-cap">Bottom cap</option><option value="leave">Leave open</option></select></label>
-        <label>Patch method<select id="method"><option value="curvature-aware">Curvature-aware patch</option><option value="planar">Planar cap (explicit only)</option><option value="not-applicable">Not applicable</option></select></label>
-        <label>Confidence<select id="confidence"><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select></label>
-        <label>Note<textarea id="note" rows="2" placeholder="Optional review note"></textarea></label>
-        <label class="checkline"><input id="overrideConfirm" type="checkbox"> I confirm this patch override despite the leave/void/weld warning.</label>
+        <label>Is this a genuine opening or void?<select id="genuineVoid" disabled><option value="unsure">Unsure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label>Is this one continuous surface with a dropout?<select id="continuousSurface" disabled><option value="unsure">Unsure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label>Action<select id="action" disabled><option value="unsure">Unsure</option><option value="patch">Patch</option><option value="occluder">Internal occluder</option><option value="bottom-cap">Bottom cap</option><option value="leave">Leave open</option></select></label>
+        <label>Patch method<select id="method" disabled><option value="curvature-aware">Curvature-aware patch</option><option value="planar">Planar cap (explicit only)</option><option value="not-applicable">Not applicable</option></select></label>
+        <label>Confidence<select id="confidence" disabled><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select></label>
+        <label>Note<textarea id="note" rows="2" placeholder="Optional review note" disabled></textarea></label>
+        <label class="checkline"><input id="overrideConfirm" type="checkbox" disabled> I confirm this patch override despite the leave/void/weld warning.</label>
+        <p class="tiny">Use this override only after reviewing a leave classification, genuine void, or nearby-surface weld warning. Record uncertainty in the note.</p>
         <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button><button id="previewToggle" disabled>Preview / before</button></div>
+        <p class="tiny">Autosave is local to this browser and keyed by object ID plus exact audit hash. Export writes an <code>elsemesh.capture-hole-decisions/1</code> JSON file; import must match both.</p>
       </section>
     </aside>
   </main>

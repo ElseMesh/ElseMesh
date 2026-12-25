@@ -5,9 +5,11 @@ import { access, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createSyntheticAudit } from '../review-ui/synthetic-fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiRoot = resolve(here, '../review-ui');
+const helpPath = resolve(here, '../../../docs/capture-hole-review.md');
 let vendorRoot = resolve(here, '../node_modules/three');
 try { await access(join(vendorRoot, 'build/three.module.js')); }
 catch { vendorRoot = resolve(here, '../../../node_modules/three'); }
@@ -48,6 +50,10 @@ export const HELP = `Usage:
   npm run review:holes -- [--package DIR] [--lod 0|1|2|3]
   npm run review:holes -- --glb FILE.glb --audit FILE.json
   npm run review:holes -- --allow-root DIR [--port 4177]
+
+Sleeper examples:
+  npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1
+  npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0
 
 Only loopback is served. Package paths and URL-selected files must be inside
 --allow-root; --package authorizes that exact package directory. Explicit
@@ -170,8 +176,9 @@ async function resolveExplicit(glbPath, auditPath, lod, config) {
   if (!['.glb', '.gltf'].includes(extname(glb).toLowerCase())) throw new Error('--glb must be GLB or glTF');
   const auditBytes = await readFile(audit);
   const parsed = JSON.parse(auditBytes.toString('utf8')); validateAudit(parsed);
+  const resolvedLod = lod ?? Number(basename(glb).match(/lod([0-3])/i)?.[1] ?? parsed.objects?.[0]?.object?.match(/lod([0-3])/i)?.[1] ?? config.lod);
   const sessionId = randomUUID();
-  config.sessions.set(sessionId, { glbPath: glb, auditBytes, auditName: basename(audit), objectId: parsed.objectId ?? parsed.objects?.[0]?.object ?? basename(glb, extname(glb)), lod });
+  config.sessions.set(sessionId, { glbPath: glb, auditBytes, auditName: basename(audit), objectId: parsed.objectId ?? parsed.objects?.[0]?.object ?? basename(glb, extname(glb)), lod: resolvedLod });
   return sessionResponse(sessionId, config.sessions.get(sessionId));
 }
 
@@ -187,19 +194,23 @@ export function createReviewServer(config) {
     try {
       if (request.method !== 'GET' && request.method !== 'HEAD') return send(response, 405, 'method not allowed', 'text/plain; charset=utf-8');
       const url = new URL(request.url, 'http://127.0.0.1');
+      if (url.pathname.startsWith('/api/')) response.once('finish', () => console.log(`[hole-review] ${request.method} ${url.pathname} -> ${response.statusCode} ${response.holeReviewContentType ?? ''}`));
       if (url.pathname === '/api/config') return sendJson(response, 200, { configured: Boolean(config.packagePath || config.explicitFiles.size), packagePath: config.packagePath, lod: config.lod, allowRootCount: config.allowRoots.length });
+      if (url.pathname === '/api/synthetic-fixture') return sendJson(response, 200, createSyntheticAudit());
+      if (url.pathname === '/help') return send(response, 200, await readFile(helpPath), 'text/markdown; charset=utf-8');
       if (url.pathname === '/api/resolve') {
         const hasUrlSelection = ['package', 'glb', 'audit'].some(key => url.searchParams.has(key));
         const packagePath = url.searchParams.get('package') || (!hasUrlSelection ? config.packagePath : null);
         const glbPath = url.searchParams.get('glb') || (!hasUrlSelection ? config.explicitFiles.get('glb') : null);
         const auditPath = url.searchParams.get('audit') || (!hasUrlSelection ? config.explicitFiles.get('audit') : null);
-        const lod = Number(url.searchParams.get('lod') ?? config.lod);
+        const lodParameter = url.searchParams.get('lod');
+        const lod = Number(lodParameter ?? config.lod);
         if (!Number.isInteger(lod) || lod < 0 || lod > 3) return sendJson(response, 400, { error: 'lod must be 0, 1, 2, or 3' });
         if (packagePath && (glbPath || auditPath)) return sendJson(response, 400, { error: 'choose a package or explicit glb/audit pair' });
         if (packagePath) return sendJson(response, 200, await resolvePackage(packagePath, lod, config));
         if (glbPath || auditPath) {
           if (!glbPath || !auditPath) return sendJson(response, 400, { error: 'glb and audit must be supplied together' });
-          return sendJson(response, 200, await resolveExplicit(glbPath, auditPath, lod, config));
+          return sendJson(response, 200, await resolveExplicit(glbPath, auditPath, lodParameter === null ? null : lod, config));
         }
         return sendJson(response, 400, { error: 'No startup package or files configured. Enter an allowlisted package path or use file controls.' });
       }
@@ -214,6 +225,7 @@ export function createReviewServer(config) {
         }
       }
       if (url.pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'unknown API endpoint' });
+      if (url.pathname === '/favicon.ico') return send(response, 204, '', 'image/x-icon');
       const isVendor = url.pathname.startsWith('/vendor/three/');
       const root = isVendor ? vendorRoot : uiRoot;
       let requestPath;
@@ -234,6 +246,7 @@ export function createReviewServer(config) {
 }
 
 function send(response, code, body, type) {
+  response.holeReviewContentType = type;
   response.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin' });
   return response.end(body);
 }

@@ -42,6 +42,8 @@ test('CLI parses package, LOD and allow-root and rejects incomplete explicit fil
 
 test('package resolution selects manifest LOD and serves only its GLB and matching audit with MIME types', async t => {
   const { url } = await fixture(t);
+  const config = await (await fetch(`${url}/api/config`)).json();
+  assert.equal(config.configured, true); assert.equal(config.lod, 1);
   const resolved = await fetch(`${url}/api/resolve`);
   assert.equal(resolved.status, 200);
   const meta = await resolved.json();
@@ -68,7 +70,7 @@ test('URL-selected package and explicit files are allowlist checked against trav
 
 test('explicit file arguments and URL explicit-file selection serve safe GLTF and JSON', async t => {
   const base = await mkdtemp(join(tmpdir(), 'elsemesh-review-explicit-'));
-  const gltfPath = join(base, 'mesh.gltf'), auditPath = join(base, 'mesh.json');
+  const gltfPath = join(base, 'lod0.gltf'), auditPath = join(base, 'mesh.json');
   await writeFile(gltfPath, '{"asset":{"version":"2.0"},"scenes":[{"nodes":[]}],"scene":0}');
   await writeFile(auditPath, JSON.stringify(audit));
   const config = await makeConfig({ glbPath: gltfPath, auditPath });
@@ -76,7 +78,7 @@ test('explicit file arguments and URL explicit-file selection serve safe GLTF an
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${server.address().port}`;
   const response = await fetch(`${url}/api/resolve?${new URLSearchParams({ glb: gltfPath, audit: auditPath })}`);
-  const meta = await response.json(); assert.equal(response.status, 200);
+  const meta = await response.json(); assert.equal(response.status, 200); assert.equal(meta.lod, 0);
   const gltf = await fetch(`${url}${meta.glbUrl}`);
   assert.equal(gltf.headers.get('content-type'), 'model/gltf+json');
   assert.match(await gltf.text(), /"version":"2.0"/);
@@ -89,11 +91,24 @@ test('built-in synthetic fixture is self-contained and contains review findings'
   assert.equal(fixture.objects[0].holes[1].action, 'leave');
 });
 
+test('synthetic fixture endpoint returns valid load data and help route is available', async t => {
+  const { url } = await fixture(t);
+  const response = await fetch(`${url}/api/synthetic-fixture`);
+  assert.equal(response.status, 200); assert.match(response.headers.get('content-type'), /^application\/json/);
+  const data = await response.json(); assert.equal(data.protocol, 'elsemesh.capture-mesh-audit/1'); assert.equal(data.objects[0].holes.length, 3);
+  const help = await fetch(`${url}/help`); assert.equal(help.status, 200); assert.match(help.headers.get('content-type'), /^text\/markdown/);
+});
+
 test('page exposes stable labelled file and package controls plus URL startup support', async () => {
   const html = await readFile(new URL('../review-ui/index.html', import.meta.url), 'utf8');
   const app = await readFile(new URL('../review-ui/app.js', import.meta.url), 'utf8');
   for (const id of ['loadPackageButton', 'reloadPackageButton', 'syntheticFixtureButton', 'glbInput', 'auditInput', 'loadedMeta', 'loadError']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /Load GLB\s*<input id="glbInput" type="file"/);
   assert.match(html, /Load audit JSON\s*<input id="auditInput" type="file"/);
+  assert.match(html, /"three\/":"\/vendor\/three\//);
+  assert.match(html, /id="emptyState"/); assert.match(html, /id="pairHelp"/); assert.match(html, /href="\/help"/);
+  assert.match(html, /data-camera="balcony"[^>]+disabled/); assert.match(html, /id="action" disabled/); assert.match(html, /id="clipHeight"[^>]+disabled/);
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+  for (const match of app.matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.has(match[1]), `app references missing element #${match[1]}`);
   assert.match(app, /new URL\(location\.href\)/); assert.match(app, /loadFromServer\(selection\)/);
 });

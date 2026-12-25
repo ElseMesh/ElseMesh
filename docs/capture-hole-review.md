@@ -36,6 +36,26 @@ bottom-cap decision.
    and rejected unless an explicit force option is supplied; forced use emits
    a warning and is recorded in the repair report.
 
+## Loading and troubleshooting
+
+Run the 4 m Sleeper package at LOD1 or LOD0 with these exact commands:
+
+```sh
+npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1
+npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0
+```
+
+The server prints its loopback URL and request lines such as
+`[hole-review] GET /api/resolve -> 200 application/json`. A successful page
+shows the object ID, LOD, GLB and audit filenames, audit SHA-256, hole and
+classification counts, plus measured GLB height. Failures stay visible with
+endpoint, HTTP status, and response body when available. If the page stays
+empty, open DevTools Console and Network and inspect the first error/request;
+the import map must resolve both `three` and the `three/` subpath prefix, then
+`/api/config`, `/api/resolve`, and both session file endpoints should succeed.
+Check that GLB and audit LOD numbers match and that the package is inside the
+server's startup `--allow-root` or `--package` scope.
+
 ## MVP interaction requirements
 
 - Local static browser app; file picker and drag/drop for GLB plus audit JSON.
