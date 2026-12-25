@@ -20,7 +20,7 @@ const MAX_WEBRTC_REGION_RESPONSE_BYTES = 1 << 20;
 const MAX_WEBRTC_REGION_RESPONSE_CHUNK_CHARS = 32 << 10;
 const MAX_WEBRTC_REGION_RESPONSE_BASE64_CHARS = Math.ceil( MAX_WEBRTC_REGION_RESPONSE_BYTES / 3 ) * 4;
 const MAX_ASSET_BYTES = 2 * 1024 * 1024 * 1024;
-const PRIORITY_ORDER = Object.freeze( [ 'portal-preview', 'visible', 'nearby', 'background' ] );
+const PRIORITY_ORDER = Object.freeze( [ 'visible', 'nearby', 'background' ] );
 const DIRECT_WORLD_PATH_ERROR_CODE = 'DIRECT_WORLD_PATH_UNAVAILABLE';
 export const DEFAULT_ZEROTIER_NETWORK_ID = 'e3918db4832a3056';
 // Provisional budget: an unavailable optional overlay route must not make
@@ -890,13 +890,11 @@ export class WorldConnector {
 			await destination.getManifest( { signal } );
 			throwIfAborted( signal );
 			invariant( matchingPortalAgreement( this.worldId, portal, destination.manifest ), 'Destination world has not agreed to this portal route and scale' );
-			const previewAssets = await destination.preload( { through: 'portal-preview', signal } );
-			throwIfAborted( signal );
-			const portalView = onPortalView ? await onPortalView( { connector: destination, assets: previewAssets, signal } ) : null;
-			throwIfAborted( signal );
 			const assets = await destination.preload( { through: 'visible', signal } );
 			throwIfAborted( signal );
-			return { connector: destination, manifest: destination.manifest, assets, portalViewAssetIDs: new Set( previewAssets.keys() ), portalView };
+			const portalView = onPortalView ? await onPortalView( { connector: destination, assets, signal } ) : null;
+			throwIfAborted( signal );
+			return { connector: destination, manifest: destination.manifest, assets, portalViewAssetIDs: new Set( assets.keys() ), portalView };
 		} catch ( error ) {
 			destination.close();
 			throw error;
@@ -1391,10 +1389,10 @@ export function validateWorldObjects( objects, assets ) {
 	invariant( Array.isArray( objects ) && objects.length <= 10000, 'World manifest has an invalid object list' );
 	const ids = new Set();
 	for ( const object of objects ) {
+		invariant( object && Object.keys( object ).every( key => [ 'id', 'kind', 'label', 'assetId', 'priority', 'streamingBounds', 'transform', 'scale', 'collision', 'lods' ].includes( key ) ), 'World manifest contains an unsupported object field' );
 		invariant( object && typeof object.id === 'string' && /^elsemesh-object:[\w.-]{1,128}$/.test( object.id ) && ! ids.has( object.id ), 'World manifest has an invalid or duplicate object ID' );
-		invariant( object.replacesObjectId === undefined || typeof object.replacesObjectId === 'string' && /^elsemesh-object:[\w.-]{1,128}$/.test( object.replacesObjectId ) && object.replacesObjectId !== object.id, `World object ${object.id} has an invalid replacement reference` );
 		ids.add( object.id );
-		invariant( object?.priority === undefined || [ 'portal-preview', 'visible', 'nearby', 'background' ].includes( object.priority ), `World object ${object.id || '(unknown)'} has an invalid streaming priority` );
+		invariant( object?.priority === undefined || [ 'visible', 'nearby', 'background' ].includes( object.priority ), `World object ${object.id || '(unknown)'} has an invalid streaming priority` );
 		if ( object?.streamingBounds !== undefined ) {
 			const bounds = object.streamingBounds;
 			invariant( bounds && validVector( bounds.center ) && bounds.center.every( ( value ) => Math.abs( value ) <= 10000 ) && Number.isFinite( bounds.radius ) && bounds.radius > 0 && bounds.radius <= 10000, `World object ${object.id || '(unknown)'} has invalid streaming bounds` );
@@ -1411,13 +1409,6 @@ export function validateWorldObjects( objects, assets ) {
 		const heightfield = collision.shape === 'heightfield' && Number.isInteger( collision.columns ) && Number.isInteger( collision.rows ) && collision.columns >= 2 && collision.rows >= 2 && collision.columns <= 4097 && collision.rows <= 4097 && collision.columns * collision.rows <= 4194304 && collision.walkable === true && collision.solid === true;
 		const compound = collision.shape === 'compound' && isValidWorldCollisionCompound( collision, object.scale || [ 1, 1, 1 ] );
 		invariant( box || heightfield || compound, `World object ${object.id || '(unknown)'} has invalid collision bounds` );
-	}
-	const objectByID = new Map( objects.map( ( object ) => [ object.id, object ] ) );
-	const replacedIDs = new Set();
-	for ( const object of objects ) if ( object.replacesObjectId ) {
-		const replaced = objectByID.get( object.replacesObjectId );
-		invariant( replaced && replaced.priority === 'portal-preview' && object.priority !== 'portal-preview' && replaced.collision?.enabled !== true && ! replacedIDs.has( replaced.id ), `World object ${object.id} has an invalid preview replacement` );
-		replacedIDs.add( replaced.id );
 	}
 	return ids;
 }
@@ -1447,14 +1438,14 @@ export function validateWorldComponents( components = [], rules, ids = new Set()
 	invariant( Array.isArray( components ) && components.length <= 128, 'World manifest has an invalid component list' );
 	const assetRefs = new Map( assets.map( asset => [ asset.id, asset ] ) );
 	for ( const component of components ) {
-		invariant( component && typeof component === 'object' && ! Array.isArray( component ) && Object.keys( component ).every( key => [ 'id', 'type', 'priority', 'streamingBounds', 'assets', 'data' ].includes( key ) ) && typeof component.id === 'string' && /^elsemesh-component:[\w.-]{1,128}$/.test( component.id ) && ! ids.has( component.id ) && typeof component.type === 'string' && /^elsemesh\.[a-z0-9.-]+\/\d+$/.test( component.type ) && ( component.priority === undefined || [ 'portal-preview', 'visible', 'nearby', 'background' ].includes( component.priority ) ) && Array.isArray( component.assets ) && component.assets.length <= 256 && component.data && typeof component.data === 'object' && ! Array.isArray( component.data ) && Object.keys( component.data ).every( key => ! [ 'id', 'type', 'priority', 'streamingBounds', 'assets', 'data' ].includes( key ) ) && JSON.stringify( component.data ).length <= 64 * 1024, 'World manifest contains an invalid or duplicate component envelope' );
+		invariant( component && typeof component === 'object' && ! Array.isArray( component ) && Object.keys( component ).every( key => [ 'id', 'type', 'priority', 'streamingBounds', 'assets', 'data' ].includes( key ) ) && typeof component.id === 'string' && /^elsemesh-component:[\w.-]{1,128}$/.test( component.id ) && ! ids.has( component.id ) && typeof component.type === 'string' && /^elsemesh\.[a-z0-9.-]+\/\d+$/.test( component.type ) && ( component.priority === undefined || [ 'visible', 'nearby', 'background' ].includes( component.priority ) ) && Array.isArray( component.assets ) && component.assets.length <= 256 && component.data && typeof component.data === 'object' && ! Array.isArray( component.data ) && Object.keys( component.data ).every( key => ! [ 'id', 'type', 'priority', 'streamingBounds', 'assets', 'data' ].includes( key ) ) && JSON.stringify( component.data ).length <= 64 * 1024, 'World manifest contains an invalid or duplicate component envelope' );
 		if ( component.streamingBounds !== undefined ) invariant( validComponentStreamingBounds( component.streamingBounds ), `World component ${component.id} has invalid streaming bounds` );
 		invariant( rules.requiredFeatures?.includes( component.type ), `World component ${component.type} is missing from requiredFeatures` );
 		const componentAssetIDs = new Set();
 		for ( const reference of component.assets ) {
 			invariant( reference && typeof reference === 'object' && ! Array.isArray( reference ) && Object.keys( reference ).length === 2 && Object.keys( reference ).every( key => [ 'assetId', 'kind' ].includes( key ) ) && /^sha256:[0-9a-f]{64}$/.test( reference.assetId || '' ) && typeof reference.kind === 'string' && /^[a-z0-9][a-z0-9./-]{0,63}$/.test( reference.kind ) && ! componentAssetIDs.has( reference.assetId ), `World component ${component.id} has an invalid asset declaration` );
 			const asset = assetRefs.get( reference.assetId );
-			invariant( asset?.kind === reference.kind && asset.priority === ( component.priority || 'portal-preview' ) && asset.bytes > 0, `World component ${component.id} has an invalid component asset reference` );
+			invariant( asset?.kind === reference.kind && asset.priority === ( component.priority || 'visible' ) && asset.bytes > 0, `World component ${component.id} has an invalid component asset reference` );
 			componentAssetIDs.add( reference.assetId );
 		}
 		ids.add( component.id );
@@ -1724,6 +1715,8 @@ function waitWithAbort( promise, signal ) {
 
 export async function verifySignedWorldManifest( document, { loadWorldProviders = null } = {} ) {
 	await verifySignedDocument( document, 'elsemesh.world/1' );
+	// Signed manifests are validated as authored. This pre-publication schema
+	// contract has no portal-preview compatibility adapter.
 	const manifest = document.payload;
 	invariant( manifest.protocol === 'elsemesh.world/1' && isWorldID( manifest.worldId ) && manifest.ownerPeerId === document.signer, 'Signed world manifest identity is invalid' );
 	const contentDelivery = manifest.contentDelivery ?? 'private';
@@ -1764,7 +1757,7 @@ export function validateWorldAssets( assets, contentDelivery = 'private' ) {
 			&& /^sha256:[0-9a-f]{64}$/.test( asset.id || '' ) && ! seen.has( asset.id )
 			&& Number.isSafeInteger( asset.bytes ) && asset.bytes >= 0 && asset.bytes <= MAX_ASSET_BYTES
 			&& typeof asset.kind === 'string' && /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind )
-			&& [ 'portal-preview', 'visible', 'nearby', 'background' ].includes( asset.priority )
+			&& [ 'visible', 'nearby', 'background' ].includes( asset.priority )
 			&& ( asset.cdnURL === undefined || isValidWorldAssetCDNURL( asset.cdnURL, asset.id ) ), 'World manifest contains an invalid asset reference' );
 		seen.add( asset.id );
 		invariant( contentDelivery !== 'private' || asset.cdnURL === undefined, 'Private asset delivery cannot declare public CDN assets' );

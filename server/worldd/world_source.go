@@ -265,7 +265,7 @@ func validateWorldSourceRuleFields(fields map[string]json.RawMessage) error {
 func worldSourceAssets(directory string, source worldSourceDocument) ([]assetRef, error) {
 	assetsDir := filepath.Join(directory, "assets")
 	assets := make(map[string]assetRef)
-	priorityRank := map[string]int{"portal-preview": 0, "visible": 1, "nearby": 2, "background": 3}
+	priorityRank := map[string]int{"visible": 0, "nearby": 1, "background": 2}
 	add := func(id, kind, priority string, allowPriorityUpgrade bool) error {
 		if !assetIDPattern.MatchString(id) {
 			return fmt.Errorf("invalid or missing asset ID %q", id)
@@ -314,7 +314,7 @@ func worldSourceAssets(directory string, source worldSourceDocument) ([]assetRef
 	for _, component := range source.Components {
 		priority := component.Priority
 		if priority == "" {
-			priority = "portal-preview"
+			priority = "visible"
 		}
 		for _, reference := range component.Assets {
 			if err := add(reference.AssetID, reference.Kind, priority, false); err != nil {

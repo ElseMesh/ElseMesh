@@ -33,7 +33,7 @@ Portal and invitation-code entry are alternative arrival routes, each
 subject to the destination owner's capacity, access, avatar/vehicle
 complexity and moderation rules. A public portal can admit without an
 invitation, but a portal link cannot bypass an invitation-gated world.
-A portal preview is read-only and never creates destination presence.
+A portal view is read-only and never creates destination presence.
 
 After a successful crossing, the client opens new destination presence
 and attempts to leave the source. If leave is lost, source presence

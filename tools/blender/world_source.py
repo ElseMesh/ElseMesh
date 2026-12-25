@@ -39,6 +39,13 @@ def validate(source):
             or not isinstance(rules.get("spawnRadius"), (int, float)) or isinstance(rules.get("spawnRadius"), bool)
             or not math.isfinite(rules["spawnRadius"]) or not 0 <= rules["spawnRadius"] <= 100):
         raise ValueError("rules must define maxVisitors (1-128) and spawnRadius (0-100 meters)")
+    if "elsemesh.portal-preview-static/1" in rules.get("requiredFeatures", []):
+        raise ValueError("retired portal-preview feature is not supported")
+    for record in source["objects"]:
+        if not isinstance(record, dict):
+            raise ValueError("world object must be an object")
+        if record.get("priority") == "portal-preview" or "replacesObjectId" in record:
+            raise ValueError("retired portal-preview object fields are not supported")
     hosts = source.get("hosts", [])
     if not isinstance(hosts, list) or len(hosts) > 256:
         raise ValueError("hosts must be an array of at most 256 grants")

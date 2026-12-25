@@ -33,6 +33,7 @@
 
 ## Shared-file commits
 
+- For multi-step tasks, make regular checkpoint commits as coherent, file-specific groups after relevant checks pass; do not defer all commit work until the end. Keep each checkpoint scoped to the active goal and exclude generated assets, source media, and secrets unless explicitly requested.
 - Keep commits focused on the active goal. A change being important or commit-worthy for another goal does not make it part of the current goal.
 - If a shared file contains an edit required by the active goal alongside another agent's edit, do not discard or split that other edit just to make the commit appear single-purpose. Commit the shared file and describe both edits in the commit message.
 - Leave files unrelated to the active goal untouched. Commit work when that work shares a file the active goal already needs to change.

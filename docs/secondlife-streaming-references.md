@@ -38,8 +38,7 @@ ElseMesh source code depends on them.
 
 The useful browser-side patterns are:
 
-- maintain explicit bootstrap, visible, nearby, portal-preview, and background
-  work classes;
+- maintain explicit bootstrap, visible, nearby, and background work classes;
 - compute priority from camera visibility and projected size, then update it as
   the camera or player moves;
 - cancel stale requests and avoid allowing low-priority work to occupy the

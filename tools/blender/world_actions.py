@@ -35,7 +35,7 @@ PORTAL_ID = re.compile(r"^elsemesh-portal:[\w.-]{1,128}$")
 ASSET_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 OBJECT_FIELDS = {"label", "assetId", "lods", "priority", "streamingBounds", "transform", "scale", "collision"}
 PORTAL_FIELDS = {"destinationWorldId", "destinationPeerId", "destinationGateway", "entry", "exit", "openView", "enabled", "visual", "back"}
-PRIORITIES = {"portal-preview", "visible", "nearby", "background"}
+PRIORITIES = {"visible", "nearby", "background"}
 MESH_SHAPES = {"box", "cylinder", "uv-sphere"}
 MESH_MATERIALS = {"wood", "stone", "paint", "metal"}
 PENDING_ASSET_ID = "sha256:" + "0" * 64
@@ -73,6 +73,8 @@ def validate_source(source):
             or isinstance(rules.get("maxVisitors"), bool) or not 1 <= rules["maxVisitors"] <= 128
             or not finite_number(rules.get("spawnRadius")) or not 0 <= rules["spawnRadius"] <= 100):
         raise ValueError("source must define maxVisitors (1-128) and spawnRadius (0-100 meters)")
+    if isinstance(rules.get("requiredFeatures"), list) and "elsemesh.portal-preview-static/1" in rules["requiredFeatures"]:
+        raise ValueError("retired portal-preview feature is not supported")
     if not isinstance(source.get("objects"), list) or not isinstance(source.get("portals"), list):
         raise ValueError("source objects and portals must be arrays")
     seen = set()
@@ -80,7 +82,7 @@ def validate_source(source):
         if not isinstance(record, dict) or not isinstance(record.get("id"), str) or not OBJECT_ID.fullmatch(record["id"]) or record["id"] in seen:
             raise ValueError("invalid or duplicate object ID")
         require_keys(record, {"id", "kind", "label", "assetId", "transform", "scale", "collision"},
-                     {"id", "kind", "label", "assetId", "lods", "priority", "streamingBounds", "transform", "scale", "collision", "replacesObjectId"}, "source object")
+                     {"id", "kind", "label", "assetId", "lods", "priority", "streamingBounds", "transform", "scale", "collision"}, "source object")
         seen.add(record["id"])
         if not isinstance(record["label"], str) or len(record["label"]) > 160:
             raise ValueError("object label must be a string no longer than 160 characters")

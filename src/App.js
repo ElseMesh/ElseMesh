@@ -79,7 +79,7 @@ import { updateWorldPackageLOD, appendWorldPackageAssets, createWorldPackageRoot
 import { createBundledWorldAssetConnector, loadWorldComponentAssets } from './network/WorldComponentAssets.js';
 import { createWorldBehaviorExtensions, dispatchLatestWorldBehaviorExtensionEvent, dispatchWorldBehaviorExtensionEvent, dispatchWorldInputExtensionEvent, dispatchWorldBehaviorHooks, resolveWorldAmbientAudioGains, WORLD_EXTENSION_EVENT_ACTIVATED, WORLD_EXTENSION_EVENT_FRAME } from './network/WorldBehaviorRegistry.js';
 import { hasWorldEntryCoarseCoverage as hasEntryWorldCoarseCoverage, isVegetationWorldComponent, selectWorldComponentsForConnectorView, selectWorldEntryComponentsForConnectorView, selectWorldObjectsForConnectorView, selectWorldObjectsForView, transformBoundsCenter } from './network/WorldStreaming.js';
-import { portalRouteFromPosition, crossedPortalPlane, mapPortalPlayerState, mapPortalVehicleState, mapPortalPosition } from './network/PortalHandoff.js';
+import { portalRouteFromPosition, crossedPortalPlane, mapPortalCamera, mapPortalPlayerState, mapPortalVehicleState, mapPortalPosition } from './network/PortalHandoff.js';
 import { portalAudioProximityGain } from './network/PortalAudio.js';
 import { matchingPortalAgreement } from './network/PortalAgreement.js';
 import { vehiclePolicy } from './network/WorldRules.js';
@@ -1939,6 +1939,25 @@ export class App {
 		// Player movement still uses the hosted collision guard and stays closed on unknown cells.
 	}
 
+	streamPortalViewObjects( preparation, mappedCamera ) {
+		if ( ! preparation?.root || ! preparation.connector || preparation.portalStreamPending || performance.now() - ( preparation.lastPortalStreamAt || 0 ) < 400 ) return;
+		const { root, connector } = preparation;
+		const loaded = root.userData.worldPackage?.loadedObjects || new Set();
+		const visible = selectWorldObjectsForView( connector.manifest, mappedCamera, { maxDistance: 500 } );
+		const missing = visible.filter( object => object.assetId && ! loaded.has( object.id ) );
+		if ( ! missing.length ) return;
+		const assetIDs = [ ...new Set( missing.map( object => object.assetId ) ) ];
+		const viewPriorityByAsset = worldViewPriorityByAsset( visible, [], mappedCamera );
+		const signal = preparation.controller?.signal;
+		preparation.portalStreamPending = true;
+		preparation.lastPortalStreamAt = performance.now();
+		connector.preload( { assetIDs, viewPriorityByAsset, signal } ).then( assets =>
+			appendWorldPackageAssets( connector, root, assets, { signal, objectIDs: missing.map( object => object.id ) } )
+		).catch( error => {
+			if ( error?.name !== 'AbortError' ) console.warn( 'Could not stream destination assets visible through portal', error );
+		} ).finally( () => { preparation.portalStreamPending = false; } );
+	}
+
 	updateWorldStreaming() {
 
 		const connector = this.worldConnector, root = this.linkedWorldRoot;
@@ -2018,7 +2037,7 @@ export class App {
 		const wantedComponentIDs = new Set( components.map( ( component ) => component.id ) );
 		this.updateWorldCoarseCoverage( connector, root, state );
 		const assetPriorities = new Map( connector.manifest.assets.map( ( asset ) => [ asset.id, asset.priority ] ) );
-		const rank = { 'portal-preview': 0, visible: 1, nearby: 2, background: 3 };
+		const rank = { visible: 0, nearby: 1, background: 2 };
 		const wantedRank = objects.reduce( ( best, object ) => Math.min( best, rank[ object.priority || assetPriorities.get( object.assetId ) ] ?? 1 ), Infinity );
 		const componentRank = components.reduce( ( best, component ) => Math.min( best, rank[ component.priority || assetPriorities.get( component.placementAssetId ) || assetPriorities.get( component.modelAssetId ) || assetPriorities.get( component.beds?.[ 0 ]?.assetId ) ] ?? 1 ), Infinity );
 		const loadRank = Math.min( wantedRank, componentRank );
@@ -2160,7 +2179,7 @@ export class App {
 				preparation.portalAssets = assets;
 				const root = await loadWorldPackage( destination, { assets, signal, materialContext: this.worldVillageMaterialContext } );
 				if ( signal.aborted ) { disposeWorldPackage( root ); return null; }
-				await this.installWorldComponents( root, destination, componentsThroughPriority( destination, 'portal-preview', this.vegetationEnabled ) );
+				await this.installWorldComponents( root, destination, componentsThroughPriority( destination, 'visible', this.vegetationEnabled ) );
 				root.name = `hosted-world:${portal.destinationWorldId}`;
 				Object.assign( preparation, { connector: destination, root } );
 				return { root };
@@ -2199,6 +2218,8 @@ export class App {
 			if ( this.portalViewId !== portalKey ) this.clearPortalView();
 			this.portalViewId = portalKey;
 			this.portalView.setTarget( preparation.root, portal );
+			mapPortalCamera( this.camera, this.portalView.camera, portal.entry, portal.exit, portal.scaleRatio );
+			this.streamPortalViewObjects( preparation, this.portalView.camera );
 		} else {
 			this.clearPortalView();
 		}
@@ -2769,9 +2790,9 @@ function componentAssetIDs( component ) {
 }
 
 function componentsThroughPriority( connector, through, vegetationEnabled ) {
-	const ranks = { 'portal-preview': 0, visible: 1, nearby: 2, background: 3 };
+	const ranks = { visible: 0, nearby: 1, background: 2 };
 	const end = ranks[ through ];
 	return new Set( ( connector.manifest.components || [] )
-		.filter( ( component ) => ( vegetationEnabled || ! isVegetationWorldComponent( component ) ) && ( ranks[ component.priority || ( component.assets?.length ? 'portal-preview' : 'visible' ) ] ?? 1 ) <= end )
+		.filter( ( component ) => ( vegetationEnabled || ! isVegetationWorldComponent( component ) ) && ( ranks[ component.priority || 'visible' ] ?? 0 ) <= end )
 		.map( ( component ) => component.id ) );
 }

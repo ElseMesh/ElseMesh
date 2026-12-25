@@ -1,7 +1,7 @@
 import { Frustum, Matrix4, Sphere, Vector3 } from '../engine/index.js';
 import { worldComponentDescriptor } from './WorldComponentRegistry.js';
 
-const VIEW_RANK = Object.freeze( { 'portal-preview': 0, visible: 1, nearby: 2, background: 3 } );
+const VIEW_RANK = Object.freeze( { visible: 0, nearby: 1, background: 2 } );
 export const MAX_ENTRY_STATIC_MODEL_COMPONENTS = 32;
 const _frustum = new Frustum();
 const _viewProjection = new Matrix4();
@@ -19,14 +19,9 @@ export function selectWorldObjectsForView( manifest, camera, { nearbyDistance = 
 	const cameraPosition = camera.position;
 	const priorities = new Map( manifest.assets.map( ( asset ) => [ asset.id, asset.priority ] ) );
 	const maxRank = VIEW_RANK[ maxPriority ] ?? VIEW_RANK.background;
-	const replacedPreviewIDs = new Set( ( manifest.objects || [] ).map( ( object ) => object.replacesObjectId ).filter( Boolean ) );
 	const selected = [];
 	for ( const object of manifest.objects || [] ) {
 		const priority = object.priority || priorities.get( object.assetId ) || 'visible';
-		// A portal-preview object with a higher-detail replacement is only a portal
-		// placeholder. Without a replacement, it is the world's actual representation
-		// (for example a compact cave mesh), so it must also load after crossing.
-		if ( priority === 'portal-preview' && replacedPreviewIDs.has( object.id ) ) continue;
 		if ( ( VIEW_RANK[ priority ] ?? VIEW_RANK.visible ) > maxRank ) continue;
 		const bounds = object.streamingBounds;
 		if ( ! bounds ) {
@@ -130,7 +125,7 @@ function worldComponentPriority( component, assets ) {
 		const priority = assets.get( reference.assetId );
 		if ( priority ) return priority;
 	}
-	return component.assets?.length ? 'portal-preview' : 'visible';
+	return 'visible';
 }
 
 export function isVegetationWorldComponent( component ) {

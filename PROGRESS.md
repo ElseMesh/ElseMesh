@@ -565,7 +565,7 @@ after entry.
   review.
 - Added `test/elsemesh-lod-package.mjs`: all 143 non-terrain object instances
   have a valid, geometry-reducing distance level, covering six shared asset
-  pairs. The only objects without LODs are the full and portal-preview terrain
+  pairs. The only objects without LODs are the full terrain and its low-detail placeholder
   representations. This CPU package check does not establish rendered LOD
   transitions or visual parity.
 - A multi-view Flip7 review started on Rebroad scrcpy's display-only virtual

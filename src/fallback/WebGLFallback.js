@@ -26,7 +26,6 @@ import { WebGLBoatAdapter } from './WebGLBoatAdapter.js';
 import { WebGLWaterQuery } from './WebGLWaterQuery.js';
 import { WebGLWakeSim, WEBGL_WAKE_READER_GLSL } from '../ocean/WebGLWakeSim.js';
 import { BoatSpray } from '../player/BoatSpray.js';
-import { hideReplacedWorldObjects } from './WebGLWorldObjectVisibility.js';
 import { webglLightingForTime } from './WebGLLighting.js';
 import { applyWebGLWorldMaterialGraphs } from './WebGLWorldMaterialGraphs.js';
 import { createWorldBehaviorExtensions, dispatchWorldInputExtensionEvent, dispatchWorldBehaviorHooks, resolveWorldAmbientAudioGains } from '../network/WorldBehaviorRegistry.js';
@@ -1863,7 +1862,6 @@ export class WebGLFallback {
 
 
 		}
-		hideReplacedWorldObjects( manifest.objects, this.hostedObjectRoots );
 		this.portals = ( manifest.portals || [] ).filter( portal => portal.enabled || portal.back?.enabled );
 		for ( const portal of this.portals ) this._addPortalMarker( portal );
 		this._collectManifestBlockers( manifest.objects || [] );
@@ -2426,7 +2424,6 @@ export class WebGLFallback {
 				}
 				loaded.add( object.id );
 			}
-			hideReplacedWorldObjects( connector.manifest?.objects || [], this.hostedObjectRoots );
 		} ).catch( error => {
 			console.warn( `WebGL hosted-world streaming failed for ${connector.worldId}`, error );
 		} ).finally( () => { this.hostedWorldStreaming = false; } );
@@ -2558,7 +2555,6 @@ export class WebGLFallback {
 			if ( this.connector !== connector || installed.has( component.id ) ) return;
 			const installedIDs = await this._installHostedBackendComponents( [ component ], manifest, assets );
 			for ( const id of installedIDs ) this.hostedSupportedComponents?.add( id );
-			hideReplacedWorldObjects( manifest.objects || [], this.hostedObjectRoots );
 			if ( connector.regionDiagnostics ) console.info( 'ElseMesh local-region component streamed:', JSON.stringify( { componentID: component.id, installed: installedIDs.has( component.id ) } ) );
 			this._updateHostedWebGLStatus();
 		} ).catch( error => {

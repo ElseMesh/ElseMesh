@@ -83,28 +83,29 @@ func (level *objectLOD) UnmarshalJSON(data []byte) error {
 }
 
 type worldObject struct {
-	LODs             []objectLOD      `json:"lods,omitempty"`
-	ID               string           `json:"id"`
-	Kind             string           `json:"kind"`
-	Label            string           `json:"label"`
-	AssetID          string           `json:"assetId"`
-	Priority         string           `json:"priority,omitempty"`
-	ReplacesObjectID string           `json:"replacesObjectId,omitempty"`
-	StreamingBounds  *streamingBounds `json:"streamingBounds,omitempty"`
-	Transform        transform        `json:"transform"`
-	Scale            vector3          `json:"scale"`
-	Collision        struct {
-		Shape       string              `json:"shape"`
-		Enabled     bool                `json:"enabled"`
-		Center      vector3             `json:"center"`
-		HalfExtents vector3             `json:"halfExtents"`
-		Boxes       []collisionBox      `json:"boxes,omitempty"`
-		Cylinders   []collisionCylinder `json:"cylinders,omitempty"`
-		Columns     uint32              `json:"columns"`
-		Rows        uint32              `json:"rows"`
-		Walkable    bool                `json:"walkable"`
-		Solid       bool                `json:"solid"`
-	} `json:"collision"`
+	LODs            []objectLOD          `json:"lods,omitempty"`
+	ID              string               `json:"id"`
+	Kind            string               `json:"kind"`
+	Label           string               `json:"label"`
+	AssetID         string               `json:"assetId"`
+	Priority        string               `json:"priority,omitempty"`
+	StreamingBounds *streamingBounds     `json:"streamingBounds,omitempty"`
+	Transform       transform            `json:"transform"`
+	Scale           vector3              `json:"scale"`
+	Collision       worldObjectCollision `json:"collision"`
+}
+
+type worldObjectCollision struct {
+	Shape       string              `json:"shape"`
+	Enabled     bool                `json:"enabled"`
+	Center      vector3             `json:"center"`
+	HalfExtents vector3             `json:"halfExtents"`
+	Boxes       []collisionBox      `json:"boxes,omitempty"`
+	Cylinders   []collisionCylinder `json:"cylinders,omitempty"`
+	Columns     uint32              `json:"columns"`
+	Rows        uint32              `json:"rows"`
+	Walkable    bool                `json:"walkable"`
+	Solid       bool                `json:"solid"`
 }
 
 type collisionBox struct {
@@ -228,6 +229,13 @@ func (object *worldObject) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	for key := range fields {
+		switch key {
+		case "id", "kind", "label", "assetId", "priority", "streamingBounds", "transform", "scale", "collision", "lods":
+		default:
+			return fmt.Errorf("unsupported world object field %q", key)
+		}
 	}
 	if raw, present := fields["lods"]; present && strings.TrimSpace(string(raw)) == "null" {
 		return errors.New("object LOD list cannot be null")
@@ -890,6 +898,9 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 		if len(feature) > 96 || !worldFeaturePattern.MatchString(feature) || seenFeatures[feature] {
 			return errors.New("invalid or duplicate required world feature")
 		}
+		if feature == "elsemesh.portal-preview-static/1" {
+			return errors.New("retired portal-preview feature; update the owner source before publishing")
+		}
 		seenFeatures[feature] = true
 	}
 	if len(manifest.Assets) > 10000 || len(manifest.Objects) > 10000 || len(manifest.Components) > 128 || len(manifest.Portals) > 1024 || len(manifest.Hosts) > 256 {
@@ -971,7 +982,7 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 			}
 			totalAssetBytes += asset.Bytes
 		}
-		if asset.Priority != "portal-preview" && asset.Priority != "visible" && asset.Priority != "nearby" && asset.Priority != "background" {
+		if asset.Priority != "visible" && asset.Priority != "nearby" && asset.Priority != "background" {
 			return fmt.Errorf("invalid priority for asset %s", asset.ID)
 		}
 		if asset.CDNURL != "" && !validWorldAssetCDNURL(asset.CDNURL, asset.ID) {
@@ -1024,7 +1035,7 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 				return errors.New("object quaternion must be normalized and collision-free")
 			}
 		}
-		if object.Priority != "" && object.Priority != "portal-preview" && object.Priority != "visible" && object.Priority != "nearby" && object.Priority != "background" {
+		if object.Priority != "" && object.Priority != "visible" && object.Priority != "nearby" && object.Priority != "background" {
 			return errors.New("invalid object streaming priority")
 		}
 		if bounds := object.StreamingBounds; bounds != nil {
@@ -1105,21 +1116,6 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 			}
 		}
 		seenObjects[object.ID] = true
-	}
-	objectByID := make(map[string]worldObject, len(manifest.Objects))
-	for _, object := range manifest.Objects {
-		objectByID[object.ID] = object
-	}
-	replacedObjects := make(map[string]bool)
-	for _, object := range manifest.Objects {
-		if object.ReplacesObjectID == "" {
-			continue
-		}
-		preview, exists := objectByID[object.ReplacesObjectID]
-		if !exists || preview.Priority != "portal-preview" || object.Priority == "portal-preview" || preview.Collision.Enabled || replacedObjects[preview.ID] {
-			return fmt.Errorf("invalid preview replacement on world object %q", object.ID)
-		}
-		replacedObjects[preview.ID] = true
 	}
 	seenPortals := make(map[string]bool, len(manifest.Portals))
 	for _, p := range manifest.Portals {
@@ -1206,7 +1202,7 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 		}
 		priority := component.Priority
 		if priority == "" {
-			priority = "portal-preview"
+			priority = "visible"
 		}
 		seenComponentAssets := make(map[string]bool, len(component.Assets))
 		for _, reference := range component.Assets {
@@ -1245,7 +1241,7 @@ func vector3OutOfBounds(vector vector3, limit float64) bool {
 }
 
 func validWorldPriority(priority string) bool {
-	return priority == "portal-preview" || priority == "visible" || priority == "nearby" || priority == "background"
+	return priority == "visible" || priority == "nearby" || priority == "background"
 }
 
 func validUnitQuaternion(rotation *vector4) bool {

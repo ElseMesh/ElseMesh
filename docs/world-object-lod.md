@@ -166,7 +166,7 @@ bias that recovers when rendering headroom returns. Preserve full close-range
 Flip7 quality with sufficient headroom. Explicitly update before scene traversal.
 `MeshRenderer.onBeforeRender` is invoked only on eligible visible meshes, so a
 hidden child cannot use it to reactivate itself and groups cannot select levels
-there. Portal previews must use `WorldPortalView`'s mapped destination camera and
+there. Portal views must use `WorldPortalView`'s mapped destination camera and
 256 by 512 target, rather than the main camera or player position.
 
 ### Detail selection rule
@@ -249,7 +249,7 @@ generated from the full-detail village GLB with
 checks that all trusted village material roles, vertex tint and `_ELSEMESH_VDATA`
 survive. It reduces this object from 137,888 to 48,260 triangles (65%) and from
 14.3 MB to 7.5 MB. The base GLB remains the collision source and full-detail
-visual. The moored lobster boat's portal-preview GLB also declares one lower-
+visual. The moored lobster boat's visible GLB also declares one lower-
 detail level at the same projected-size threshold. Its Blender 4.3.2 variant
 preserves all 12 material assignments, vertex colors and UVs, reducing it from
 46,845 to 16,395 triangles (65%) and from 2.55 MB to 1.26 MB. The base GLB

@@ -176,7 +176,7 @@ identity before admitting gameplay presence. A plain world URL or a route
 record cannot unlock content. Signed portal admission is implemented in source:
 the destination verifies the source-session grant, reciprocal route, owner pin,
 and fresh browser-key proof before admitting the visitor. Production handoff
-verification remains outstanding, so portal previews and crossings still need
+verification remains outstanding, so portal views and crossings still need
 live end-to-end verification. See the [wire contract](world-network-protocol.md#invitation-admission-and-launch-grants)
 and [trusted-neighbor identity introduction](world-network-protocol.md#trusted-neighbor-identity-introduction).
 

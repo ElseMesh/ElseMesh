@@ -390,21 +390,21 @@ func validateRegionProviderSelection(zones []regionProviderSelectionZone, author
 		if len(zone.RegionIDs) == 0 || len(zone.RegionIDs) > 128 {
 			return nil, fmt.Errorf("spatial selection zone %d has an invalid region ID list", index)
 		}
-		if zone.Importance != "background" && zone.Importance != "nearby" && zone.Importance != "portal-preview" {
+		if zone.Importance != "background" && zone.Importance != "nearby" && zone.Importance != "visible" {
 			return nil, fmt.Errorf("spatial selection zone %d has an invalid importance", index)
 		}
 		if !finiteRegionNumber(zone.PrefetchDistanceMeters) || zone.PrefetchDistanceMeters < 0 || zone.PrefetchDistanceMeters > 10000 {
 			return nil, fmt.Errorf("spatial selection zone %d has an invalid prefetch distance", index)
 		}
 		if zone.AlwaysSelected {
-			if zone.Bounds != nil || zone.PortalID != "" || zone.PrefetchDistanceMeters != 0 || zone.Importance == "portal-preview" {
-				return nil, fmt.Errorf("always-selected zone %d cannot have bounds, a portal, a prefetch distance, or portal-preview importance", index)
+			if zone.Bounds != nil || zone.PortalID != "" || zone.PrefetchDistanceMeters != 0 {
+				return nil, fmt.Errorf("always-selected zone %d cannot have bounds, a portal, or a prefetch distance", index)
 			}
 		} else if zone.PortalID != "" {
-			if !portalIDPattern.MatchString(zone.PortalID) || zone.Bounds != nil || zone.PrefetchDistanceMeters <= 0 || zone.Importance != "portal-preview" {
+			if !portalIDPattern.MatchString(zone.PortalID) || zone.Bounds != nil || zone.PrefetchDistanceMeters <= 0 || zone.Importance != "visible" {
 				return nil, fmt.Errorf("portal selection zone %d must reference one portal and have a positive prefetch distance", index)
 			}
-		} else if zone.Bounds == nil || zone.PrefetchDistanceMeters <= 0 || zone.Importance == "portal-preview" {
+		} else if zone.Bounds == nil || zone.PrefetchDistanceMeters <= 0 {
 			return nil, fmt.Errorf("spatial selection zone %d requires bounds and a positive prefetch distance", index)
 		}
 		if zone.Bounds != nil {
@@ -531,14 +531,12 @@ func distanceToRegionSelectionBounds(position []float64, bounds *regionProviderS
 
 func importanceRank(value string) int {
 	switch value {
-	case "portal-preview":
-		return 1
 	case "visible":
-		return 2
+		return 1
 	case "nearby":
-		return 3
+		return 2
 	case "background":
-		return 4
+		return 3
 	default:
 		return 5
 	}

@@ -950,16 +950,10 @@
         "priority": {
           "type": "string",
           "enum": [
-            "portal-preview",
             "visible",
             "nearby",
             "background"
           ]
-        },
-        "replacesObjectId": {
-          "type": "string",
-          "pattern": "^elsemesh-object:[\\w.-]{1,128}$",
-          "description": "A higher-detail object that replaces a non-colliding portal-preview object after its asset loads."
         }
       },
       "additionalProperties": true,
@@ -1053,7 +1047,6 @@
         },
         "priority": {
           "enum": [
-            "portal-preview",
             "visible",
             "nearby",
             "background"

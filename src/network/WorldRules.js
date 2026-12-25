@@ -7,7 +7,6 @@ export const SUPPORTED_WORLD_FEATURES = new Set( [
 	'elsemesh.static-glb-emissive-strength/1',
 	'elsemesh.portal-handoff/1',
 	'elsemesh.portal-two-sided/1',
-	'elsemesh.portal-preview-static/1',
 	'elsemesh.static-glb-quaternion/1',
 	'elsemesh.water-body/1',
 	'elsemesh.ambient-audio/1',
@@ -26,6 +25,7 @@ const AVATAR_PROFILE_ID = /^elsemesh\.avatar\.[a-z0-9.-]+\/\d+$/;
 
 export function validateWorldRequirements( manifest ) {
 	const rules = manifest?.rules;
+	if ( rules?.requiredFeatures?.includes( 'elsemesh.portal-preview-static/1' ) ) throw new Error( 'World requires retired portal-preview behavior; its owner must update and republish the source' );
 	if ( ! rules || ! Number.isFinite( rules.gravity ) || rules.gravity < 0.2 || rules.gravity > 2 || ! Number.isInteger( rules.avatarComplexity ) || rules.avatarComplexity < 1 || rules.avatarComplexity > 100000 || ! SUPPORTED_PHYSICS_PROFILES.has( rules.physicsProfile ) ) {
 		throw new Error( 'World manifest contains invalid runtime rules' );
 	}

@@ -133,12 +133,6 @@ export async function appendWorldPackageAssets( connector, root, assets, { signa
 		if ( object.lods?.length ) installObjectLOD( connector, root, instance, object );
 		state.loadedObjects.add( object.id );
 		indexPackageObjectByAsset( state, object );
-		if ( object.replacesObjectId ) {
-			const replaced = root.children.find( ( child ) => child.userData.worldObjectId === object.replacesObjectId );
-			if ( replaced ) replaced.visible = false;
-		}
-		if ( object.priority === 'portal-preview' && objectRecords.some( ( replacement ) => replacement.replacesObjectId === object.id && state.loadedObjects.has( replacement.id ) ) ) instance.visible = false;
-
 	}
 	return root;
 
@@ -654,15 +648,15 @@ function addPortalFrames( root, portals ) {
 }
 
 export function cloneWorldPackageAssets( root, connector, assetIDs ) {
-	const preview = new Group();
-	preview.name = `${root.name}:portal-preview`;
-	if ( ! assetIDs?.size ) return preview;
+	const viewRoot = new Group();
+	viewRoot.name = `${root.name}:portal-view-assets`;
+	if ( ! assetIDs?.size ) return viewRoot;
 	const objectAssets = new Map( connector.manifest.objects.map( ( object ) => [ object.id, object.assetId ] ) );
 	for ( const child of root.children ) {
 		const objectId = child.userData.worldObjectId;
-		if ( assetIDs.has( objectAssets.get( objectId ) ) ) preview.add( child.clone( true ) );
+		if ( assetIDs.has( objectAssets.get( objectId ) ) ) viewRoot.add( child.clone( true ) );
 	}
-	return preview;
+	return viewRoot;
 }
 
 function addWorldObjectCompoundCollision( object, colliders ) {

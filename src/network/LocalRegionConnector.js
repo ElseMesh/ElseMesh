@@ -44,7 +44,7 @@ const LOCAL_REGION_CELL_QUERY_LIMIT = 4096;
 const LOCAL_REGION_CELL_BATCH_LIMIT = 32;
 const LOCAL_REGION_CATALOG_BATCH_LIMIT = 128;
 const MAX_LOCAL_REGION_PREVIEW_LAYERS = 16;
-const LOCAL_REGION_CACHE_PRIORITY_RANK = Object.freeze( { 'portal-preview': 1, visible: 2, nearby: 3, background: 4 } );
+const LOCAL_REGION_CACHE_PRIORITY_RANK = Object.freeze( { visible: 1, nearby: 2, background: 3 } );
 const EMPTY_GLB = createEmptyGlb();
 const EXTERNAL_TEXTURE_ID = /^(?:sha256:[0-9a-f]{64}|source:[A-Za-z0-9_-]{1,2040})$/;
 const LOCAL_REGION_ETAG = /^\"(?:sha256-[0-9a-f]{64}|source:[A-Za-z0-9_-]{1,2040})\"$/;
@@ -497,7 +497,7 @@ export class LocalRegionConnector {
 		if ( selection.version <= this.regionSelectionVersion ) return;
 		const nextImportance = new Map();
 		for ( const region of selection.regions ) {
-			requireValue( region && typeof region.id === 'string' && region.id.length > 0 && region.id.length <= 256 && /^[A-Za-z0-9_.-]+$/.test( region.id ) && [ 'visible', 'portal-preview', 'nearby', 'background' ].includes( region.importance ) && ! nextImportance.has( region.id ), 'World sent an invalid or duplicate selected region' );
+			requireValue( region && typeof region.id === 'string' && region.id.length > 0 && region.id.length <= 256 && /^[A-Za-z0-9_.-]+$/.test( region.id ) && [ 'visible', 'nearby', 'background' ].includes( region.importance ) && ! nextImportance.has( region.id ), 'World sent an invalid or duplicate selected region' );
 			nextImportance.set( region.id, region.importance );
 		}
 		for ( const id of this.initialRegionIDs ) requireValue( nextImportance.has( id ), 'World region selection omitted an entry region' );
@@ -752,8 +752,7 @@ export class LocalRegionConnector {
 			const cellCoordinates = [ cell.x, cell.y, cell.z ];
 			const isStartupCell = startupCellKeys.has( cellKey );
 			const selectedImportance = sourceRegion.importance || this.regionSelectionByID.get( sourceRegion.id ) || 'nearby';
-			const priority = isStartupCell || purpose === 'view' || selectedImportance === 'visible' ? 'visible'
-				: selectedImportance === 'portal-preview' ? 'portal-preview' : selectedImportance;
+			const priority = isStartupCell || purpose === 'view' ? 'visible' : selectedImportance;
 			const staticModelSets = localRegionStaticModelSets( cell.source, {
 				regionID: sourceRegion.id,
 				cellSizeMeters: previewRegion.cellSizeMeters,

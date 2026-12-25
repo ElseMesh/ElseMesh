@@ -1608,8 +1608,9 @@ finding changes them.
 
 - 2026-11-04: isolated the WebGL terrain patch by capturing the hosted world
   with `noWater`; the pale geometry remained with the water scene disabled. The
-  manifest's full terrain replaces a `portal-preview` terrain. WebGL had loaded
-  both objects but did not hide the placeholder as WebGPU's package path does.
+  the full terrain object pointed to its low-detail placeholder through the
+  retired replacement field. WebGL had loaded both objects but did not hide
+  the placeholder as WebGPU's package path did.
   Added a post-load replacement visibility reconciliation to hosted WebGL
   object installation, plus a regression test for both arrival orders. The
   focused visibility test and WebGL backend test pass. A fresh

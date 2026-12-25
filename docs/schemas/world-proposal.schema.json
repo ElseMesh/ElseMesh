@@ -59,7 +59,7 @@
       "properties": {
         "label": { "type": "string", "maxLength": 160 },
         "assetId": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
-        "priority": { "enum": ["portal-preview", "visible", "nearby", "background"] },
+        "priority": { "enum": ["visible", "nearby", "background"] },
         "streamingBounds": { "$ref": "world-source.schema.json#/$defs/object/properties/streamingBounds" },
         "transform": { "$ref": "world-source.schema.json#/$defs/transform" },
         "scale": { "$ref": "world-source.schema.json#/$defs/vector3" },

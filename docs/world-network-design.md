@@ -87,7 +87,7 @@ provider's authorization scope server-side. The `worldd` runtime now supports
 a world-owned spatial selection policy in the private provider descriptor.
 Each bounded zone names only region IDs already inside that provider's
 authorized scope and assigns an importance such as `nearby` or
-`portal-preview`. `worldd` validates and pins this policy, then evaluates it
+`visible`. `worldd` validates and pins this policy, then evaluates it
 against the visitor's server-accepted pose, a two-second movement envelope,
 and proximity to an enabled signed portal. It sends a versioned snapshot of
 only that visitor's currently selected IDs and their importance, and only
@@ -518,8 +518,10 @@ world-local access, and a closed door stop expansion along that route. The
 door's own visible/collision content may be fetched so the visitor can interact
 with it, but content beyond it becomes eligible only after the authoritative
 door state makes passage traversable. Visual requests must also intersect the
-accepted view; signed portal previews use their separately bounded preview
-scope. A client-supplied region ID, cell coordinate, pose, or ignored-collider
+accepted view. The browser evaluates the destination world with its mapped
+portal camera; the destination worldd applies that world’s own signed
+manifest, access, and asset policy. A portal link does not authorize a
+neighbour to replicate or serve destination content. A client-supplied region ID, cell coordinate, pose, or ignored-collider
 list never establishes reachability. If the bounded search cannot establish a
 route, it returns no authorization for that route and leaves movement
 fail-closed.

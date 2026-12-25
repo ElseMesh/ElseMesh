@@ -64,7 +64,7 @@ function ownerConnectionOptions( connector ) {
 }
 
 // Entry admission is the first operation that registers a visitor. Asset loading
-// and portal previews never publish a visitor into a destination.
+// and portal views never publish a visitor into a destination.
 export class WorldPresenceSession {
  constructor({connector, parent, appearance = loadAppearance(), avatarOptionId = '', entryPointId = '',
   createConnector = options => new WorldConnector(options),

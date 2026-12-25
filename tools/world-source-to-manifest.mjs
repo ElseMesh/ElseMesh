@@ -55,13 +55,13 @@ async function main() {
 				assets.set( id, ref );
 			}
 			const priority = object.priority || 'visible';
-			if ( ! [ 'portal-preview', 'visible', 'nearby', 'background' ].includes( priority ) ) throw new Error( `Invalid stream priority on ${object.id}` );
-			const rank = [ 'portal-preview', 'visible', 'nearby', 'background' ];
+			if ( ! [ 'visible', 'nearby', 'background' ].includes( priority ) ) throw new Error( `Invalid stream priority on ${object.id}` );
+			const rank = [ 'visible', 'nearby', 'background' ];
 			if ( rank.indexOf( priority ) < rank.indexOf( ref.priority ) ) ref.priority = priority;
 		}
 	}
 	for ( const component of source.components || [] ) {
-		const priority = component.priority || 'portal-preview';
+		const priority = component.priority || 'visible';
 		for ( const { assetId: id, kind } of component.assets ) {
 			let ref = assets.get( id );
 			if ( ! ref ) {
@@ -129,7 +129,7 @@ async function main() {
 		...( source.entryPointActionLabel === undefined || source.entryPointActionLabel === '' ? {} : { entryPointActionLabel: source.entryPointActionLabel } ),
 		rules: { ...source.rules, styleGuide: source.styleGuide },
 		assets: [ ...assets.values() ],
-		objects: source.objects.map( ( { id, kind, label, assetId, priority, streamingBounds, transform, scale, collision, replacesObjectId, lods } ) => ( { id, kind, label, assetId, priority, streamingBounds, transform, scale, collision, replacesObjectId, lods } ) ),
+		objects: source.objects.map( ( { id, kind, label, assetId, priority, streamingBounds, transform, scale, collision, lods } ) => ( { id, kind, label, assetId, priority, streamingBounds, transform, scale, collision, lods } ) ),
 		components: source.components || [],
 		portals: source.portals,
 		hosts: ( source.hosts || [] ).map( ( grant ) => ( { ...grant, scopes: [ ...grant.scopes ] } ) ),

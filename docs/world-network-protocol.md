@@ -318,7 +318,7 @@ publisher writes a receipt after successful upload; `worldd` validates the
 receipt against its signed manifest and pinned provider revisions, then
 filters unlisted references. Deployed CDN delivery remains unverified.
 See the [shared CDN roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
-Portal previews now obtain a short-lived, source-owner-signed grant from the
+Portal views now obtain a short-lived, source-owner-signed grant from the
 visitor's active source presence before requesting destination content. The
 grant binds the visitor's browser-key fingerprint and exact reciprocal portal
 route. The destination accepts it only when its signed return route pins the
@@ -474,11 +474,11 @@ loopback provider.
 
 The selection policy is world-authored and private to `worldd`:
 bounded spatial zones map to IDs already present in the provider's authorized
-scope, with an importance such as `nearby` or `portal-preview`. A descriptor
+scope, with an importance such as `nearby` or `visible`. A descriptor
 change after startup is rejected; the daemon pins and validates the policy
 with the provider source revision. On each accepted presence update, `worldd`
 evaluates the visitor's authoritative pose and movement envelope against those
-zones. Portal-preview zones are bound to an enabled signed portal and activate
+zones. Portal-entry prefetch zones are bound to an enabled signed portal and activate
 only when the visitor is within the configured distance of its signed entry
 position. When the current selection changes, or the client has not
 acknowledged its version, the response carries a versioned snapshot of only
@@ -508,8 +508,8 @@ The provider's optional `spatialSelection` descriptor field has this shape:
       "prefetchDistanceMeters": 32
     },
     {
-      "regionIds": ["region-id-for-portal-preview"],
-      "importance": "portal-preview",
+      "regionIds": ["region-id-for-visible"],
+      "importance": "visible",
       "portalId": "portal-id-from-signed-world",
       "prefetchDistanceMeters": 45
     },
@@ -747,6 +747,29 @@ that delegate also needs `content-cache` to serve assets. Owner recovery takes
 priority over an active delegate. The delegate cannot sign a replacement world
 manifest, accept edits, or take over presence/simulation authority.
 
+Portal adjacency is never a hosting grant. A neighbouring world/worldd may
+replicate, cache or serve destination content only when that destination
+owner's signed manifest names that exact worldd PeerID with explicit,
+unexpired scopes. The existing grant names the node and `content-cache` or
+`failover-authority`; the current schema does not yet express per-asset/state
+scope, read-only versus interactive/write permission, storage or bandwidth
+budgets, privacy class, or a revocation list. Until that signed grant schema
+exists, only the currently implemented node scopes apply and there is no
+self-appointed neighbour failover. A portal client viewing content through
+the aperture is ordinary destination access under the destination's own
+authorization; it grants no extra storage or serving rights to the source
+world.
+
+Any future neighbour replica must retain the destination owner's signed
+manifest, content hashes, version and provenance. A delegated provider may
+serve only the unchanged destination-signed content; there is no legacy
+manifest adapter in the current pre-publication runtime. If an owner has old
+source, the owner migrates that source and signs a new manifest. Delegated service must
+be revocable and auditable, disclose stale/degraded state, enforce expiry and
+privacy, and define cache freshness/invalidation. Interactive state needs
+explicitly delegated write scope plus fencing and split-brain prevention; a
+read-only failover cannot accept gameplay writes or claim owner authority.
+
 Provider discovery currently orders an available owner first, active failover
 delegates second, and cache providers third. PeerID is the stable tie-break
 within each tier. The client can also accept up to eight explicit
@@ -759,9 +782,11 @@ topologically near.
 The requested design is for an owner to designate neighboring worlds as
 eligible replicas and publish an ordered preference list. A versioned signed
 redundancy policy should bind each rank to the neighbor world ID and its
-authorized hosting PeerID(s), required scopes, content revision/hash, and
-bounded failover conditions. Neighbor ranking should not itself grant hosting
-rights; explicit owner authorization and the existing scopes remain necessary.
+owner-approved hosting PeerID(s), per-asset/state and read/write scopes,
+content revision/hash, expiry/revocation, resource budgets, privacy limits,
+freshness/invalidation rules, and bounded failover conditions. Neighbor
+ranking or a portal link must never grant hosting rights; explicit destination
+owner authorization is required for every serving identity.
 Clients and directory selection should honor that order after owner failure,
 while still verifying the original owner's manifest and grants.
 
