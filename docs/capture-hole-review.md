@@ -18,10 +18,16 @@ bottom-cap decision.
 
 ## Workflow
 
-1. Run the Blender mesh audit in audit/review mode and open the local review
-   app with `npm run review:holes` from `tools/capture-importer/`.
-2. Select a GLB and matching audit JSON using the file picker or drag/drop.
-   LOD1 is selected when present; LOD0 is available for hero inspection.
+1. Run the Blender mesh audit in audit/review mode. From
+   `tools/capture-importer/`, start a package auto-load for the 4 m Sleeper:
+   `npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1`.
+   Use `--lod 0` for hero inspection. The package resolver reads `object.json`,
+   the selected `models/lod<N>.glb`, and the best matching
+   `qa/<run>/lod<N>-audit-*.json`.
+2. For repeat review, use `--allow-root DIR` and then select the package in the
+   page or open `/?package=ABSOLUTE_PACKAGE_PATH&lod=1`. Explicit input is
+   `--glb FILE --audit FILE`; the page also has visible labelled file controls,
+   drag/drop, reload-package, and a self-contained synthetic fixture.
 3. Inspect the ranked hole list and 3D context. Record semantic/topology
    answers, action, method, confidence, and an optional note. The UI shows
    unknown when the report lacks evidence; it does not infer a fact.
@@ -33,6 +39,9 @@ bottom-cap decision.
 ## MVP interaction requirements
 
 - Local static browser app; file picker and drag/drop for GLB plus audit JSON.
+  Package and explicit-file startup, allowlisted URL loading, and visible
+  labelled in-page inputs are supported. The server binds to loopback and
+  never exposes an arbitrary-path endpoint.
 - 3D orbit/pan/zoom, turntable, front/back/left/right/top/underside/portal/
   eye-level/balcony presets, scale ruler, 1.8 m person and 2.1 m doorway
   references, textured/unlit/wireframe/x-ray/boundary-only modes, and clipping

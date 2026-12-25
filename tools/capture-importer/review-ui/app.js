@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSyntheticAudit } from './synthetic-fixture.mjs';
 
 const $ = (id) => document.getElementById(id);
-const state = { glbs: [], audit: null, auditBytes: null, auditHash: null, object: null, scene: null, renderer: null, camera: null, controls: null, holes: [], decisions: new Map(), undo: [], selected: null, markerGroup: null, previewGroup: null, referenceGroup: null, clipping: null, viewMode: 'textured', preview: false, initialMaterials: new Map(), frame: 0 };
+const state = { glbs: [], audit: null, auditBytes: null, auditHash: null, object: null, scene: null, renderer: null, camera: null, controls: null, holes: [], decisions: new Map(), undo: [], selected: null, markerGroup: null, previewGroup: null, referenceGroup: null, clipping: null, viewMode: 'textured', preview: false, initialMaterials: new Map(), frame: 0, serverLoad: null, serverMeta: null };
 const viewport = $('viewport');
 let renderer, webglAvailable = true;
 try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false }); }
@@ -62,7 +63,7 @@ async function loadAudit(file) {
   const keyName = `elsemesh-hole-decisions:${$('objectId').value}:${state.auditHash}`;
   try { const saved = JSON.parse(localStorage.getItem(keyName) ?? '{}'); state.decisions = new Map((saved.decisions ?? []).map(item => [item.holeId, item])); }
   catch { state.decisions = new Map(); }
-  renderHoleList(); renderMarkers(); updateStatus(); $('exportButton').disabled = false;
+  renderHoleList(); renderMarkers(); updateStatus(); $('exportButton').disabled = false; updateLoadedMeta();
 }
 
 function impactScore(hole) {
@@ -155,7 +156,7 @@ async function loadGlb(file) {
     state.camera.position.copy(center).add(new THREE.Vector3(0, height * .15, distance));
     state.camera.near = Math.max(0.001, height / 2000); state.camera.far = height * 100; state.camera.updateProjectionMatrix();
     $('scaleReadout').textContent = `GLB bounds: ${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} m (Y-up assumption)`;
-    $('viewport').querySelector('.empty')?.remove(); buildReferences(bounds); renderMarkers(); applyViewMode(); setStatus(`Loaded ${file.name}; LODs are display-only and source bytes were not modified.${webglAvailable ? '' : ' WebGL is unavailable; 3D preview disabled.'}`);
+    $('viewport').querySelector('.empty')?.remove(); buildReferences(bounds); renderMarkers(); applyViewMode(); updateLoadedMeta(); setStatus(`Loaded ${file.name}; source bytes were not modified.${webglAvailable ? '' : ' WebGL is unavailable; 3D preview disabled.'}`);
   } finally { URL.revokeObjectURL(url); }
 }
 function buildReferences(bounds) {
@@ -226,11 +227,35 @@ function applyViewMode() {
 
 function updateStatus() { const n=state.holes.length;setStatus(state.audit?`Audit loaded: ${n} boundary findings · SHA-256 ${state.auditHash.slice(0,16)}… · ${state.audit.intendedHeightM ?? 'unknown'} m intended height`: 'No files loaded.'); }
 function setStatus(text){$('status').textContent=text;}
+function showLoadError(error){$('loadError').hidden=false;$('loadError').textContent=`Load error: ${error.message}`;}
+function clearLoadError(){$('loadError').hidden=true;$('loadError').textContent='';}
+function updateLoadedMeta(){if(!state.audit){$('loadedMeta').textContent='No object loaded.';return;}const meta=state.serverMeta;const lod=meta?.lod??$('lodSelect').value??'selected file';$('loadedMeta').textContent=`Object: ${$('objectId').value} · LOD: ${lod} · Audit SHA-256: ${state.auditHash} · Holes: ${state.holes.length}`;}
+async function loadFromServer(params, {replaceUrl=false}={}){
+  clearLoadError();
+  const query=new URLSearchParams(params);
+  const response=await fetch(`/api/resolve?${query}`);const meta=await response.json();if(!response.ok)throw new Error(meta.error??`Server returned ${response.status}`);
+  const [glbResponse,auditResponse]=await Promise.all([fetch(meta.glbUrl),fetch(meta.auditUrl)]);
+  if(!glbResponse.ok||!auditResponse.ok)throw new Error('Review server could not read one of the selected files.');
+  const glbBlob=await glbResponse.blob(),auditBlob=await auditResponse.blob();
+  const suffix=meta.glbName.toLowerCase().endsWith('.gltf')?'.gltf':'.glb';
+  $('objectId').value=meta.objectId;
+  await loadAudit(new File([auditBlob],meta.auditName,{type:'application/json'}));
+  await loadGlb(new File([glbBlob],meta.glbName,{type:suffix==='.glb'?'model/gltf-binary':'model/gltf+json'}));
+  state.serverMeta=meta;state.serverLoad={...Object.fromEntries(query.entries())};state.glbs=[];$('lodSelect').replaceChildren();const option=document.createElement('option');option.value=String(meta.lod);option.textContent=`LOD${meta.lod}`;$('lodSelect').append(option);$('packageLod').value=String(meta.lod);$('reloadPackageButton').disabled=!params.package;
+  updateLoadedMeta();setStatus(`Loaded ${meta.objectId} LOD${meta.lod} · ${meta.holeCount} holes · package files read-only.`);
+  if(replaceUrl){const url=new URL(location.href);for(const key of ['package','lod','glb','audit'])url.searchParams.delete(key);for(const [key,value]of query)url.searchParams.set(key,value);history.replaceState(null,'',url);}
+}
+async function loadSynthetic(){clearLoadError();const audit=createSyntheticAudit();$('objectId').value='synthetic-capture';await loadAudit(new File([JSON.stringify(audit,null,2)+'\n'],'synthetic-audit.json',{type:'application/json'}));if(state.object)state.scene.remove(state.object);const geometry=new THREE.SphereGeometry(.55,32,20);const material=new THREE.MeshStandardMaterial({color:0xbcb8b0,roughness:.8});state.object=new THREE.Mesh(geometry,material);state.object.position.y=.9;state.scene.add(state.object);state.initialMaterials.clear();state.initialMaterials.set(state.object,material);const bounds=new THREE.Box3().setFromObject(state.object);buildReferences(bounds);renderMarkers();$('viewport').querySelector('.empty')?.remove();state.serverMeta={objectId:'synthetic-capture',lod:'fixture'};updateLoadedMeta();selectHole(visibleHoles()[0]?.id);setStatus('Loaded built-in synthetic audit and demonstration mesh; no external file access.');}
 function serializeDecisions(){return {protocol:'elsemesh.capture-hole-decisions/1',objectId:$('objectId').value.trim(),auditHash:state.auditHash,intendedHeightM:state.audit?.intendedHeightM??null,createdAt:new Date().toISOString(),decisions:[...state.decisions.values()]};}
 function persist(){if(!state.audit)return;localStorage.setItem(`elsemesh-hole-decisions:${$('objectId').value.trim()}:${state.auditHash}`,JSON.stringify(serializeDecisions()));renderHoleList();}
 
-$('glbInput').addEventListener('change',async e=>{try{await loadGlbs(e.target.files)}catch(error){setStatus(error.message)}});
-$('auditInput').addEventListener('change',async e=>{try{await loadAudit(e.target.files[0]);selectHole(visibleHoles()[0]?.id)}catch(error){setStatus(error.message)}});
+$('glbInput').addEventListener('change',async e=>{try{state.serverMeta=null;await loadGlbs(e.target.files)}catch(error){showLoadError(error)}});
+$('auditInput').addEventListener('change',async e=>{try{state.serverMeta=null;await loadAudit(e.target.files[0]);selectHole(visibleHoles()[0]?.id)}catch(error){showLoadError(error)}});
+$('loadPackageButton').addEventListener('click',async()=>{try{const path=$('packagePathInput').value.trim();if(!path)throw new Error('Enter an allowlisted package path. Start with --allow-root DIR if this package was not supplied at server startup.');await loadFromServer({package:path,lod:$('packageLod').value},{replaceUrl:true})}catch(error){showLoadError(error)}});
+$('reloadPackageButton').addEventListener('click',async()=>{try{if(!state.serverLoad?.package)throw new Error('The current load was not a package.');await loadFromServer(state.serverLoad)}catch(error){showLoadError(error)}});
+$('syntheticFixtureButton').addEventListener('click',()=>loadSynthetic().catch(showLoadError));
+$('loadHelp').textContent='Examples: npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1 ; npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0. Expected: object.json, models/lod<N>.glb, and qa/<run>/lod<N>-audit-*.json.';
+async function startupLoad(){try{const url=new URL(location.href),selection={};for(const key of ['package','lod','glb','audit'])if(url.searchParams.has(key))selection[key]=url.searchParams.get(key);if(selection.package||selection.glb||selection.audit){if(Boolean(selection.glb)!==Boolean(selection.audit))throw new Error('URL selection requires both glb and audit parameters.');if(!selection.lod)selection.lod='1';$('packagePathInput').value=selection.package??'';$('packageLod').value=selection.lod;await loadFromServer(selection);return;}const config=await (await fetch('/api/config')).json();if(config.configured){if(config.packagePath){$('packagePathInput').value=config.packagePath;$('packageLod').value=String(config.lod);await loadFromServer({lod:String(config.lod)});}else await loadFromServer({});}}catch(error){showLoadError(error);}}
 $('lodSelect').addEventListener('change',async e=>{const file=state.glbs.find(item=>item.name===e.target.value);if(file)try{await loadGlb(file)}catch(error){setStatus(error.message)}});
 for(const id of ['search','classificationFilter','decisionFilter'])$(id).addEventListener('input',renderHoleList);
 for(const id of ['action','genuineVoid','continuousSurface'])$(id).addEventListener('change',()=>{const h=state.holes.find(item=>item.id===state.selected);if(h)$('overrideConfirm').closest('label').hidden=!isRiskyPatch(h,$('action').value,$('genuineVoid').value);updatePreview()});
@@ -253,5 +278,6 @@ $('clipToggle').addEventListener('change',updateClip);$('clipHeight').addEventLi
 $('objectId').addEventListener('change',()=>{if(state.audit)try{const saved=JSON.parse(localStorage.getItem(`elsemesh-hole-decisions:${$('objectId').value.trim()}:${state.auditHash}`)??'{}');state.decisions=new Map((saved.decisions??[]).map(item=>[item.holeId,item]));renderHoleList()}catch{state.decisions=new Map()}});
 document.addEventListener('keydown',event=>{if(event.target.matches('input,textarea,select'))return;const list=visibleHoles();if(!list.length)return;let index=list.findIndex(h=>h.id===state.selected);if(event.key==='j'||event.key==='ArrowDown'){event.preventDefault();selectHole(list[(index+1+list.length)%list.length].id)}else if(event.key==='k'||event.key==='ArrowUp'){event.preventDefault();selectHole(list[(index-1+list.length)%list.length].id)}else if(event.key==='1'){$('action').value='patch';$('action').dispatchEvent(new Event('change'))}else if(event.key==='2'){$('action').value='occluder';$('action').dispatchEvent(new Event('change'))}else if(event.key==='3'){$('action').value='bottom-cap';$('action').dispatchEvent(new Event('change'))}else if(event.key==='4'){$('action').value='leave';$('action').dispatchEvent(new Event('change'))}else if(event.code==='Space'){event.preventDefault();$('previewToggle').click()}});
 const drop=$('dropTarget');drop.addEventListener('dragover',event=>{event.preventDefault();drop.classList.add('dragover')});drop.addEventListener('dragleave',()=>drop.classList.remove('dragover'));drop.addEventListener('drop',async event=>{event.preventDefault();drop.classList.remove('dragover');const files=[...event.dataTransfer.files];try{const audit=files.find(file=>file.name.toLowerCase().endsWith('.json'));const glbs=files.filter(file=>file.name.toLowerCase().endsWith('.glb'));if(audit)await loadAudit(audit);if(glbs.length)await loadGlbs(glbs);if(audit)selectHole(visibleHoles()[0]?.id)}catch(error){setStatus(error.message)}});
+startupLoad();
 
 function escapeText(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))}

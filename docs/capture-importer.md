@@ -32,18 +32,33 @@ converter does not copy assets into a world or publish anything.
 
 ## Local hole review
 
-Start the browser-only decision UI from this directory with:
+Start the browser-only decision UI from this directory. To auto-load the local
+Sleeper package at LOD1 or LOD0:
 
 ```sh
-npm run review:holes
+npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1
+npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0
 ```
 
-Open the printed loopback address, then choose the target GLB and matching
-`elsemesh.capture-mesh-audit/1` JSON. Drop both files onto the page to load
-together. If several LOD GLBs are selected, the UI defaults to the file named
-`lod1` when present; use the LOD selector to inspect LOD0. Nothing is uploaded
-or written into the selected package. The app uses the repository's existing
-Three.js module and local GLTFLoader/OrbitControls modules.
+The server prints a loopback URL and the page loads automatically. The package
+layout is `object.json`, `models/lod<N>.glb`, and a matching
+`qa/<run>/lod<N>-audit-*.json`. Explicit file startup is also supported:
+
+```sh
+npm run review:holes -- --glb /path/to/lod1.glb --audit /path/to/lod1-audit.json
+npm run review:holes -- --allow-root /path/to/review-data
+```
+
+With `--allow-root`, use the page's package/LOD inputs or URL parameters such
+as `?package=/path/to/review-data/package&lod=1`. URL-selected paths are served
+only through the loopback server's allowlist and only as GLB/glTF, JSON, or
+image evidence. A `--package` startup path allowlists that package directory;
+explicit GLB/audit startup paths allow those exact files. The server binds to
+127.0.0.1. The page also has visible labelled GLB/audit inputs, drag/drop, a
+reload-package control, and a built-in synthetic fixture. Bare startup shows
+these examples in the page. Nothing is uploaded or written into the selected
+package. The app reuses the repository's Three.js, GLTFLoader, and
+OrbitControls modules.
 
 The app ranks findings using a disclosed size/classification heuristic; it
 does not call that a measured visual-impact score. The current audit report has

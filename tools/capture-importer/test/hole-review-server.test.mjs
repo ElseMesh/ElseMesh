@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createReviewServer, makeConfig, parseArgs } from '../bin/serve-hole-review.mjs';
+import { createSyntheticAudit } from '../review-ui/synthetic-fixture.mjs';
+
+const audit = {
+  protocol: 'elsemesh.capture-mesh-audit/1', intendedHeightM: 4,
+  summary: { holeCount: 1 }, objects: [{ object: 'fixture-lod1', holes: [{ id: 'fixture-hole-1' }] }],
+};
+
+async function fixture(t) {
+  const base = await mkdtemp(join(tmpdir(), 'elsemesh-review-'));
+  const packageDir = join(base, 'pkg');
+  await mkdir(join(packageDir, 'models'), { recursive: true });
+  await mkdir(join(packageDir, 'qa', 'run'), { recursive: true });
+  await writeFile(join(packageDir, 'object.json'), JSON.stringify({ id: 'fixture-object', lods: [
+    { level: 0, file: 'models/lod0.glb' }, { level: 1, file: 'models/lod1.glb' },
+  ] }));
+  await writeFile(join(packageDir, 'models/lod0.glb'), Buffer.from('LOD0-GLB'));
+  await writeFile(join(packageDir, 'models/lod1.glb'), Buffer.from('LOD1-GLB'));
+  await writeFile(join(packageDir, 'qa/run/lod0-audit-final.json'), JSON.stringify({ ...audit, objects: [{ ...audit.objects[0], object: 'fixture-lod0' }] }));
+  await writeFile(join(packageDir, 'qa/run/lod1-audit.json'), JSON.stringify({ ...audit, objects: [{ object: 'older-audit', holes: [] }] }));
+  await writeFile(join(packageDir, 'qa/run/lod1-audit-final.json'), JSON.stringify(audit));
+  const config = await makeConfig({ packagePath: packageDir, lod: 1 });
+  const server = createReviewServer(config);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); });
+  return { base, packageDir, url, server };
+}
+
+test('CLI parses package, LOD and allow-root and rejects incomplete explicit files', () => {
+  assert.deepEqual(parseArgs(['--package', '/tmp/pkg', '--lod', '0', '--allow-root', '/tmp']), {
+    allowRoots: ['/tmp'], port: 4177, lod: 0, packagePath: '/tmp/pkg',
+  });
+  assert.throws(() => parseArgs(['--glb', 'one.glb']), /must be supplied together/);
+  assert.throws(() => parseArgs(['--lod', '4']), /--lod must be/);
+});
+
+test('package resolution selects manifest LOD and serves only its GLB and matching audit with MIME types', async t => {
+  const { url } = await fixture(t);
+  const resolved = await fetch(`${url}/api/resolve`);
+  assert.equal(resolved.status, 200);
+  const meta = await resolved.json();
+  assert.equal(meta.objectId, 'fixture-object'); assert.equal(meta.lod, 1); assert.equal(meta.holeCount, 1); assert.equal(meta.auditName, 'lod1-audit-final.json');
+  const glb = await fetch(`${url}${meta.glbUrl}`), auditResponse = await fetch(`${url}${meta.auditUrl}`);
+  assert.equal(glb.headers.get('content-type'), 'model/gltf-binary');
+  assert.equal(Buffer.from(await glb.arrayBuffer()).toString(), 'LOD1-GLB');
+  assert.match(auditResponse.headers.get('content-type'), /^application\/json/);
+  assert.deepEqual(await auditResponse.json(), audit);
+});
+
+test('URL-selected package and explicit files are allowlist checked against traversal', async t => {
+  const { url, packageDir, base } = await fixture(t);
+  const packageQuery = new URLSearchParams({ package: packageDir, lod: '0' });
+  const selected = await (await fetch(`${url}/api/resolve?${packageQuery}`)).json();
+  assert.equal(selected.lod, 0);
+  const outsideGlb = join(base, 'outside.glb'); const outsideAudit = join(base, 'outside.json');
+  await writeFile(outsideGlb, 'NO'); await writeFile(outsideAudit, JSON.stringify(audit));
+  const rejected = await fetch(`${url}/api/resolve?${new URLSearchParams({ glb: outsideGlb, audit: outsideAudit })}`);
+  assert.equal(rejected.status, 403);
+  const escapedPackage = await fetch(`${url}/api/resolve?${new URLSearchParams({ package: join(packageDir, '..'), lod: '1' })}`);
+  assert.equal(escapedPackage.status, 403);
+});
+
+test('explicit file arguments and URL explicit-file selection serve safe GLTF and JSON', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'elsemesh-review-explicit-'));
+  const gltfPath = join(base, 'mesh.gltf'), auditPath = join(base, 'mesh.json');
+  await writeFile(gltfPath, '{"asset":{"version":"2.0"},"scenes":[{"nodes":[]}],"scene":0}');
+  await writeFile(auditPath, JSON.stringify(audit));
+  const config = await makeConfig({ glbPath: gltfPath, auditPath });
+  const server = createReviewServer(config); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${url}/api/resolve?${new URLSearchParams({ glb: gltfPath, audit: auditPath })}`);
+  const meta = await response.json(); assert.equal(response.status, 200);
+  const gltf = await fetch(`${url}${meta.glbUrl}`);
+  assert.equal(gltf.headers.get('content-type'), 'model/gltf+json');
+  assert.match(await gltf.text(), /"version":"2.0"/);
+});
+
+test('built-in synthetic fixture is self-contained and contains review findings', () => {
+  const fixture = createSyntheticAudit();
+  assert.equal(fixture.protocol, 'elsemesh.capture-mesh-audit/1');
+  assert.equal(fixture.objects[0].holes.length, 3);
+  assert.equal(fixture.objects[0].holes[1].action, 'leave');
+});
+
+test('page exposes stable labelled file and package controls plus URL startup support', async () => {
+  const html = await readFile(new URL('../review-ui/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../review-ui/app.js', import.meta.url), 'utf8');
+  for (const id of ['loadPackageButton', 'reloadPackageButton', 'syntheticFixtureButton', 'glbInput', 'auditInput', 'loadedMeta', 'loadError']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /Load GLB\s*<input id="glbInput" type="file"/);
+  assert.match(html, /Load audit JSON\s*<input id="auditInput" type="file"/);
+  assert.match(app, /new URL\(location\.href\)/); assert.match(app, /loadFromServer\(selection\)/);
+});

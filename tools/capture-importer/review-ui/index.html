@@ -12,20 +12,29 @@
     <div><strong>Capture Hole Review</strong><span class="subtle">Local decision tool · source mesh stays untouched</span></div>
     <div class="file-actions">
       <label class="tiny">Object ID <input id="objectId" value="capture-object" size="24"></label>
-      <label class="button">Open GLB<input id="glbInput" type="file" accept=".glb,model/gltf-binary" multiple hidden></label>
-      <label class="button">Open audit JSON<input id="auditInput" type="file" accept=".json,application/json" hidden></label>
       <button id="exportButton" disabled>Export decisions</button>
       <button id="importButton">Import decisions</button><input id="decisionsInput" type="file" accept=".json,application/json" hidden>
     </div>
   </header>
   <main id="dropTarget">
     <section class="viewport-panel">
+      <section class="load-panel" aria-label="Load review files">
+        <label>Package directory <input id="packagePathInput" type="text" placeholder="/home/rebroad/elsemesh-objects/sleeper-statue-4m"></label>
+        <label>LOD <select id="packageLod"><option>0</option><option selected>1</option><option>2</option><option>3</option></select></label>
+        <button id="loadPackageButton">Load package</button><button id="reloadPackageButton" disabled>Reload package</button>
+        <label class="file-label">Load GLB <input id="glbInput" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label>
+        <label class="file-label">Load audit JSON <input id="auditInput" type="file" accept=".json,application/json"></label>
+        <button id="syntheticFixtureButton">Load synthetic fixture</button>
+        <p id="loadHelp" class="load-help"></p>
+        <p id="loadError" role="alert" hidden></p>
+        <p id="loadedMeta">No object loaded.</p>
+      </section>
       <div class="toolbar">
         <select id="lodSelect" aria-label="LOD"></select>
         <button data-camera="front">Front</button><button data-camera="back">Back</button><button data-camera="left">Left</button><button data-camera="right">Right</button><button data-camera="top">Top</button><button data-camera="underside">Underside</button><button data-camera="portal">Portal</button><button data-camera="eye">Eye level</button><button data-camera="balcony">Balcony</button>
         <label><input id="turntable" type="checkbox"> Turntable</label>
       </div>
-      <div class="viewrow"><div id="viewport"><div class="empty">Drop a GLB and matching audit JSON here, or use the file buttons.</div></div>
+      <div class="viewrow"><div id="viewport"><div class="empty">Drop a GLB and matching audit JSON here, or use the labelled controls above.</div></div>
         <aside class="view-controls">
           <label>View<select id="viewMode"><option value="textured">Textured</option><option value="unlit">Unlit/base colour</option><option value="wireframe">Wireframe</option><option value="xray">X-ray</option><option value="boundary">Boundary markers only (approx)</option></select></label>
           <label><input id="markerDepth" type="checkbox" checked> Depth-test markers</label>
