@@ -51,11 +51,11 @@ Options:
   --rights-status STATUS    Rights status (default: unconfirmed)
   --rights-note TEXT        Rights/licence note
   --collision MODE          auto | compound-statue | none (default: auto)
-  --lod-triangles LIST      Target triangles (default: 75000,22500,5500,5500)
-  --texture-caps LIST       Max texture dimension per LOD (default: 1024,256,128,96)
-  --jpeg-quality LIST       JPEG quality per LOD (default: 82,78,72,70)
-  --simplify-errors LIST    Meshoptimizer error limits (default: 0.005,0.02,0.05,0.08)
-  --thresholds LIST         maxScreenFraction for lod1.. (default: 0.45,0.18,0.07)
+  --lod-triangles LIST      Target triangles (default: 75000,22500,8000)
+  --texture-caps LIST       Max texture dimension per LOD (default: 2048,1024,512)
+  --jpeg-quality LIST       JPEG quality per LOD (default: 92,88,84)
+  --simplify-errors LIST    Meshoptimizer error limits (default: 0.005,0.02,0.05)
+  --thresholds LIST         maxScreenFraction for lod1.. (default: 0.45,0.07)
   --single-sided            Keep source material sidedness (default: double-sided)
   --force                   Replace output directory if it exists
   --help                    Show this help
@@ -212,11 +212,11 @@ async function main() {
   }
   await mkdir(join(outDir, 'models'), { recursive: true });
 
-  const lodTargets = numberList(args['lod-triangles'], '75000,22500,5500,3000', 'lod-triangles');
-  const textureCaps = numberList(args['texture-caps'], '1024,256,128,96', 'texture-caps');
-  const jpegQuality = numberList(args['jpeg-quality'], '82,78,72,70', 'jpeg-quality');
-  const simplifyErrors = numberList(args['simplify-errors'], '0.005,0.02,0.05,0.08', 'simplify-errors');
-  const thresholds = numberList(args.thresholds, '0.45,0.18,0.07', 'thresholds');
+  const lodTargets = numberList(args['lod-triangles'], '75000,22500,8000', 'lod-triangles');
+  const textureCaps = numberList(args['texture-caps'], '2048,1024,512', 'texture-caps');
+  const jpegQuality = numberList(args['jpeg-quality'], '92,88,84', 'jpeg-quality');
+  const simplifyErrors = numberList(args['simplify-errors'], '0.005,0.02,0.05', 'simplify-errors');
+  const thresholds = numberList(args.thresholds, '0.45,0.07', 'thresholds');
   const lodCount = lodTargets.length;
   for (const [name, list] of Object.entries({ textureCaps, jpegQuality, simplifyErrors })) {
     if (list.length !== lodCount) throw new Error(`${name} must have ${lodCount} entries to match --lod-triangles`);
@@ -414,8 +414,8 @@ async function main() {
     warnings,
     qualityNotes: [
       'Simplification is per glTF primitive. Captures split into many texture chunks can show seam/crack artefacts in coarse LODs.',
-      'The default final level is a texture-size refinement of the preceding geometry level because per-primitive simplification reaches a topology/error floor on chunked captures.',
-      'Production optimisation should simplify the welded whole mesh with attribute/material-boundary awareness, or rebake textures into fewer atlases after whole-mesh simplification.',
+      'The direct path retains source material primitives; use the Blender reduced-target atlas path when a one-primitive whole-mesh LOD is required.',
+      'The Blender atlas path reduces and unwraps each target LOD before a selected-to-active bake from the high-poly source. Its report gates UV area, chart sizes, black gutters, and runtime margins.',
       'Disconnected floaters and boundary holes are not repaired by this importer; use the Blender cleanup script or manual Blender cleanup.',
       'Collision and LOD thresholds are provisional and need in-world review.',
     ],
