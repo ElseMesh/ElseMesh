@@ -114,30 +114,35 @@ export function analyzeAutoSeal(root, holes, derived, { intendedHeightM = 1, min
 }
 
 /** Returns visible, clearly approximate repair surfaces for the current batch. */
-export function makeAutoSealPreview(analysis, loops, { showLeave = false } = {}) {
+export function makeAutoSealPreview(analysis, loops, { showLeave = true, selectedId = null } = {}) {
   const group = new THREE.Group();
-  const materials = {
-    patch: new THREE.MeshBasicMaterial({ color: 0xf0ad53, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }),
-    'bottom-cap': new THREE.MeshBasicMaterial({ color: 0xf0d99a, side: THREE.DoubleSide, transparent: true, opacity: 0.96, depthWrite: false, depthTest: false }),
-    occluder: new THREE.MeshBasicMaterial({ color: 0x26c9c4, side: THREE.DoubleSide, transparent: true, opacity: 0.86, depthWrite: false, depthTest: false }),
-    edge: new THREE.LineBasicMaterial({ color: 0xffc857, depthTest: false })
-  };
+  const actionColors = { patch: 0xff9f28, 'bottom-cap': 0x8db5ff, occluder: 0x26c9c4 };
+  let previewSurfaces = 0, leaveOutlines = 0, selectedPreview = false;
   for (const item of analysis.decisions) {
     if (item.action === 'needs-human' || (item.action === 'leave' && !showLeave)) continue;
     const matched = item.previewLoop ?? loops.find(candidate => candidate.holeId === item.holeId);
     if (!matched) continue;
+    const selected = item.holeId === selectedId;
+    if (item.action === 'leave') {
+      const points = matched.points.map(point => point.clone().addScaledVector(matched.normal, 0.009));
+      const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: selected ? 0x54f0ff : 0x49cbd4, transparent: !selected, opacity: selected ? 1 : 0.42, depthTest: false }));
+      line.userData.holeId = item.holeId; line.userData.action = 'leave'; line.renderOrder = selected ? 12 : 3; group.add(line); leaveOutlines++; continue;
+    }
     let geometry;
     if (item.action === 'patch') geometry = makeCurvaturePatchPreviewGeometry(matched);
     else if (item.action === 'bottom-cap') geometry = makeLoopPreviewGeometry(matched);
     else if (item.action === 'occluder') geometry = makeInsetCoreGeometry(matched, { scale: 0.74, insetM: 0.035 });
     if (!geometry) continue;
-    const material = materials[item.action];
+    const material = new THREE.MeshBasicMaterial({ color: selected && item.action === 'patch' ? 0xff238b : actionColors[item.action], side: THREE.DoubleSide, transparent: true, opacity: selected ? (item.action === 'bottom-cap' ? 0.36 : 0.98) : (item.action === 'bottom-cap' ? 0.1 : 0.12), depthWrite: false, depthTest: !selected });
     const mesh = new THREE.Mesh(geometry, material); mesh.userData.holeId = item.holeId; mesh.userData.action = item.action; group.add(mesh);
-    const points = matched.points.map(point => point.clone().addScaledVector(matched.normal, item.action === 'occluder' ? -0.035 : 0.006));
+    mesh.renderOrder = selected ? 12 : 2;
+    if (selected) selectedPreview = true;
+    const points = matched.points.map(point => point.clone().addScaledVector(matched.normal, item.action === 'occluder' ? -0.035 : 0.012));
     const lineGeometry = new THREE.BufferGeometry().setFromPoints([...points, points[0]]);
-    const edge = new THREE.Line(lineGeometry, materials.edge); edge.userData.holeId = item.holeId; group.add(edge);
+    const edge = new THREE.Line(lineGeometry, new THREE.LineBasicMaterial({ color: selected ? 0xffffff : actionColors[item.action], transparent: !selected, opacity: selected ? 1 : 0.32, depthTest: false })); edge.userData.holeId = item.holeId; edge.renderOrder = selected ? 14 : 4; group.add(edge); previewSurfaces++;
   }
-  group.userData.dispose = () => { for (const child of group.children) { child.geometry?.dispose(); } for (const material of Object.values(materials)) material.dispose(); };
+  group.userData.previewCounts = { previewSurfaces, leaveOutlines, selectedPreview };
+  group.userData.dispose = () => { for (const child of group.children) { child.geometry?.dispose(); for (const material of Array.isArray(child.material) ? child.material : child.material ? [child.material] : []) material.dispose(); } };
   return group;
 }
 

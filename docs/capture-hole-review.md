@@ -112,9 +112,11 @@ receive a bottom cap; other confidently interior-connected openings receive a
 boundary-shaped inset core proposal.
 
 One click adds local decisions for unreviewed findings and displays a batch
-preview: pale surfaces are patches, ivory surfaces are bottom caps, teal
-surfaces are inset internal occluders, and exterior leave findings add no
-surface. The individual action preview uses the same derived loop surfaces.
+preview: a selected patch is bright magenta, a selected cap is translucent
+blue, selected inset cores are teal, non-selected repair surfaces are faint,
+and preserved exterior channels have cyan boundary outlines. These are review
+emphasis colours, not final material choices. The individual action preview
+uses the same derived loop surfaces.
 Both are explicitly approximate and are not saved geometry. A missing or
 self-intersecting loop produces an explanation instead of a blank preview.
 
@@ -132,23 +134,35 @@ one material surface with a missing patch; a gap between separate parts or
 real empty space is not. Patch fills a missing surface, an internal occluder
 blocks sight into an interior while leaving the exterior opening, a bottom cap
 closes a lower opening, leave preserves a real air gap, and unsure records
-uncertainty.
+uncertainty. The first question asks whether the loop opens into air/interior;
+Yes is compatible with a cap or occluder because those actions close the view,
+not the outside form. The separate continuity question asks whether one outer
+surface is missing a patch. Help buttons open keyboard-focusable tooltips.
 
 The canvas locator is always paired with a compact selected-finding badge. The
 marker caption separates surface-visible findings from occluded/off-screen
 findings. With depth testing disabled, far-side locators are dimmed and labeled
-as such in hover details. The Focus control uses a context distance of at least
-65% of the mesh bounds diagonal for ordinary findings, checks line of sight,
-and rejects candidate cameras below the model base or inside its axis-aligned
-bounds. This is a conservative bounds/visibility heuristic, not a watertight
-inside-mesh proof; the badge and depth-test recovery remain available when a
-finding is occluded.
+as such in hover details. Focus checks line of sight, rejects candidate
+cameras below the model base or inside its axis-aligned bounds, and uses a
+local X-ray view when no nearby opaque-mesh view can expose a finding. Large
+base openings use an underside full-object view. This is a conservative
+bounds/visibility heuristic, not a watertight inside-mesh proof; X-ray and
+depth-test recovery are explicitly labeled as locator views.
 
 Findings, Evidence, and Decision each have an independent vertical scroll area.
 Their scrollbars remain visible in Chromium on Linux; the decision actions stay
 sticky at the bottom of their pane. The View tools pane is collapsed by default
 and scrolls independently when opened. List and keyboard selection scroll the
 selected row into view.
+
+Sleeper LOD1 local validation on 2026-12-26 produced 1 patch, 1 cap, 33
+occluders, 8 exterior channels left open, and 5 findings for human review (43
+decisions total). Nine source findings are classified `leave`; eight had
+confident loop matches and stayed open. Unmatched finding 0028 remains in the
+human queue because its geometry could not be matched safely. This is the
+current 8/5 result; an earlier 7/6 report was stale. The five review reasons
+are four large/feature-sensitive loops (0004, 0005, 0046, 0047) and unmatched
+0028. Undo returned progress to 0 decided / 0 unsure / 48 unreviewed.
 
 ## Versioned data contracts
 
@@ -184,9 +198,11 @@ one-click best-view retry and a depth-test toggle.
 
 Whole-object camera presets fit the mesh bounds from the requested direction.
 Selection focus uses a matched boundary point or nearest surface point, tries
-camera directions with ray visibility checks and context framing, rejects a
-candidate below the model base or inside the mesh bounds, and falls back to
-full-object context when close views are occluded. Large base loops use
+camera directions with ray visibility checks and context framing, and rejects
+a candidate below the model base or inside the mesh bounds. If no close view
+has line of sight, a small/ordinary finding enters local X-ray framing instead
+of falling back to a full-object view; the badge says the locator is visible
+in X-ray and is not evidence of an exact boundary. Large base loops use
 full-object underside framing. Manual camera input clears the active preset
 indicator. Unsure save validation includes the note field; after an unsure save
 the count moves from unreviewed to unsure, and Undo restores the previous

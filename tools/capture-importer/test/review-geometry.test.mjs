@@ -40,11 +40,18 @@ test('focus candidate stays on outward side, reports occlusion, and uses overvie
   assert.ok(candidate.distance < Math.hypot(boundsSize.x,boundsSize.y,boundsSize.z), 'surface focus uses a local scale/FOV frame instead of shrinking the finding to a full-object view');
   const occluded = chooseFocusCandidate({ surfacePoint: point, normal, boundsCenter, boundsSize, currentDirection: new THREE.Vector3(0, 0, 1), diameterM: .25, isVisible: () => false });
   assert.equal(occluded.visible, false);
-  assert.equal(occluded.mode, 'context');
-  assert.ok(occluded.cameraPosition.z > boundsCenter.z + boundsSize.z / 2, 'occluded focus returns to an outside context camera');
+  assert.equal(occluded.mode, 'xray');
+  assert.ok(occluded.cameraPosition.z > boundsCenter.z + boundsSize.z / 2, 'occluded focus frames the local target from outside the model');
+  assert.ok(occluded.point.distanceTo(point) < 1e-8, 'recovery keeps the selected boundary/surface as camera target');
   const base = chooseFocusCandidate({ surfacePoint: point, normal, boundsCenter, boundsSize, currentDirection: normal, diameterM: 3.4, isVisible: () => true });
   assert.equal(base.mode, 'overview');
   assert.equal(base.preset, 'underside');
+});
+
+test('focus recovery for 0002/0004/0011/0041 has contextual modes instead of a whole-model no-op',()=>{
+  const center=new THREE.Vector3(0,2,0),size=new THREE.Vector3(3.27,4,2.68),normal=new THREE.Vector3(0,0,1);
+  const cases=[['0002',3.3,()=>true,'overview'],['0004',.24,()=>false,'xray'],['0011',.82,()=>false,'xray'],['0041',.035,()=>false,'xray']];
+  for(const [id,diameterM,isVisible,mode]of cases){const candidate=chooseFocusCandidate({surfacePoint:new THREE.Vector3(.2,1.3,.7),normal,boundsCenter:center,boundsSize:size,currentDirection:new THREE.Vector3(0,0,1),diameterM,isVisible,aspect:1.2});assert.equal(candidate.mode,mode,`${id} should enter ${mode} framing`);if(mode==='xray')assert.ok(candidate.cameraPosition.distanceTo(candidate.point)>0.5,`${id} camera must not sit inside the selected point`);}
 });
 
 test('ordinary focus avoids inheriting a near-vertical underside view when a horizontal view is clear',()=>{
@@ -121,12 +128,12 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app,/makeCurvaturePatchPreviewGeometry/);
   assert.match(app,/makeInsetCoreGeometry/);
   assert.match(app,/approximate repair preview/i);
-  assert.match(html,/one piece of material continues around a missing patch/i);
-  assert.match(html,/Internal occluder leaves the outside gap but blocks a view/i);
+  assert.match(html,/one piece of material with a missing patch or hole in it/i);
+  assert.match(html,/leave the outside gap open but block the view into the interior/i);
   assert.match(app,/Internal occluder leaves the outside gap open but blocks see-through/i);
   assert.match(app,/Bottom cap closes an underside or base opening/i);
   assert.match(app,/Leave open preserves a real gap or exterior air channel/i);
-  assert.match(app,/Unsure records that the available evidence is not enough/i);
+  assert.match(app,/Unsure saves a note and does not count this finding as decided/i);
   assert.match(html,/id="viewportLegend"/);
   assert.match(css,/\.view-controls:not\(\[open\]\)\{flex-basis:48px/);
   assert.match(html,/Seal interior \(auto\)/);
@@ -140,4 +147,12 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(css,/\.decision-actions\{position:sticky/);
   assert.match(css,/scrollbar-color/);
   assert.doesNotMatch(html,/<details class="view-controls" open>/);
+  assert.equal((html.match(/id="packageLod"/g)??[]).length,1,'one LOD control is shared by package and loaded model');
+  assert.doesNotMatch(html,/id="lodSelect"|Loaded model LODs/);
+  assert.equal((html.match(/class="help-tip"/g)??[]).length,3,'question and action help use explicit tooltip controls');
+  assert.equal((html.match(/class="help-popover" hidden/g)??[]).length,3,'tooltips start hidden and open only on hover/focus');
+  assert.match(css,/\.help-popover\{position:fixed/);
+  assert.match(app,/makeAutoSealPreview\(state\.autoSealAnalysis,state\.boundaryLoops,\{selectedId:state\.selected\}\)/);
+  assert.match(app,/preserved exterior-channel outlines/);
+  assert.match(app,/locator visible in X-ray/);
 });

@@ -124,18 +124,18 @@ export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, bound
     if (visible && (!best || score > best.score)) best = { mode: 'surface', point: surfacePoint.clone(), direction, distance, cameraPosition, visible: true, score };
   }
   if (best) return best;
-  for (const direction of candidates) {
-    const distance = cameraFrameDistance(boundsSize, 42, aspect, 1.2, direction), cameraPosition = boundsCenter.clone().addScaledVector(direction, distance);
-    if(cameraPosition.y<boundsMinY-0.02)continue;
-    if (isVisible(cameraPosition, surfacePoint)) return { mode:'context', point:boundsCenter.clone(), direction, distance, cameraPosition, visible:true, reason:'nearest surface is occluded at close range; using full-object camera framing' };
-  }
-  // Even when every surface ray is occluded, never leave the camera at a
-  // centroid-adjacent point inside folds. Fall back to an outside full-object
-  // context view and let the screen-space selected-finding badge explain that
-  // the surface locator is occluded.
-  const direction = new THREE.Vector3(0, 0, 1);
-  const contextDistance = cameraFrameDistance(boundsSize, 42, aspect, 1.2, direction);
-  return { mode: 'context', point: boundsCenter.clone(), direction, distance: contextDistance, cameraPosition: boundsCenter.clone().addScaledVector(direction, contextDistance), visible: false, reason: 'no candidate camera had line of sight; reset to outside full-object context with the selected locator badge available' };
+  // When every opaque-mesh ray is blocked, retain a useful local framing and
+  // explicitly request X-ray. A full-object fallback made Best view a no-op
+  // for fold and far-side findings; X-ray makes the selected locator honest
+  // and lets the reviewer inspect its surrounding surface context.
+  const direction = candidates[0] ?? new THREE.Vector3(0, 0, 1);
+  const localRadius = Math.max(0.65, localDistance);
+  const half = new THREE.Vector3(boundsSize.x / 2, boundsSize.y / 2, boundsSize.z / 2);
+  const rayExit = Math.max(...['x','y','z'].map(axis => Math.abs(direction[axis]) > 1e-5 ? half[axis] / Math.abs(direction[axis]) : 0));
+  const radialDistance = surfacePoint.clone().sub(boundsCenter).dot(direction);
+  const distance = Math.max(localRadius, rayExit - radialDistance + 0.22);
+  const cameraPosition = surfacePoint.clone().addScaledVector(direction, distance);
+  return { mode: 'xray', point: surfacePoint.clone(), direction, distance, cameraPosition, visible: false, reason: 'no opaque-mesh line of sight; local framing uses X-ray so the approximate locator remains inspectable' };
 }
 
 export function clampLabelOffset(anchorPx, requestedPx, labelSizePx, viewportSizePx, margin = 6) {

@@ -26,6 +26,7 @@ test('local parity recommends an internal occluder and reports real before/after
   assert.equal(analysis.modelEvidence.matchedLoops, 1);
   assert.equal(analysis.decisions[0].action, 'occluder');
   assert.equal(analysis.counts.occluded, 1);
+  assert.equal(Object.values(analysis.counts).reduce((sum, value) => sum + value, 0), analysis.decisions.length, 'all findings belong to exactly one action bucket');
   assert.equal(analysis.validation.interiorRaySamples, 1);
   assert.equal(analysis.validation.interiorRaySeeThroughBefore, 1);
   assert.equal(analysis.validation.interiorRaySeeThroughAfter, 0);
@@ -71,11 +72,23 @@ test('batch preview builds distinct boundary-shaped patch, inset core, and cap g
   const analysis = analyzeAutoSeal(sample.root, [sample.hole], sample.derived, { intendedHeightM: 2 });
   const patch = makeCurvaturePatchPreviewGeometry(sample.derived.loops[0]);
   const core = makeInsetCoreGeometry(sample.derived.loops[0]);
-  const batch = makeAutoSealPreview(analysis, sample.derived.loops);
+  const batch = makeAutoSealPreview(analysis, sample.derived.loops, { selectedId: sample.hole.id });
   assert.ok(patch && patch.index.count > 0);
   assert.ok(core && core.index.count > 0);
   assert.equal(batch.children.length, 2, 'one translucent surface plus a contrasting boundary outline');
+  assert.deepEqual(batch.userData.previewCounts,{previewSurfaces:1,leaveOutlines:0,selectedPreview:true});
+  assert.equal(batch.children[0].material.opacity,0.98,'selected repair is emphasized');
   batch.userData.dispose();
+});
+
+test('preserved exterior channels receive an outline without repair geometry',()=>{
+  const sample=boxWithoutFace('top');sample.hole.action='leave';
+  const analysis=analyzeAutoSeal(sample.root,[sample.hole],sample.derived,{intendedHeightM:2});
+  const preview=makeAutoSealPreview(analysis,sample.derived.loops,{selectedId:sample.hole.id});
+  assert.equal(preview.children.length,1);
+  assert.equal(preview.children[0].userData.action,'leave');
+  assert.deepEqual(preview.userData.previewCounts,{previewSurfaces:0,leaveOutlines:1,selectedPreview:false});
+  preview.userData.dispose();
 });
 
 test('self-intersecting occluder boundary gets a clearly inset convex-hull core fallback', () => {
