@@ -107,11 +107,12 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   const css = await readFile(new URL('../review-ui/style.css', import.meta.url), 'utf8');
   assert.match(html, /Marker overview \(approx\)/);
   assert.match(html, /Blender X\/Y\/Z \(Z-up\).*glTF X\/Y\/Z \(Y-up\)/);
-  for (const id of ['focusButton', 'resetViewButton', 'autoFocus', 'decisionWarning', 'showApproxExtent', 'markerDisplay', 'markerLabels', 'markerTooltip', 'focusBanner', 'previewInfo']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['focusButton', 'resetViewButton', 'autoFocus', 'decisionWarning', 'showApproxExtent', 'markerDisplay', 'markerLabels', 'markerTooltip', 'focusBanner', 'previewBanner', 'previewInfo']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /J \/ → next · K \/ ← previous/);
   assert.match(app, /markerRecords\(state\.holes, state\.selected/);
   assert.match(app, /event\.key==='ArrowRight'/);
   assert.match(app, /event\.key==='ArrowLeft'/);
+  assert.doesNotMatch(html, /Space action annotation/);
   assert.match(app, /1\.8 m person/);
   assert.match(app, /2\.1 m doorway/);
   assert.doesNotMatch(app, /new THREE\.SphereGeometry\(radius, 18, 12\)/);
@@ -130,6 +131,14 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app,/makeCurvaturePatchPreviewGeometry/);
   assert.match(app,/makeInsetCoreGeometry/);
   assert.match(app,/approximate repair preview/i);
+  assert.doesNotMatch(html,/previewToggle|Show approximate action preview/);
+  assert.match(app,/rememberDraft\(\);updateDecisionValidation\(\);updatePreview\(\)/,'action selection redraws preview without a separate button');
+  assert.match(app,/UNCERTAIN CANDIDATE PREVIEW/);
+  assert.match(app,/convex-hull fallback from a self-intersecting candidate/);
+  assert.match(app,/candidate self-intersects/);
+  assert.match(app,/renderFocusBoundary\(hole\)/,'candidate boundary is drawn independently of textured/X-ray mode');
+  assert.match(css,/\.preview-banner\{/);
+  assert.match(html,/dashed orange = uncertain candidate, including self-intersecting loops/);
   assert.match(html,/one piece of material with a missing patch or hole in it/i);
   assert.match(html,/leave the outside gap open but block the view into the interior/i);
   assert.match(app,/Internal occluder leaves the outside gap open but blocks see-through/i);
