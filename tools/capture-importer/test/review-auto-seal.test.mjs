@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { analyzeAutoSeal, applyAutoSealDecisions, makeAutoSealPreview, restoreAutoSealSnapshot } from '../review-ui/review-auto-seal.mjs';
+import { analyzeAutoSeal, applyAutoSealDecisions, makeAutoSealPreview, makeBoundaryRibbonGeometry, restoreAutoSealSnapshot } from '../review-ui/review-auto-seal.mjs';
 import { deriveBoundaryLoops, makeCurvaturePatchPreviewGeometry, makeInsetCoreGeometry } from '../review-ui/review-repair-preview.mjs';
 
 function boxWithoutFace(face = 'top', { half = 1, height = 2 } = {}) {
@@ -70,14 +70,17 @@ test('batch preview builds distinct boundary-shaped patch, inset core, and cap g
   const sample = boxWithoutFace('top', { half: .03, height: 2 });
   sample.hole.action = 'auto-patch'; sample.hole.normalSpreadDegrees = 2;
   const analysis = analyzeAutoSeal(sample.root, [sample.hole], sample.derived, { intendedHeightM: 2 });
+  analysis.decisions[0].action = 'patch';
   const patch = makeCurvaturePatchPreviewGeometry(sample.derived.loops[0]);
   const core = makeInsetCoreGeometry(sample.derived.loops[0]);
   const batch = makeAutoSealPreview(analysis, sample.derived.loops, { selectedId: sample.hole.id });
   assert.ok(patch && patch.index.count > 0);
   assert.ok(core && core.index.count > 0);
   assert.equal(batch.children.length, 2, 'one translucent surface plus a contrasting boundary outline');
-  assert.deepEqual(batch.userData.previewCounts,{previewSurfaces:1,leaveOutlines:0,selectedPreview:true});
+  assert.deepEqual(batch.userData.previewCounts,{previewSurfaces:1,leaveOutlines:0,selectedPreview:true,selectedBoundary:true});
   assert.equal(batch.children[0].material.opacity,0.98,'selected repair is emphasized');
+  assert.equal(batch.children[1].material.color.getHex(),0xff238b,'selected patch boundary has a distinct high-contrast color');
+  assert.ok(batch.children[1].geometry.boundingBox.getSize(new THREE.Vector3()).length()>0,'selected repair boundary is rendered as a visible ribbon');
   batch.userData.dispose();
 });
 
@@ -87,8 +90,18 @@ test('preserved exterior channels receive an outline without repair geometry',()
   const preview=makeAutoSealPreview(analysis,sample.derived.loops,{selectedId:sample.hole.id});
   assert.equal(preview.children.length,1);
   assert.equal(preview.children[0].userData.action,'leave');
-  assert.deepEqual(preview.userData.previewCounts,{previewSurfaces:0,leaveOutlines:1,selectedPreview:false});
+  assert.deepEqual(preview.userData.previewCounts,{previewSurfaces:0,leaveOutlines:1,selectedPreview:false,selectedBoundary:true});
   preview.userData.dispose();
+});
+
+test('boundary ribbon follows matched loop coordinates and remains centred on the opening',()=>{
+  const sample=boxWithoutFace('top'),loop=sample.derived.loops[0],geometry=makeBoundaryRibbonGeometry(loop,{widthM:.02,offsetM:.0015});
+  assert.ok(geometry);
+  const box=geometry.boundingBox,loopBox=new THREE.Box3().setFromPoints(loop.points);
+  assert.ok(box.min.x<=loopBox.min.x&&box.max.x>=loopBox.max.x);
+  assert.ok(box.min.y<=loopBox.min.y+.002&&box.max.y>=loopBox.max.y-.002);
+  assert.ok(box.min.z<=loopBox.min.z+.002&&box.max.z>=loopBox.max.z-.002);
+  geometry.dispose();
 });
 
 test('self-intersecting occluder boundary gets a clearly inset convex-hull core fallback', () => {

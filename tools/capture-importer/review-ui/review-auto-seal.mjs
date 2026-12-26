@@ -116,34 +116,59 @@ export function analyzeAutoSeal(root, holes, derived, { intendedHeightM = 1, min
 /** Returns visible, clearly approximate repair surfaces for the current batch. */
 export function makeAutoSealPreview(analysis, loops, { showLeave = true, selectedId = null } = {}) {
   const group = new THREE.Group();
-  const actionColors = { patch: 0xff9f28, 'bottom-cap': 0x8db5ff, occluder: 0x26c9c4 };
-  let previewSurfaces = 0, leaveOutlines = 0, selectedPreview = false;
+  const actionColors = { patch: 0xff9f28, 'bottom-cap': 0x4f9cff, occluder: 0x26c9c4 };
+  let previewSurfaces = 0, leaveOutlines = 0, selectedPreview = false, selectedBoundary = false;
   for (const item of analysis.decisions) {
-    if (item.action === 'needs-human' || (item.action === 'leave' && !showLeave)) continue;
+    const selected = item.holeId === selectedId;
+    if ((item.action === 'needs-human' && !selected) || (item.action === 'leave' && !showLeave)) continue;
     const matched = item.previewLoop ?? loops.find(candidate => candidate.holeId === item.holeId);
     if (!matched) continue;
-    const selected = item.holeId === selectedId;
+    if (selected) selectedBoundary = true;
+    if (item.action === 'needs-human') {
+      const ribbon = makeBoundaryRibbonGeometry(matched, { widthM: selected ? Math.max(0.032, Math.min(0.06, matched.diameterM * 0.05)) : Math.max(0.008, Math.min(0.024, matched.diameterM * 0.025)), offsetM: 0.0015 });
+      const line = new THREE.Mesh(ribbon, new THREE.MeshBasicMaterial({ color: 0xffd05c, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
+      line.userData.holeId = item.holeId; line.userData.action = 'review-boundary'; line.renderOrder = 15; group.add(line); leaveOutlines++; continue;
+    }
     if (item.action === 'leave') {
-      const points = matched.points.map(point => point.clone().addScaledVector(matched.normal, 0.009));
-      const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: selected ? 0x54f0ff : 0x49cbd4, transparent: !selected, opacity: selected ? 1 : 0.42, depthTest: false }));
-      line.userData.holeId = item.holeId; line.userData.action = 'leave'; line.renderOrder = selected ? 12 : 3; group.add(line); leaveOutlines++; continue;
+      const ribbon = makeBoundaryRibbonGeometry(matched, { widthM: selected ? Math.max(0.032, Math.min(0.06, matched.diameterM * 0.05)) : Math.max(0.008, Math.min(0.024, matched.diameterM * 0.025)), offsetM: 0.0015 });
+      const line = new THREE.Mesh(ribbon, new THREE.MeshBasicMaterial({ color: selected ? 0x57f4ff : 0x278b98, transparent: !selected, opacity: selected ? 1 : 0.16, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
+      line.userData.holeId = item.holeId; line.userData.action = 'leave'; line.renderOrder = selected ? 15 : 3; group.add(line); leaveOutlines++; continue;
     }
     let geometry;
     if (item.action === 'patch') geometry = makeCurvaturePatchPreviewGeometry(matched);
-    else if (item.action === 'bottom-cap') geometry = makeLoopPreviewGeometry(matched);
+    else if (item.action === 'bottom-cap') geometry = makeLoopPreviewGeometry(matched, { offset: matched.normal.y > 0 ? -0.022 : 0.022 });
     else if (item.action === 'occluder') geometry = makeInsetCoreGeometry(matched, { scale: 0.74, insetM: 0.035 });
     if (!geometry) continue;
-    const material = new THREE.MeshBasicMaterial({ color: selected && item.action === 'patch' ? 0xff238b : actionColors[item.action], side: THREE.DoubleSide, transparent: true, opacity: selected ? (item.action === 'bottom-cap' ? 0.36 : 0.98) : (item.action === 'bottom-cap' ? 0.1 : 0.12), depthWrite: false, depthTest: !selected });
+    const material = new THREE.MeshBasicMaterial({ color: selected && item.action === 'patch' ? 0xff238b : actionColors[item.action], side: THREE.DoubleSide, transparent: true, opacity: selected ? (item.action === 'bottom-cap' ? 0.5 : 0.98) : (item.action === 'bottom-cap' ? 0.08 : 0.12), depthWrite: false, depthTest: !selected });
     const mesh = new THREE.Mesh(geometry, material); mesh.userData.holeId = item.holeId; mesh.userData.action = item.action; group.add(mesh);
     mesh.renderOrder = selected ? 12 : 2;
     if (selected) selectedPreview = true;
-    const points = matched.points.map(point => point.clone().addScaledVector(matched.normal, item.action === 'occluder' ? -0.035 : 0.012));
-    const lineGeometry = new THREE.BufferGeometry().setFromPoints([...points, points[0]]);
-    const edge = new THREE.Line(lineGeometry, new THREE.LineBasicMaterial({ color: selected ? 0xffffff : actionColors[item.action], transparent: !selected, opacity: selected ? 1 : 0.32, depthTest: false })); edge.userData.holeId = item.holeId; edge.renderOrder = selected ? 14 : 4; group.add(edge); previewSurfaces++;
+    const edgeGeometry = makeBoundaryRibbonGeometry(matched, { widthM: selected ? Math.max(0.04, Math.min(0.07, matched.diameterM * 0.06)) : Math.max(0.008, Math.min(0.024, matched.diameterM * 0.025)), offsetM: item.action === 'occluder' ? -0.033 : 0.0015 });
+    const edgeColor = selected && item.action === 'patch' ? 0xff238b : selected && item.action === 'bottom-cap' ? 0x4f9cff : selected ? 0xffffff : actionColors[item.action];
+    const edge = new THREE.Mesh(edgeGeometry, new THREE.MeshBasicMaterial({ color: edgeColor, transparent: !selected, opacity: selected ? 1 : 0.3, side: THREE.DoubleSide, depthTest: false, depthWrite: false })); edge.userData.holeId = item.holeId; edge.renderOrder = selected ? 15 : 4; group.add(edge); previewSurfaces++;
   }
-  group.userData.previewCounts = { previewSurfaces, leaveOutlines, selectedPreview };
+  group.userData.previewCounts = { previewSurfaces, leaveOutlines, selectedPreview, selectedBoundary };
   group.userData.dispose = () => { for (const child of group.children) { child.geometry?.dispose(); for (const material of Array.isArray(child.material) ? child.material : child.material ? [child.material] : []) material.dispose(); } };
   return group;
+}
+
+/** A screen-visible stroke ribbon whose centreline stays on the matched loop. */
+export function makeBoundaryRibbonGeometry(loop, { widthM = 0.012, offsetM = 0.0015 } = {}) {
+  const points = loop?.points ?? [];
+  if (points.length < 3) return null;
+  const normal = loop.normal.clone().normalize(), half = Math.max(0.002, widthM) / 2;
+  const positions = [], indices = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length], tangent = b.clone().sub(a).normalize();
+    const side = normal.clone().cross(tangent).normalize().multiplyScalar(half);
+    const base = positions.length / 3;
+    for (const point of [a.clone().addScaledVector(normal, offsetM).add(side), a.clone().addScaledVector(normal, offsetM).sub(side), b.clone().addScaledVector(normal, offsetM).add(side), b.clone().addScaledVector(normal, offsetM).sub(side)]) positions.push(point.x, point.y, point.z);
+    indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices); geometry.computeVertexNormals(); geometry.computeBoundingBox();
+  return geometry;
 }
 
 export function applyAutoSealDecisions(decisions, holes, analysis, { auditHash, intendedHeightM }) {

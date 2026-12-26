@@ -103,9 +103,16 @@ export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, bound
     const direction = new THREE.Vector3(0, -1, 0), distance = cameraFrameDistance(boundsSize, 42, 1, 1.2, direction), cameraPosition = boundsCenter.clone().addScaledVector(direction, distance);
     return { mode: 'overview', preset: 'underside', point: surfacePoint.clone(), direction, distance, cameraPosition, visible: true, reason: 'large opening uses underside full-object context' };
   }
-  const localSpan = Math.max((Number(diameterM) || 0.08) * 2.6, boundsSize.y * 0.3);
-  const localDistance = Math.max(0.85, localSpan / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)));
-  const distances = [...new Set([localDistance, localDistance * 1.25, localDistance * 1.6, Math.max(localDistance, diagonal * 1.2)])];
+  // Frame a matched opening large enough to inspect while keeping a local
+  // strip of surrounding form. The previous 30% model-height floor made tiny
+  // repairs such as 0041 collapse to a few pixels even in Best view.
+  const localSpan = Math.max((Number(diameterM) || 0.08) * 2.2, boundsSize.y * 0.22, 0.58);
+  const localDistance = Math.max(0.55, localSpan / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)));
+  // Keep Best view local. A diagonal, whole-model candidate sometimes won
+  // because its ray happened to clear the shell, leaving a tiny opening that
+  // looked unfocused. If local candidates are blocked, X-ray recovery below
+  // gives the reviewer the same context at a useful scale.
+  const distances = [...new Set([localDistance, localDistance * 1.25, localDistance * 1.6])];
   const radial = surfacePoint.clone().sub(boundsCenter).normalize();
   const candidates = candidateFocusDirections(surfacePoint, normal, boundsCenter, currentDirection);
   const boundsMinY=boundsCenter.y-boundsSize.y/2,boundsHalf=new THREE.Vector3(boundsSize.x/2,boundsSize.y/2,boundsSize.z/2);
@@ -128,12 +135,14 @@ export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, bound
   // explicitly request X-ray. A full-object fallback made Best view a no-op
   // for fold and far-side findings; X-ray makes the selected locator honest
   // and lets the reviewer inspect its surrounding surface context.
-  const direction = candidates[0] ?? new THREE.Vector3(0, 0, 1);
-  const localRadius = Math.max(0.65, localDistance);
-  const half = new THREE.Vector3(boundsSize.x / 2, boundsSize.y / 2, boundsSize.z / 2);
-  const rayExit = Math.max(...['x','y','z'].map(axis => Math.abs(direction[axis]) > 1e-5 ? half[axis] / Math.abs(direction[axis]) : 0));
-  const radialDistance = surfacePoint.clone().sub(boundsCenter).dot(direction);
-  const distance = Math.max(localRadius, rayExit - radialDistance + 0.22);
+  // X-ray is the explicit recovery mode when every opaque ray is blocked.
+  // Keep the camera just outside the local surface shell and near the opening;
+  // projecting the point to the far side of the whole AABB made small holes
+  // such as 0041 occupy only a few pixels. The radial direction is a stable
+  // fallback when captured winding makes the boundary normal unreliable.
+  const direction = radial.lengthSq() > 1e-8 ? radial : candidates[0] ?? new THREE.Vector3(0, 0, 1);
+  const localRadius = Math.max(0.62, localDistance);
+  const distance = localRadius;
   const cameraPosition = surfacePoint.clone().addScaledVector(direction, distance);
   return { mode: 'xray', point: surfacePoint.clone(), direction, distance, cameraPosition, visible: false, reason: 'no opaque-mesh line of sight; local framing uses X-ray so the approximate locator remains inspectable' };
 }
