@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { access, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -10,6 +11,7 @@ import { createSyntheticAudit } from '../review-ui/synthetic-fixture.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const uiRoot = resolve(here, '../review-ui');
 const helpPath = resolve(here, '../../../docs/capture-hole-review.md');
+const repoRoot = resolve(here, '../../..');
 let vendorRoot = resolve(here, '../node_modules/three');
 try { await access(join(vendorRoot, 'build/three.module.js')); }
 catch { vendorRoot = resolve(here, '../../../node_modules/three'); }
@@ -23,6 +25,20 @@ const MIME = new Map([
   ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
 ]);
 const SERVABLE = new Set(['.glb', '.gltf', '.json', '.png', '.jpg', '.jpeg']);
+
+export function resolveBuildHash(root = repoRoot, run = execFileSync) {
+  try {
+    const hash = run('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().toLowerCase();
+    return /^[0-9a-f]{8}$/.test(hash) ? hash : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+export function resolveBuildDirty(root = repoRoot, run = execFileSync) {
+  try { return run('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().length > 0; }
+  catch { return null; }
+}
 
 export function parseArgs(argv) {
   const result = { allowRoots: [], port: Number(process.env.PORT ?? 4177), lod: 1 };
@@ -95,7 +111,7 @@ export async function makeConfig(options = {}) {
       else explicitFiles.set(kind, target);
     }
   }
-  return { allowRoots, explicitFiles, packagePath, lod: options.lod ?? 1, sessions: new Map() };
+  return { allowRoots, explicitFiles, packagePath, lod: options.lod ?? 1, buildHash: resolveBuildHash(), buildDirty: resolveBuildDirty(), sessions: new Map() };
 }
 
 async function authorizedTarget(path, config, exactKind = null) {
@@ -236,6 +252,13 @@ export function createReviewServer(config) {
       const info = await stat(file);
       if (!info.isFile()) return send(response, 404, 'not found', 'text/plain; charset=utf-8');
       const type = MIME.get(extname(file).toLowerCase()) ?? 'application/octet-stream';
+      if (!isVendor && (requestPath || 'index.html') === 'index.html') {
+        const buildHash = /^[0-9a-f]{8}$/.test(config.buildHash ?? '') ? config.buildHash : 'unknown';
+        const dirtyNote = config.buildDirty === true ? ' (tracked working tree modified)' : config.buildDirty === false ? ' (clean tracked working tree)' : ' (working tree state unknown)';
+        const dirtyMarker = config.buildDirty === true ? '*' : config.buildDirty === false ? '' : '?';
+        const html = (await readFile(file, 'utf8')).replaceAll('__ELSEMESH_BUILD_HASH__', buildHash).replaceAll('__ELSEMESH_BUILD_STATE__', dirtyNote).replaceAll('__ELSEMESH_BUILD_MARKER__', dirtyMarker);
+        return send(response, 200, request.method === 'HEAD' ? '' : html, type);
+      }
       response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin' });
       if (request.method === 'HEAD') return response.end();
       return createReadStream(file).pipe(response);
