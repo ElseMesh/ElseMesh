@@ -204,6 +204,14 @@ export function resolveMarkerAnchor(hole, loops, root, { markerOffsetM = 0.012 }
     const centroidFlag = closest.distance > Math.max(0.15, (hole.diameterM ?? 0) * 0.2) ? 'centroid far from matched boundary' : 'matched boundary';
     return { point, kind: 'boundary', match, centroidFlag, distance: closest.distance, centroid };
   }
+  // An audit-marked self-intersecting boundary must remain discoverable even
+  // when its candidate cannot pass the exact-loop confidence gate. Keep the
+  // finding locator on that candidate's nearest edge and label it uncertain;
+  // callers must not use it as repair geometry or claim an exact match.
+  if (hole.selfIntersection === true && match.loop) {
+    const closest = nearestPointOnLoop(match.loop, centroid), point = closest.point.clone().addScaledVector(match.loop.normal, markerOffsetM);
+    return { point, kind: 'uncertain-boundary', match, centroidFlag: 'self-intersecting boundary approximate', distance: closest.distance, centroid, normal: match.loop.normal };
+  }
   const nearest = root ? nearestSurfacePoint(root, centroid) : null;
   if (!nearest) return { point: centroid, kind: 'unmatched', match, centroidFlag: 'no nearby surface', distance: Infinity, centroid };
   const point = nearest.point.clone().addScaledVector(nearest.normal, markerOffsetM), signed = centroid.clone().sub(nearest.point).dot(nearest.normal), distance = nearest.distance;

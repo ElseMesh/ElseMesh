@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { analyzeAutoSeal, applyAutoSealDecisions, makeAutoSealPreview, makeBoundaryRibbonGeometry, restoreAutoSealSnapshot } from '../review-ui/review-auto-seal.mjs';
+import { analyzeAutoSeal, applyAutoSealDecisions, makeAutoSealPreview, makeBoundaryRibbonGeometry, makeUncertainBoundaryLine, restoreAutoSealSnapshot } from '../review-ui/review-auto-seal.mjs';
 import { deriveBoundaryLoops, makeCurvaturePatchPreviewGeometry, makeInsetCoreGeometry } from '../review-ui/review-repair-preview.mjs';
 
 function boxWithoutFace(face = 'top', { half = 1, height = 2 } = {}) {
@@ -102,6 +102,25 @@ test('boundary ribbon follows matched loop coordinates and remains centred on th
   assert.ok(box.min.y<=loopBox.min.y+.002&&box.max.y>=loopBox.max.y-.002);
   assert.ok(box.min.z<=loopBox.min.z+.002&&box.max.z>=loopBox.max.z-.002);
   geometry.dispose();
+});
+
+test('low-confidence self-intersecting finding gets only an orange dashed candidate boundary',()=>{
+  const points=[[-1,0,-1],[1,0,1],[-1,0,1],[1,0,-1]],vertices=[[0,0,0],...points],indices=[];
+  for(let i=0;i<points.length;i++)indices.push(0,1+((i+1)%points.length),1+i);
+  const root=new THREE.Group(),mesh=new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(vertices.flat(),3)).setIndex(indices),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));root.add(mesh);mesh.geometry.computeVertexNormals();
+  const derived=deriveBoundaryLoops(root,{weldToleranceM:1e-5}),hole={id:'0028',locationM:[0,0,0],diameterM:2.8,areaM2:.028,perimeterM:2.2,selfIntersection:true,action:'leave'};
+  const analysis=analyzeAutoSeal(root,[hole],derived,{intendedHeightM:4});
+  assert.equal(analysis.decisions[0].action,'needs-human');
+  assert.equal(analysis.decisions[0].previewUncertain,true);
+  const preview=makeAutoSealPreview(analysis,derived.loops,{selectedId:'0028'});
+  assert.equal(preview.children.length,1);
+  assert.equal(preview.children[0].userData.action,'uncertain-boundary');
+  assert.equal(preview.children[0].material.isLineDashedMaterial,true);
+  assert.equal(preview.userData.previewCounts.selectedBoundary,true);
+  const separate=makeUncertainBoundaryLine(derived.loops[0]);
+  assert.equal(separate.userData.uncertain,true);
+  preview.userData.dispose();
+  separate.geometry.dispose();separate.material.dispose();
 });
 
 test('self-intersecting occluder boundary gets a clearly inset convex-hull core fallback', () => {

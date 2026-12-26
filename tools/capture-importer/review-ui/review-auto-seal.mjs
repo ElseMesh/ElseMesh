@@ -93,6 +93,11 @@ export function analyzeAutoSeal(root, holes, derived, { intendedHeightM = 1, min
       item.previewLoop = assignment.match.loop;
       item.nearbyNonManifoldM = nearestNonManifoldDistance(assignment.match.loop, derived.nonManifoldSegments ?? []);
       item.nearbyNonManifold = item.nearbyNonManifoldM <= Math.max(0.025, Math.min(0.09, assignment.match.loop.diameterM * 0.18));
+    } else if (assignment?.hole.selfIntersection === true && assignment.match.loop) {
+      // Keep uncertain geometry available for an explicitly dashed locator
+      // outline; it is never promoted to repair or closure evidence.
+      item.previewLoop = assignment.match.loop;
+      item.previewUncertain = true;
     }
   }
   const closeDecisions = results.filter(item => ['patch', 'bottom-cap', 'occluder'].includes(item.action));
@@ -125,6 +130,10 @@ export function makeAutoSealPreview(analysis, loops, { showLeave = true, selecte
     if (!matched) continue;
     if (selected) selectedBoundary = true;
     if (item.action === 'needs-human') {
+      if (item.previewUncertain) {
+        const line = makeUncertainBoundaryLine(matched, { selected });
+        line.userData.holeId = item.holeId; line.userData.action = 'uncertain-boundary'; line.renderOrder = 16; group.add(line); leaveOutlines++; continue;
+      }
       const ribbon = makeBoundaryRibbonGeometry(matched, { widthM: selected ? Math.max(0.032, Math.min(0.06, matched.diameterM * 0.05)) : Math.max(0.008, Math.min(0.024, matched.diameterM * 0.025)), offsetM: 0.0015 });
       const line = new THREE.Mesh(ribbon, new THREE.MeshBasicMaterial({ color: 0xffd05c, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
       line.userData.holeId = item.holeId; line.userData.action = 'review-boundary'; line.renderOrder = 15; group.add(line); leaveOutlines++; continue;
@@ -169,6 +178,16 @@ export function makeBoundaryRibbonGeometry(loop, { widthM = 0.012, offsetM = 0.0
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices); geometry.computeVertexNormals(); geometry.computeBoundingBox();
   return geometry;
+}
+
+/** Dashed warning outline for a candidate loop that did not pass matching. */
+export function makeUncertainBoundaryLine(loop, { selected = true } = {}) {
+  const points = loop?.points ?? [];
+  const geometry = new THREE.BufferGeometry().setFromPoints([...points, points[0]].filter(Boolean));
+  const line = new THREE.Line(geometry, new THREE.LineDashedMaterial({ color: 0xff613d, transparent: !selected, opacity: selected ? 1 : 0.42, dashSize: 0.055, gapSize: 0.035, depthTest: false, depthWrite: false }));
+  line.computeLineDistances();
+  line.userData.uncertain = true;
+  return line;
 }
 
 export function applyAutoSealDecisions(decisions, holes, analysis, { auditHash, intendedHeightM }) {

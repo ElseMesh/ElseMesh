@@ -163,6 +163,12 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app,/!focusActive\|\|hole\.id===state\.selected/);
   assert.match(app,/renderFocusBoundary\(hole\)/);
   assert.match(app,/makeBoundaryRibbonGeometry\(loop/);
+  assert.match(app,/anchor\.kind==='uncertain-boundary'/);
+  assert.match(app,/point:uncertainLoop\.center/,'Best view frames the candidate opening extent instead of only the surface locator');
+  assert.match(app,/diameterM:uncertainLoop\?Math\.max/,'long uncertain channels use their extent for focus framing');
+  assert.match(app,/BOUNDARY APPROXIMATE · SELF-INTERSECTING LOOP/);
+  assert.match(app,/makeUncertainBoundaryLine\(loop/);
+  assert.match(app,/Nearby finding locators/);
   assert.match(app,/cameraFrameDistance\(size,state\.camera\.fov,state\.camera\.aspect,capAction\?1\.06:1\.22/);
   assert.match(app,/state\.camera\.up\.set\(0,1,0\);state\.camera\.lookAt\(center\)/,'cap context view keeps glTF Y vertical so the statue and cap compare upright');
   assert.match(app,/const widthM=Math\.max\(\.032,Math\.min\(\.06,loop\.diameterM\*\.05\)\)/,'focused boundary is a high-contrast, screen-visible ribbon');

@@ -89,6 +89,19 @@ test('concave audit centroid outside the surface anchors at matched boundary; un
   assert.ok(Math.abs(fallback.point.y - .012) < 1e-6);
 });
 
+test('self-intersecting unmatched audit finding keeps an explicitly uncertain boundary locator', () => {
+  const points = [[-1,0,-1],[1,0,1],[-1,0,1],[1,0,-1]], verts = [[0,0,0], ...points], indices = [];
+  for (let i=0;i<points.length;i++) indices.push(0, 1 + ((i + 1) % points.length), 1 + i);
+  const mesh = plane(verts, indices), { loops } = deriveBoundaryLoops(mesh, { weldToleranceM: 1e-5 });
+  assert.equal(loops.length, 1);
+  const hole = { locationM:[0,0,0], diameterM:2.8, areaM2:.028, perimeterM:2.2, selfIntersection:true };
+  const anchor = resolveMarkerAnchor(hole, loops, mesh);
+  assert.equal(anchor.match.confident, false, 'fixture exercises the no-confident-loop path');
+  assert.equal(anchor.kind, 'uncertain-boundary');
+  assert.equal(anchor.centroidFlag, 'self-intersecting boundary approximate');
+  assert.ok(anchor.distance < .02, 'locator stays at the candidate opening instead of snapping to unrelated solid surface');
+});
+
 test('centroid on the inside side of a nearest surface is disclosed while marker stays surface-anchored', () => {
   const cube = new THREE.Group();
   for (const [axis, sign] of [['x',-1],['x',1],['y',-1],['y',1],['z',-1],['z',1]]) {
