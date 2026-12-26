@@ -25,8 +25,8 @@ export function focusDistance(diameterM, boundsSize) {
   // Keep folds and small openings in body context. Centroid locators can sit
   // inside concave surfaces, so very tight framing is both misleading and
   // likely to put the camera inside the captured shell.
-  const modelLimit = Math.max(0.8, diagonal * 1.05);
-  return Math.max(0.8, Math.min(modelLimit, Math.max(0.65 * diagonal, (Number(diameterM) || 0.08) * 3.6)));
+  const modelLimit = Math.max(0.8, diagonal * 1.3);
+  return Math.max(0.8, Math.min(modelLimit, Math.max(1.1 * diagonal, (Number(diameterM) || 0.08) * 3.6)));
 }
 
 export function summarizeMarkerVisibility(records) {
@@ -97,7 +97,7 @@ export function candidateFocusDirections(surfacePoint, normal, boundsCenter, cur
   return unique;
 }
 
-export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, boundsSize, currentDirection, diameterM, isVisible }) {
+export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, boundsSize, currentDirection, diameterM, isVisible, aspect = 1 }) {
   const diagonal = Math.hypot(boundsSize.x, boundsSize.y, boundsSize.z);
   if ((Number(diameterM) || 0) >= Math.max(1.2, boundsSize.y * 0.34)) {
     const direction = new THREE.Vector3(0, -1, 0), distance = cameraFrameDistance(boundsSize, 42, 1, 1.2, direction), cameraPosition = boundsCenter.clone().addScaledVector(direction, distance);
@@ -123,12 +123,17 @@ export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, bound
   }
   if (best) return best;
   for (const direction of candidates) {
-    const distance = cameraFrameDistance(boundsSize, 42, 1, 1.2, direction), cameraPosition = boundsCenter.clone().addScaledVector(direction, distance);
+    const distance = cameraFrameDistance(boundsSize, 42, aspect, 1.2, direction), cameraPosition = boundsCenter.clone().addScaledVector(direction, distance);
     if(cameraPosition.y<boundsMinY-0.02)continue;
     if (isVisible(cameraPosition, surfacePoint)) return { mode:'context', point:boundsCenter.clone(), direction, distance, cameraPosition, visible:true, reason:'nearest surface is occluded at close range; using full-object camera framing' };
   }
-  const direction = currentDirection.clone().normalize();
-  return { mode: 'fallback', point: surfacePoint.clone(), direction, distance, cameraPosition: surfacePoint.clone().addScaledVector(direction, distance), visible: false, reason: 'no candidate view had clear line of sight to the nearest surface point' };
+  // Even when every surface ray is occluded, never leave the camera at a
+  // centroid-adjacent point inside folds. Fall back to an outside full-object
+  // context view and let the screen-space selected-finding badge explain that
+  // the surface locator is occluded.
+  const direction = new THREE.Vector3(0, 0, 1);
+  const contextDistance = cameraFrameDistance(boundsSize, 42, aspect, 1.2, direction);
+  return { mode: 'context', point: boundsCenter.clone(), direction, distance: contextDistance, cameraPosition: boundsCenter.clone().addScaledVector(direction, contextDistance), visible: false, reason: 'no candidate camera had line of sight; reset to outside full-object context with the selected locator badge available' };
 }
 
 export function clampLabelOffset(anchorPx, requestedPx, labelSizePx, viewportSizePx, margin = 6) {

@@ -30,7 +30,7 @@
         <p id="loadedMeta">No object loaded.</p>
       </section>
       <div class="toolbar">
-        <label class="lod-label">Loaded LOD <select id="lodSelect" aria-label="Loaded LOD" disabled><option value="">not loaded</option></select></label>
+        <label class="lod-label">Loaded model LODs <select id="lodSelect" aria-label="Loaded model LOD selection" disabled><option value="">not loaded</option></select></label>
         <div class="camera-presets" aria-label="Camera presets"><button data-camera="front" aria-pressed="false" disabled>Front</button><button data-camera="back" aria-pressed="false" disabled>Back</button><button data-camera="left" aria-pressed="false" disabled>Left</button><button data-camera="right" aria-pressed="false" disabled>Right</button><button data-camera="top" aria-pressed="false" disabled>Top</button><button data-camera="underside" aria-pressed="false" disabled>Underside</button><button data-camera="eye" aria-pressed="false" disabled>Eye level</button><button data-camera="balcony" aria-pressed="false" disabled>Balcony</button></div>
         <label><input id="turntable" type="checkbox" disabled> Turntable</label>
       </div>
@@ -64,6 +64,8 @@
     <aside class="review-panel">
       <section class="card">
         <div class="card-heading"><h2>Findings</h2><span id="progress">0 / 0 decided</span></div>
+        <div class="auto-seal-actions"><button id="autoSealButton" disabled title="Analyze geometry and record only high-confidence local decisions">Seal interior (auto)</button><button id="undoAutoSealButton" disabled>Undo auto seal</button></div>
+        <div id="autoSealSummary" class="auto-seal-summary" role="status" aria-live="polite">Auto seal is local only. It never writes geometry or changes the package.</div>
         <div class="filters"><label class="sr-only" for="search">Filter findings by ID, location or reason</label><input id="search" placeholder="Filter findings by ID, location or reason" disabled><label class="sr-only" for="classificationFilter">Filter by classification</label><select id="classificationFilter" disabled><option value="all">All classifications</option><option>auto-patch</option><option>propose-for-review</option><option>leave</option><option>internal-occluder</option></select><label class="sr-only" for="decisionFilter">Filter by decision state</label><select id="decisionFilter" disabled><option value="all">All decisions</option><option value="undecided">Unreviewed</option><option value="decided">Counted decisions</option><option value="unsure">Unsure notes</option></select><label class="sr-only" for="queueSort">Review queue</label><select id="queueSort" disabled><option value="review-order">Review order</option><option value="largest-area">Largest area first</option><option value="largest-diameter">Largest diameter first</option><option value="propose-for-review">Review-class queue</option><option value="leave">Leave-class queue</option><option value="auto-patch">Auto-patch queue</option><option value="internal-occluder">Occluder queue</option></select></div>
         <p class="tiny">Review order prioritizes larger areas/diameters before classification. Visibility is unknown; sort by area, diameter or classification queue as needed.</p>
         <ol id="holeList" class="hole-list"><li class="empty-list">Load an audit JSON to see findings.</li></ol>

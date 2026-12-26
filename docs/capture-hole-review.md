@@ -92,6 +92,35 @@ server's startup `--allow-root` or `--package` scope.
 - Keyboard previous/next, action shortcuts, preview toggle, presets, undo/reset,
   local autosave, decision import/export, and progress counts.
 
+## Seal interior (auto)
+
+`Seal interior (auto)` is an explicit, one-click local decision pass. It runs on
+the currently loaded LOD and audit, adds decisions only for unreviewed findings,
+and leaves existing decisions and drafts alone. `Undo auto seal` restores the
+exact prior decision and draft maps. The action does not export, write GLB or
+manifest bytes, or apply a geometry repair.
+
+The reviewer derives ordered boundary loops from the loaded GLB, matches each
+loop uniquely against audit centroid/diameter/perimeter/area, adds temporary
+analysis-only caps, and tests points on both sides with three independent ray
+parity directions. It can recommend a bottom cap at the lower contact plane,
+an inset internal occluder where one side classifies inside and the other
+outside, or a curvature-aware patch only for an existing audit auto-patch
+candidate that passes the scale, size, normal-coherence, and separation gates.
+It leaves a channel open only when both sides classify as exterior and the
+audit explicitly identifies a channel. Unmatched, branched, non-manifold, or
+ray-ambiguous findings go to human review. Ordinary gaps between disconnected
+exterior surfaces are not boundary loops and are never filled by this pass.
+
+The result panel reports predicted action counts, loop-match/topology evidence,
+virtual closure ray counts, and a conservative closure-area upper bound. These
+are analysis predictions, not post-repair ray or silhouette tests. A successful
+local decision pass is not a repaired package. A real repair remains a separate
+derived-output importer job that must rebake UV/atlas data and regenerate LOD,
+bounds, collision, manifest, and audit results. If the currently loaded surface
+cannot pass the local shell/parity evidence gate, the pass applies no decision
+for that finding and explains why.
+
 The canvas locator is always paired with a compact selected-finding badge. The
 marker caption separates surface-visible findings from occluded/off-screen
 findings. With depth testing disabled, far-side locators are dimmed and labeled

@@ -27,7 +27,7 @@ test('camera presets fit whole bounds and finding focus is clamped to model scal
   assert.ok(wide > 4 && narrow > wide);
   assert.ok(focusDistance(0.2, size) < wide);
   assert.ok(focusDistance(0.2, size) >= Math.hypot(size.x,size.y,size.z)*.42, 'small surface finding receives whole-body context distance');
-  assert.ok(focusDistance(3.42, size) <= Math.hypot(size.x, size.y, size.z) * 1.05);
+  assert.ok(focusDistance(3.42, size) <= Math.hypot(size.x, size.y, size.z) * 1.3);
   assert.ok(worldUnitsForPixels(0.9, 42, 900, 20) < worldUnitsForPixels(9, 42, 900, 20));
 });
 
@@ -39,6 +39,8 @@ test('focus candidate stays on outward side, reports occlusion, and uses overvie
   assert.ok(candidate.direction.dot(normal) > 0);
   const occluded = chooseFocusCandidate({ surfacePoint: point, normal, boundsCenter, boundsSize, currentDirection: new THREE.Vector3(0, 0, 1), diameterM: .25, isVisible: () => false });
   assert.equal(occluded.visible, false);
+  assert.equal(occluded.mode, 'context');
+  assert.ok(occluded.cameraPosition.z > boundsCenter.z + boundsSize.z / 2, 'occluded focus returns to an outside context camera');
   const base = chooseFocusCandidate({ surfacePoint: point, normal, boundsCenter, boundsSize, currentDirection: normal, diameterM: 3.4, isVisible: () => true });
   assert.equal(base.mode, 'overview');
   assert.equal(base.preset, 'underside');
@@ -113,8 +115,12 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app, /markerHoverText/);
   assert.match(app,/note:\$\('note'\)\.value/);
   assert.match(app,/Saved unsure note · counted as unsure/);
-  assert.match(app,/no flat substitute shown/);
-  assert.match(app,/approximate internal dark core/);
+  assert.match(app,/highlighted boundary locator only/);
+  assert.match(app,/new THREE\.EdgesGeometry\(geometry\)/);
+  assert.match(app,/small translucent internal core schematic/);
+  assert.match(html,/Seal interior \(auto\)/);
+  assert.match(app,/analyzeAutoSeal/);
+  assert.match(app,/restoreAutoSealSnapshot/);
   assert.match(app,/data-hole-id/);
   assert.match(html,/id="selectedMarkerBadge"/);
   assert.match(html,/id="bestViewButton"/);

@@ -32,7 +32,7 @@ export function deriveBoundaryLoops(root, { weldToleranceM = 4e-7 } = {}) {
       }
     }
   });
-  const boundary = [...edgeUse.values()].filter(edge => edge.count === 1), adjacency = new Map();
+  const boundary = [...edgeUse.values()].filter(edge => edge.count === 1), nonManifoldEdges = [...edgeUse.values()].filter(edge => edge.count > 2).length, adjacency = new Map();
   for (const edge of boundary) for (const [a, b] of [[edge.a, edge.b], [edge.b, edge.a]]) {
     if (!adjacency.has(a)) adjacency.set(a, []);
     adjacency.get(a).push(b);
@@ -56,7 +56,7 @@ export function deriveBoundaryLoops(root, { weldToleranceM = 4e-7 } = {}) {
     const metrics = measureLoop(points);
     loops.push({ points, ...metrics });
   }
-  return { loops, boundaryEdges: boundary.length, ignoredBoundaryEdges: [...unused].length };
+  return { loops, boundaryEdges: boundary.length, nonManifoldEdges, ignoredBoundaryEdges: [...unused].length };
 }
 
 function measureLoop(points) {
