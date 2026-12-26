@@ -133,12 +133,8 @@ export function makeInsetCoreGeometry(loop, { scale = 0.68, insetM = 0.025 } = {
   const normal = loop.normal.clone().normalize();
   const axis = Math.abs(normal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const u = new THREE.Vector3().crossVectors(axis, normal).normalize(), v = new THREE.Vector3().crossVectors(normal, u).normalize();
-  let contour = points.map(point => new THREE.Vector2(point.clone().sub(center).dot(u), point.clone().sub(center).dot(v)));
-  if (contourSelfIntersects(contour)) {
-    const hull = convexHullIndices(contour);
-    if (hull.length < 3) return null;
-    points = hull.map(index => points[index]); contour = hull.map(index => contour[index]);
-  }
+  const contour = points.map(point => new THREE.Vector2(point.clone().sub(center).dot(u), point.clone().sub(center).dot(v)));
+  if (contourSelfIntersects(contour)) return null;
   const triangles = THREE.ShapeUtils.triangulateShape(contour, []);
   if (!triangles.length) return null;
   const positions = points.flatMap(point => point.toArray()), indices = [];
@@ -148,15 +144,6 @@ export function makeInsetCoreGeometry(loop, { scale = 0.68, insetM = 0.025 } = {
   }
   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setIndex(indices); geometry.computeVertexNormals();
   return geometry;
-}
-
-function convexHullIndices(points) {
-  const sorted = points.map((point, index) => ({ point, index })).sort((a, b) => a.point.x - b.point.x || a.point.y - b.point.y);
-  const cross = (o, a, b) => (a.point.x - o.point.x) * (b.point.y - o.point.y) - (a.point.y - o.point.y) * (b.point.x - o.point.x);
-  const lower = [], upper = [];
-  for (const item of sorted) { while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), item) <= 0) lower.pop(); lower.push(item); }
-  for (const item of [...sorted].reverse()) { while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), item) <= 0) upper.pop(); upper.push(item); }
-  return [...lower.slice(0, -1), ...upper.slice(0, -1)].map(item => item.index);
 }
 
 function fitQuadratic(points, center, u, v, normal) {

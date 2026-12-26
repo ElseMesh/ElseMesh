@@ -85,6 +85,7 @@
         <p class="tiny">Use this override only after reviewing a leave classification, genuine void, or nearby-surface weld warning. Record uncertainty in the note.</p>
         <div class="decision-actions"><button id="saveDecision" disabled>Save decision</button><button id="undoDecision" disabled>Undo last change</button><button id="resetDecision" disabled>Reset this hole</button></div>
         <p id="previewInfo" class="tiny" role="status">Preview is approximate, local only, and never saves or changes package geometry.</p>
+        <details class="topology-evidence"><summary>Boundary untangling evidence</summary><pre id="previewTopologyInfo">Select a finding to inspect crossing/lobe analysis. Derived mesh loops are candidates; audit v1 does not bind ordered vertices to a finding.</pre></details>
         <label class="preview-opacity">Preview opacity <input id="previewOpacity" type="range" min="20" max="100" value="100" disabled></label>
         <p class="tiny">Approximate repair preview — final fix requires importer rebuild, UV/atlas rebake, LOD/collision/manifest regeneration and re-audit. Preview geometry is never saved or applied.</p>
         <p class="tiny">Autosave is local to this browser and keyed by object ID plus exact audit hash. Export writes an <code>elsemesh.capture-hole-decisions/1</code> JSON file; import must match both.</p>

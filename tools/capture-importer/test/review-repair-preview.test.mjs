@@ -100,7 +100,7 @@ test('self-intersecting unmatched audit finding keeps an explicitly uncertain bo
   assert.equal(anchor.kind, 'uncertain-boundary');
   assert.equal(anchor.centroidFlag, 'self-intersecting boundary approximate');
   assert.ok(anchor.distance < .02, 'locator stays at the candidate opening instead of snapping to unrelated solid surface');
-  assert.ok(makeInsetCoreGeometry(anchor.match.loop, { scale: .58, insetM: .045 }), 'uncertain occluder preview can use an inset convex-hull core');
+  assert.equal(makeInsetCoreGeometry(anchor.match.loop, { scale: .58, insetM: .045 }), null, 'raw self-intersecting loops must be split into lobes before core geometry');
   assert.equal(makeLoopPreviewGeometry(anchor.match.loop), null, 'self-intersecting patch candidate is not drawn as a repair surface');
 });
 

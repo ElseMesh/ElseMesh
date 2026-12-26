@@ -123,14 +123,10 @@ test('low-confidence self-intersecting finding gets only an orange dashed candid
   separate.geometry.dispose();separate.material.dispose();
 });
 
-test('self-intersecting occluder boundary gets a clearly inset convex-hull core fallback', () => {
+test('self-intersecting occluder boundary does not get a convex-hull webbing fallback', () => {
   const loop = { center: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1), diameterM: 2, areaM2: 1, points: [new THREE.Vector3(-1,-1,0), new THREE.Vector3(1,1,0), new THREE.Vector3(-1,1,0), new THREE.Vector3(1,-1,0)] };
   const core = makeInsetCoreGeometry(loop, { scale: .6, insetM: .05 });
-  assert.ok(core && core.index.count >= 9);
-  assert.ok([...core.attributes.position.array].every(Number.isFinite));
-  assert.ok(core.boundingBox === null);
-  core.computeBoundingBox();
-  assert.ok(core.boundingBox.min.z < 0, 'fallback remains inset behind the matched opening');
+  assert.equal(core, null, 'the topology layer must split the loop before a lobe core can be made');
 });
 
 test('auto seal applies only unreviewed local decisions and undo snapshot restores exact maps', () => {

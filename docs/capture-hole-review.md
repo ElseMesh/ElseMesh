@@ -116,9 +116,48 @@ preview: a selected patch is bright magenta, a selected cap is translucent
 blue, selected inset cores are teal, non-selected repair surfaces are faint,
 and preserved exterior channels have cyan boundary outlines. These are review
 emphasis colours, not final material choices. The individual action preview
-uses the same derived loop surfaces.
-Both are explicitly approximate and are not saved geometry. A missing or
-self-intersecting loop produces an explanation instead of a blank preview.
+uses the same derived loop surfaces. For a self-intersecting candidate, the
+reviewer projects the ordered GLB boundary to a PCA plane, inserts graph nodes
+at segment crossings, walks bounded faces, and splits residual crossing or
+repeated-vertex face cycles. Orange points mark projected crossings; yellow
+outlines mark extracted lobes.
+Per-lobe labels follow the reviewer-selected action and do not infer whether a
+gap is a semantic void or an exterior channel.
+
+Patch promotion for a crossed loop is gated by simple extracted lobes, signed
+area conservation, stable crossing angles, bounded crossing-vertex movement,
+no tiny lobes, a confident audit-to-loop match, coherent recorded normals, no
+nearby separate component, and no feature-risk label. If any gate fails, no
+patch fill is drawn; the panel explains which gates failed. The internal
+occluder preview instead creates a separate inset core for each simple lobe. It
+never uses a convex hull to bridge a self-intersecting loop. A zero-winding
+lobe may be an exterior channel, so it is amber and preview-only; its core is
+not repair-applicable. Candidate cores that fail fitted-boundary containment
+are omitted and counted. The panel reports finite rays that hit shown core
+triangles and whether their vertices remain inside the fitted lobe and behind
+its plane. Those checks do not prove global watertightness, all-view visibility,
+or destination-interior connectivity, so the preview remains non-authoritative.
+
+The untangler preserves the original boundary and records crossings, averaged
+crossing positions and their displacement, lobe metrics, signed-area
+conservation, perimeter changes, planarity, crossing angles, and safety-gate
+results in review memory. It does not edit the GLB or decision record. Audit v1
+contains aggregate counts and metrics but no ordered vertices bound to a hole
+ID, so a live-GLB candidate cannot be promoted to an importer repair. Exact
+application requires audit v2 (or equivalent deterministic source-mesh boundary
+IDs and ordered coordinates), followed by UV/atlas rebake, LOD/bounds/collision
+regeneration, validation, and re-audit. Both batch and individual previews are
+explicitly approximate and are not saved geometry.
+
+Sleeper LOD1 hole 0028 remains an intentionally uncertain example: live mesh
+analysis finds a 58% loop match, 2 projected crossings, 4 bounded faces, two
+tiny candidate lobes, and two larger zero-winding faces. Selecting Internal
+occluder shows one amber core after the other fails containment; the shown core
+blocks 87/87 sampled candidate-surface rays. This is preview evidence only,
+not proof that the larger face is interior rather than an exterior channel.
+Patch remains withheld because confidence, crossing displacement, area
+conservation, and planarity gates fail. Audit v2 must bind ordered boundary
+vertices and stable source component/sheet identity before importer application.
 
 The result panel reports per-finding finite segment/triangle checks against
 the source mesh and temporary preview surfaces, exterior-channel ray samples,

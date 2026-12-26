@@ -1,0 +1,34 @@
+{
+  "case": "sleeper-lod1-hole-0028-self-intersection",
+  "generatedAssetIncluded": false,
+  "auditProtocol": "elsemesh.capture-mesh-audit/1",
+  "holeId": "lod1-target-hole-0028",
+  "auditMetrics": {
+    "boundaryPoints": 155,
+    "boundaryEdges": 155,
+    "perimeterM": 2.1775,
+    "areaM2": 0.0282,
+    "selfIntersection": true,
+    "normalSpreadDegrees": 178.829,
+    "classification": "leave",
+    "reason": "projected boundary self-intersects"
+  },
+  "reviewDerivedMetrics": {
+    "candidateLoopConfidence": 0.58,
+    "confidentRepairThreshold": 0.8,
+    "projectedCrossings": 2,
+    "boundedFaces": 4,
+    "tinyCandidateLobes": 2,
+    "zeroWindingCandidateFaces": 2,
+    "shownInsetCores": 1,
+    "rejectedByContainment": 1,
+    "shownCoreRaySamples": 87,
+    "shownCoreRaysBlocked": 87
+  },
+  "semanticExpectation": {
+    "patch": "needs-human-or-uncertain-preview",
+    "internalOccluder": "candidate-preview-with-ray-and-exterior-checks",
+    "leaveOpen": "not-inferred-from-boundary-topology"
+  },
+  "note": "Audit aggregates only; exact ordered boundary vertices and authoritative hole-to-loop identity are not included. Candidate geometry is derived from the loaded LOD GLB at review time."
+}
