@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { analyzeAutoSeal, applyAutoSealDecisions, restoreAutoSealSnapshot } from '../review-ui/review-auto-seal.mjs';
-import { deriveBoundaryLoops } from '../review-ui/review-repair-preview.mjs';
+import { analyzeAutoSeal, applyAutoSealDecisions, makeAutoSealPreview, restoreAutoSealSnapshot } from '../review-ui/review-auto-seal.mjs';
+import { deriveBoundaryLoops, makeCurvaturePatchPreviewGeometry, makeInsetCoreGeometry } from '../review-ui/review-repair-preview.mjs';
 
 function boxWithoutFace(face = 'top', { half = 1, height = 2 } = {}) {
   const faces = {
@@ -20,13 +20,17 @@ function boxWithoutFace(face = 'top', { half = 1, height = 2 } = {}) {
   return { root, mesh, hole, derived };
 }
 
-test('temporary closure parity recommends an internal occluder for a body opening', () => {
+test('local parity recommends an internal occluder and reports real before/after ray intersections', () => {
   const sample = boxWithoutFace('top'), before = sample.mesh.geometry.attributes.position.array.slice();
   const analysis = analyzeAutoSeal(sample.root, [sample.hole], sample.derived, { intendedHeightM: 2 });
-  assert.equal(analysis.modelEvidence.completeLoopCoverage, true);
+  assert.equal(analysis.modelEvidence.matchedLoops, 1);
   assert.equal(analysis.decisions[0].action, 'occluder');
   assert.equal(analysis.counts.occluded, 1);
-  assert.equal(analysis.validation.interiorOpeningCandidates, 1);
+  assert.equal(analysis.validation.interiorRaySamples, 1);
+  assert.equal(analysis.validation.interiorRaySeeThroughBefore, 1);
+  assert.equal(analysis.validation.interiorRaySeeThroughAfter, 0);
+  assert.equal(analysis.validation.interiorRayBlockedByPreview, 1);
+  assert.ok(analysis.validation.closureAreaM2 > 0);
   assert.equal(analysis.validation.internalOccluderExternalShapeChangeM2, 0);
   assert.deepEqual(sample.mesh.geometry.attributes.position.array, before, 'analysis leaves source position bytes unchanged');
 });
@@ -48,14 +52,40 @@ test('tiny audited same-sheet dropout receives only the curvature-aware patch re
   assert.equal(analysis.counts.patched, 1);
 });
 
-test('branched, non-manifold, unmatched, and unproven exterior channels go to human review', () => {
+test('non-manifold edges do not globally veto independent loops; unmatched findings alone go to review', () => {
   const sample = boxWithoutFace('top');
-  const incomplete = { ...sample.derived, nonManifoldEdges: 1 };
+  const incomplete = { ...sample.derived, nonManifoldEdges: 1, nonManifoldSegments: [{ a: new THREE.Vector3(10, 10, 10), b: new THREE.Vector3(10, 11, 10) }] };
   const analysis = analyzeAutoSeal(sample.root, [sample.hole], incomplete, { intendedHeightM: 2 });
-  assert.equal(analysis.decisions[0].action, 'needs-human');
-  assert.equal(analysis.counts.needsHuman, 1);
-  const noChannelEvidence = analyzeAutoSeal(sample.root, [{ ...sample.hole, reason: 'opening' }], sample.derived, { intendedHeightM: 2 });
-  assert.notEqual(noChannelEvidence.decisions[0].action, 'leave', 'the analyzer does not guess an exterior channel');
+  assert.equal(analysis.decisions[0].action, 'occluder');
+  assert.equal(analysis.counts.needsHuman, 0);
+  const unknown = analyzeAutoSeal(sample.root, [sample.hole], { ...sample.derived, loops: [] }, { intendedHeightM: 2 });
+  assert.equal(unknown.decisions[0].action, 'needs-human');
+  const leave = analyzeAutoSeal(sample.root, [{ ...sample.hole, action: 'leave', reason: 'known exterior channel' }], sample.derived, { intendedHeightM: 2 });
+  assert.equal(leave.decisions[0].action, 'leave');
+  assert.equal(leave.counts.leftExteriorChannel, 1);
+});
+
+test('batch preview builds distinct boundary-shaped patch, inset core, and cap geometry', () => {
+  const sample = boxWithoutFace('top', { half: .03, height: 2 });
+  sample.hole.action = 'auto-patch'; sample.hole.normalSpreadDegrees = 2;
+  const analysis = analyzeAutoSeal(sample.root, [sample.hole], sample.derived, { intendedHeightM: 2 });
+  const patch = makeCurvaturePatchPreviewGeometry(sample.derived.loops[0]);
+  const core = makeInsetCoreGeometry(sample.derived.loops[0]);
+  const batch = makeAutoSealPreview(analysis, sample.derived.loops);
+  assert.ok(patch && patch.index.count > 0);
+  assert.ok(core && core.index.count > 0);
+  assert.equal(batch.children.length, 2, 'one translucent surface plus a contrasting boundary outline');
+  batch.userData.dispose();
+});
+
+test('self-intersecting occluder boundary gets a clearly inset convex-hull core fallback', () => {
+  const loop = { center: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1), diameterM: 2, areaM2: 1, points: [new THREE.Vector3(-1,-1,0), new THREE.Vector3(1,1,0), new THREE.Vector3(-1,1,0), new THREE.Vector3(1,-1,0)] };
+  const core = makeInsetCoreGeometry(loop, { scale: .6, insetM: .05 });
+  assert.ok(core && core.index.count >= 9);
+  assert.ok([...core.attributes.position.array].every(Number.isFinite));
+  assert.ok(core.boundingBox === null);
+  core.computeBoundingBox();
+  assert.ok(core.boundingBox.min.z < 0, 'fallback remains inset behind the matched opening');
 });
 
 test('auto seal applies only unreviewed local decisions and undo snapshot restores exact maps', () => {

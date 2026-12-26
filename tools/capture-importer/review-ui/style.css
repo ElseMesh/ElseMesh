@@ -10,6 +10,10 @@ select{color-scheme:dark} .brand{display:flex;align-items:baseline;gap:12px;min-
 .viewport-panel,.review-panel,.viewrow{min-height:0}
 .viewrow{overflow:hidden}
 .view-controls{max-height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.view-controls:not([open]){flex-basis:48px;width:48px;padding:8px 5px}.view-controls:not([open]) summary{writing-mode:vertical-rl;font-size:12px;letter-spacing:.02em}
+.viewport-legend{min-height:25px;padding:4px 9px;border-bottom:1px solid var(--line);background:#121a23;color:#cbd8e4;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.scale-ref-caption{position:absolute;z-index:3;left:10px;bottom:10px;padding:7px 9px;border:1px solid #879bb0;border-radius:5px;background:#101923ed;color:#f0f5fa;font-size:12px;box-shadow:0 3px 12px #0007;pointer-events:none}.scale-ref-caption[hidden]{display:none}
+.decision-help{display:block;color:#aab8c5;font-size:11px;line-height:1.35;font-weight:400}
 .review-panel>.card{min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;flex:none}
 .review-panel>.decision-card{padding-bottom:0}
 .decision-actions{position:sticky;bottom:0;z-index:2;margin:0 -10px;padding:8px 10px 10px;background:linear-gradient(#1a222cf2,#1a222c 24%);border-top:1px solid #465565;box-shadow:0 -5px 12px #11161d80}

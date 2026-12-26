@@ -97,18 +97,20 @@ export function candidateFocusDirections(surfacePoint, normal, boundsCenter, cur
   return unique;
 }
 
-export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, boundsSize, currentDirection, diameterM, isVisible, aspect = 1 }) {
+export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, boundsSize, currentDirection, diameterM, isVisible, aspect = 1, fov = 42 }) {
   const diagonal = Math.hypot(boundsSize.x, boundsSize.y, boundsSize.z);
   if ((Number(diameterM) || 0) >= Math.max(1.2, boundsSize.y * 0.34)) {
     const direction = new THREE.Vector3(0, -1, 0), distance = cameraFrameDistance(boundsSize, 42, 1, 1.2, direction), cameraPosition = boundsCenter.clone().addScaledVector(direction, distance);
     return { mode: 'overview', preset: 'underside', point: surfacePoint.clone(), direction, distance, cameraPosition, visible: true, reason: 'large opening uses underside full-object context' };
   }
-  const distance = focusDistance(diameterM, boundsSize);
+  const localSpan = Math.max((Number(diameterM) || 0.08) * 2.6, boundsSize.y * 0.3);
+  const localDistance = Math.max(0.85, localSpan / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)));
+  const distances = [...new Set([localDistance, localDistance * 1.25, localDistance * 1.6, Math.max(localDistance, diagonal * 1.2)])];
   const radial = surfacePoint.clone().sub(boundsCenter).normalize();
   const candidates = candidateFocusDirections(surfacePoint, normal, boundsCenter, currentDirection);
   const boundsMinY=boundsCenter.y-boundsSize.y/2,boundsHalf=new THREE.Vector3(boundsSize.x/2,boundsSize.y/2,boundsSize.z/2);
   let best = null;
-  for (const direction of candidates) {
+  for (const direction of candidates) for (const distance of distances) {
     const cameraPosition = surfacePoint.clone().addScaledVector(direction, distance);
     // Keep an ordinary hole focus above the object's base and outside its
     // bounding box. A valid ray alone can still leave the camera inside a
@@ -118,7 +120,7 @@ export function chooseFocusCandidate({ surfacePoint, normal, boundsCenter, bound
     const visible = isVisible(cameraPosition, surfacePoint);
     // Let line of sight decide which side is usable; triangle winding on
     // captured shells is not reliable enough to impose an outward normal.
-    const score = direction.dot(currentDirection) * 0.35 + direction.dot(radial) * 0.35 + direction.dot(normal) * 0.2 - Math.abs(distance / diagonal - 0.65) * 0.1 - Math.max(0, Math.abs(direction.y) - 0.25) * 1.5;
+    const score = direction.dot(currentDirection) * 0.35 + direction.dot(radial) * 0.35 + direction.dot(normal) * 0.2 - Math.abs(distance / diagonal - 0.42) * 0.1 - Math.max(0, Math.abs(direction.y) - 0.25) * 1.5;
     if (visible && (!best || score > best.score)) best = { mode: 'surface', point: surfacePoint.clone(), direction, distance, cameraPosition, visible: true, score };
   }
   if (best) return best;

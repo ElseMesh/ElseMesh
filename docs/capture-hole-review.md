@@ -100,26 +100,39 @@ and leaves existing decisions and drafts alone. `Undo auto seal` restores the
 exact prior decision and draft maps. The action does not export, write GLB or
 manifest bytes, or apply a geometry repair.
 
-The reviewer derives ordered boundary loops from the loaded GLB, matches each
-loop uniquely against audit centroid/diameter/perimeter/area, adds temporary
-analysis-only caps, and tests points on both sides with three independent ray
-parity directions. It can recommend a bottom cap at the lower contact plane,
-an inset internal occluder where one side classifies inside and the other
-outside, or a curvature-aware patch only for an existing audit auto-patch
-candidate that passes the scale, size, normal-coherence, and separation gates.
-It leaves a channel open only when both sides classify as exterior and the
-audit explicitly identifies a channel. Unmatched, branched, non-manifold, or
-ray-ambiguous findings go to human review. Ordinary gaps between disconnected
-exterior surfaces are not boundary loops and are never filled by this pass.
+The reviewer derives ordered boundary loops from the loaded GLB and matches
+each finding against audit centroid, diameter, perimeter, and area. It builds
+temporary analysis surfaces only in memory and scopes non-manifold warnings to
+the nearest loop. A distant non-manifold edge no longer vetoes every finding.
+Unmatched loops, nearby non-manifold edges, inconsistent ray parity, and large
+or feature-sensitive holes receive individual human-review reasons. Existing
+`leave` findings stay open. Tiny coherent loops may receive curvature-fitted
+patch proposals; lower-contact openings with a confident triangulable loop may
+receive a bottom cap; other confidently interior-connected openings receive a
+boundary-shaped inset core proposal.
 
-The result panel reports predicted action counts, loop-match/topology evidence,
-virtual closure ray counts, and a conservative closure-area upper bound. These
-are analysis predictions, not post-repair ray or silhouette tests. A successful
-local decision pass is not a repaired package. A real repair remains a separate
+One click adds local decisions for unreviewed findings and displays a batch
+preview: pale surfaces are patches, ivory surfaces are bottom caps, teal
+surfaces are inset internal occluders, and exterior leave findings add no
+surface. The individual action preview uses the same derived loop surfaces.
+Both are explicitly approximate and are not saved geometry. A missing or
+self-intersecting loop produces an explanation instead of a blank preview.
+
+The result panel reports per-finding finite segment/triangle checks against
+the source mesh and temporary preview surfaces, exterior-channel ray samples,
+closure area, and an external-shape-change upper bound. These are local
+predictions, not post-repair ray or silhouette tests. A successful local
+decision pass is not a repaired package. A real repair remains a separate
 derived-output importer job that must rebake UV/atlas data and regenerate LOD,
-bounds, collision, manifest, and audit results. If the currently loaded surface
-cannot pass the local shell/parity evidence gate, the pass applies no decision
-for that finding and explains why.
+bounds, collision, manifest, and audit results. Undo restores the prior local
+decision and draft maps exactly; the package and audit bytes are read-only.
+
+Decision prompts include plain-language help: a continuous-surface dropout is
+one material surface with a missing patch; a gap between separate parts or
+real empty space is not. Patch fills a missing surface, an internal occluder
+blocks sight into an interior while leaving the exterior opening, a bottom cap
+closes a lower opening, leave preserves a real air gap, and unsure records
+uncertainty.
 
 The canvas locator is always paired with a compact selected-finding badge. The
 marker caption separates surface-visible findings from occluded/off-screen
