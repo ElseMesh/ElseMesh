@@ -255,8 +255,7 @@ export function createReviewServer(config) {
       if (!isVendor && (requestPath || 'index.html') === 'index.html') {
         const buildHash = /^[0-9a-f]{8}$/.test(config.buildHash ?? '') ? config.buildHash : 'unknown';
         const dirtyNote = config.buildDirty === true ? ' (tracked working tree modified)' : config.buildDirty === false ? ' (clean tracked working tree)' : ' (working tree state unknown)';
-        const dirtyMarker = config.buildDirty === true ? '*' : config.buildDirty === false ? '' : '?';
-        const html = (await readFile(file, 'utf8')).replaceAll('__ELSEMESH_BUILD_HASH__', buildHash).replaceAll('__ELSEMESH_BUILD_STATE__', dirtyNote).replaceAll('__ELSEMESH_BUILD_MARKER__', dirtyMarker);
+        const html = (await readFile(file, 'utf8')).replaceAll('__ELSEMESH_BUILD_HASH__', buildHash).replaceAll('__ELSEMESH_BUILD_STATE__', dirtyNote);
         return send(response, 200, request.method === 'HEAD' ? '' : html, type);
       }
       response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin' });

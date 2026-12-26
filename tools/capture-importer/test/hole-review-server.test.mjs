@@ -47,7 +47,7 @@ test('build hash is an eight-character Git HEAD value with an explicit unknown f
   assert.equal(resolveBuildDirty('/repo', () => { throw new Error('git unavailable'); }), null);
 });
 
-test('served review title tooltip and visible stamp use the server Git HEAD', async t => {
+test('served review title tooltip uses the server Git HEAD without visible header hash', async t => {
   const { url } = await fixture(t);
   const response = await fetch(`${url}/`);
   assert.equal(response.status, 200);
@@ -55,9 +55,8 @@ test('served review title tooltip and visible stamp use the server Git HEAD', as
   const hash = resolveBuildHash();
   const dirty = resolveBuildDirty();
   const state = dirty === true ? ' (tracked working tree modified)' : dirty === false ? ' (clean tracked working tree)' : ' (working tree state unknown)';
-  const marker = dirty === true ? '*' : dirty === false ? '' : '?';
   assert.ok(html.includes(`<strong id="reviewTitle" title="Served source commit: ${hash}${state}">Capture Hole Review</strong>`));
-  assert.ok(html.includes(`<span class="build-stamp" title="Eight-character Git commit of the source tree serving this page">build ${hash}${marker}</span>`));
+  assert.doesNotMatch(html, /build-stamp|build [0-9a-f]{8}/, 'the hash is tooltip-only, not visible in the header');
   assert.doesNotMatch(html, /__ELSEMESH_BUILD_(?:HASH|STATE|MARKER)__/);
 });
 
@@ -67,7 +66,7 @@ test('served title uses unknown instead of an invalid build hash', async t => {
   t.after(async () => { await new Promise(resolve => server.close(resolve)); });
   const html = await (await fetch(`http://127.0.0.1:${server.address().port}/`)).text();
   assert.ok(html.includes('title="Served source commit: unknown (working tree state unknown)"'));
-  assert.ok(html.includes('>build unknown?</span>'));
+  assert.doesNotMatch(html, /build-stamp|build unknown/);
 });
 
 test('package resolution selects manifest LOD and serves only its GLB and matching audit with MIME types', async t => {
@@ -140,7 +139,7 @@ test('page exposes stable labelled file and package controls plus URL startup su
   assert.match(html, /"three\/":"\/vendor\/three\//);
   assert.match(html, /id="emptyState"/); assert.match(html, /id="pairHelp"/); assert.match(html, /href="\/help"/);
   assert.match(html, /<strong id="reviewTitle" title="Served source commit: __ELSEMESH_BUILD_HASH____ELSEMESH_BUILD_STATE__">Capture Hole Review<\/strong>/);
-  assert.match(html, /<span class="build-stamp"[^>]*>build __ELSEMESH_BUILD_HASH____ELSEMESH_BUILD_MARKER__<\/span>/);
+  assert.doesNotMatch(html, /build-stamp|build __ELSEMESH_BUILD_HASH__/);
   assert.match(html, /data-camera="balcony"[^>]+disabled/); assert.match(html, /id="action" disabled/); assert.match(html, /id="clipHeight"[^>]+disabled/);
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
   for (const match of app.matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.has(match[1]), `app references missing element #${match[1]}`);
