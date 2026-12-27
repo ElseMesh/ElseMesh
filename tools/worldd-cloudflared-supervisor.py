@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run cloudflared and worldd together, with optional supervised accountd."""
+"""Run worldd and optional accountd with an existing gateway or Quick Tunnel."""
 
 import argparse
 import asyncio
@@ -10,6 +10,7 @@ import signal
 import stat
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 
@@ -24,6 +25,17 @@ PROVIDER_SECRET_ENV = frozenset((
 
 def cloudflared_environment(environment):
 	return {key: value for key, value in environment.items() if key not in PROVIDER_SECRET_ENV}
+
+
+def valid_public_gateway(value):
+	try:
+		parsed = urlsplit(value)
+		return (parsed.scheme in ("https", "wss") and bool(parsed.hostname) and
+				parsed.username is None and parsed.password is None and
+				parsed.path in ("", "/") and not parsed.query and not parsed.fragment and
+				(parsed.port is None or 1 <= parsed.port <= 65535))
+	except ValueError:
+		return False
 
 
 def load_private_secret(environment, variable, filenames):
@@ -52,9 +64,10 @@ def load_private_secret(environment, variable, filenames):
 
 def arguments():
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--cloudflared", required=True)
+	parser.add_argument("--cloudflared", help="cloudflared binary for a supervised Quick Tunnel")
+	parser.add_argument("--public-gateway", help="existing stable HTTPS/WSS origin, such as a configured Tailscale Funnel; skips cloudflared")
 	parser.add_argument("--worldd", required=True)
-	parser.add_argument("--target", required=True, help="local HTTP origin served by worldd")
+	parser.add_argument("--target", help="local HTTP origin served by worldd (required for cloudflared mode)")
 	parser.add_argument("--accountd",
 	                    help="optional accountd binary; requires its environment configuration")
 	parser.add_argument("--accountd-http", default="127.0.0.1:39102", help="loopback accountd listener")
@@ -65,7 +78,17 @@ def arguments():
 	if args.worldd_args and args.worldd_args[0] == "--":
 		args.worldd_args = args.worldd_args[1:]
 	if "--public-gateway" in args.worldd_args:
-		parser.error("do not set --public-gateway; the Quick Tunnel URL is supplied automatically")
+		parser.error("set --public-gateway on the supervisor, not in worldd arguments")
+	if args.public_gateway:
+		if args.cloudflared:
+			parser.error("choose either --public-gateway or --cloudflared, not both")
+		if not valid_public_gateway(args.public_gateway):
+			parser.error("--public-gateway must be an HTTPS/WSS origin without credentials, path, query, or fragment")
+	else:
+		if not args.cloudflared:
+			parser.error("provide --public-gateway or --cloudflared")
+		if not args.target:
+			parser.error("--target is required with --cloudflared")
 	if args.accountd and any(arg == "--accountd-url" or arg.startswith("--accountd-url=")
 	                         for arg in args.worldd_args):
 		parser.error("--accountd-url is supplied automatically when --accountd is enabled")
@@ -190,27 +213,29 @@ async def main():
 
 		if shutdown_requested.is_set():
 			return 0
-		tunnel = await asyncio.create_subprocess_exec(
-			args.cloudflared, "tunnel", "--url", args.target, "--no-autoupdate",
-			env=cloudflared_environment(os.environ),
-			stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-		children.append(tunnel)
-		tunnel_exit = asyncio.create_task(tunnel.wait())
-		reader = asyncio.create_task(read_tunnel_output(tunnel.stdout, url_ready))
-		initial_wait = [url_ready, tunnel_exit, shutdown_task]
-		if accountd_exit is not None:
-			initial_wait.append(accountd_exit)
-		done, _ = await asyncio.wait(initial_wait, timeout=120,
-		                             return_when=asyncio.FIRST_COMPLETED)
-		if shutdown_task in done:
-			return 0
-		if accountd_exit is not None and accountd_exit in done:
-			raise RuntimeError(f"accountd exited while waiting for the tunnel ({accountd.returncode})")
-		if not done:
-			raise RuntimeError("timed out waiting for cloudflared Quick Tunnel URL")
-		if tunnel_exit in done and not url_ready.done():
-			raise RuntimeError(f"cloudflared exited before publishing a tunnel URL ({tunnel.returncode})")
-		url = await url_ready
+		url = args.public_gateway
+		if not url:
+			tunnel = await asyncio.create_subprocess_exec(
+				args.cloudflared, "tunnel", "--url", args.target, "--no-autoupdate",
+				env=cloudflared_environment(os.environ),
+				stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+			children.append(tunnel)
+			tunnel_exit = asyncio.create_task(tunnel.wait())
+			reader = asyncio.create_task(read_tunnel_output(tunnel.stdout, url_ready))
+			initial_wait = [url_ready, tunnel_exit, shutdown_task]
+			if accountd_exit is not None:
+				initial_wait.append(accountd_exit)
+			done, _ = await asyncio.wait(initial_wait, timeout=120,
+							 return_when=asyncio.FIRST_COMPLETED)
+			if shutdown_task in done:
+				return 0
+			if accountd_exit is not None and accountd_exit in done:
+				raise RuntimeError(f"accountd exited while waiting for the tunnel ({accountd.returncode})")
+			if not done:
+				raise RuntimeError("timed out waiting for cloudflared Quick Tunnel URL")
+			if tunnel_exit in done and not url_ready.done():
+				raise RuntimeError(f"cloudflared exited before publishing a tunnel URL ({tunnel.returncode})")
+			url = await url_ready
 
 		print(f"Starting worldd with public gateway {url}", flush=True)
 		worldd_args = list(args.worldd_args)
@@ -222,7 +247,9 @@ async def main():
 			     if key not in ("ELSEMESH_FACEBOOK_APP_SECRET", "ELSEMESH_TELEGRAM_CLIENT_SECRET")})
 		children.append(worldd)
 		worldd_exit = asyncio.create_task(worldd.wait())
-		runtime_wait = [tunnel_exit, worldd_exit, shutdown_task]
+		runtime_wait = [worldd_exit, shutdown_task]
+		if tunnel_exit is not None:
+			runtime_wait.append(tunnel_exit)
 		if accountd_exit is not None:
 			runtime_wait.append(accountd_exit)
 		done, _ = await asyncio.wait(runtime_wait, return_when=asyncio.FIRST_COMPLETED)
@@ -232,11 +259,12 @@ async def main():
 			print("accountd exited; stopping the other services so systemd can restart them", flush=True)
 			await stop_process(worldd)
 			return 1
-		if tunnel_exit in done:
+		if tunnel_exit is not None and tunnel_exit in done:
 			print("cloudflared exited; stopping worldd so systemd can restart both", flush=True)
 			await stop_process(worldd)
 			return 1
-		await stop_process(tunnel)
+		if tunnel is not None:
+			await stop_process(tunnel)
 		return worldd.returncode or 0
 	finally:
 		if reader is not None and not reader.done():

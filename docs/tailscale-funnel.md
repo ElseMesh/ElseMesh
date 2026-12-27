@@ -145,6 +145,29 @@ disclosing the invite secret to either endpoint. A broken WebSocket can be
 reconnected through the alternate endpoint, but an active session does not
 move seamlessly between tunnels. The invite ticket itself remains unchanged.
 
+To supervise `worldd` while using an already configured Funnel, start the
+repository supervisor with its fixed public origin. This mode does not start
+`cloudflared`; Tailscale owns the Funnel listener and the supervisor owns the
+`worldd` process (and optional local `accountd`):
+
+```sh
+python3 tools/worldd-cloudflared-supervisor.py \
+  --public-gateway 'https://<machine>.<tailnet>.ts.net' \
+  --worldd /path/to/worldd \
+  --accountd /path/to/accountd \
+  --accountd-data /path/to/accountd-data \
+  -- --worlds-dir /path/to/worlds --world-profile <profile> \
+     --http 127.0.0.1:45465 --p2p-port 42901 \
+     --directory-url https://<resolver-origin> \
+     --allow-browser-origin https://elsemesh.org
+```
+
+Omit `--accountd` and `--accountd-data` when provider sign-in is not enabled.
+Keep the worldd HTTP listener on loopback, and configure Funnel to proxy that
+same port. The signed node record advertises the stable `.ts.net` origin, so
+resolver fallback and newly generated registered-player invites use the
+reachable route without depending on an ephemeral Quick Tunnel hostname.
+
 Cloudflare Quick Tunnels are for testing and development. They have no uptime
 guarantee, their hostname changes when recreated, and each supports at most
 200 in-flight requests. Cloudflare also states that public hostname routes on

@@ -143,3 +143,44 @@ requests returned 401. The signed node record and provider configuration
 remain public by design. `/api/world-identity` returned 404 on the running
 older binary; the source fix is tested but pending deployment. No invite
 credential was used in these checks, and no CDN was involved.
+
+## Live audit snapshot (2026-12-27)
+
+The host's active Tailscale Funnel proxies `https://hpenvy.fossa-walleye.ts.net`
+to the loopback worldd HTTP listener. Through that URL, GET `/healthz` and
+`/.well-known/elsemesh/node` returned 200; unauthenticated
+`/api/world/manifest` and a syntactically valid `/api/assets/<sha256>` path
+returned 401; `/api/lookup` returned only `worldId`, `providers`, and
+`authority`; `/api/world/roles/revocations` returned 404; `/api/world/proposals`
+returned 405; and the ZeroTier debug path returned 404 because it is not
+mounted by this service. The account proxy returned 200 for public provider
+configuration from the allowed ElseMesh Origin and 401 for `/api/me` without
+a session. Source inspection confirms provider configuration contains only
+provider client IDs, and accountd is bound to loopback. `ss` showed accountd
+on `127.0.0.1:39102`, worldd HTTP on `127.0.0.1:45465`, and the Tailscale
+HTTPS listener on `tailscale0`; worldd's embedded libzt gateway port remains
+on loopback in the host socket table.
+
+The signed node record still advertises the old Quick Tunnel origin
+`https://spring-dan-alan-reynolds.trycloudflare.com`, which did not resolve
+during this audit. The active Player 1 test invite explicitly uses the
+working Tailscale Funnel URL, so this stale advertisement does not change that
+invite; generic resolver routes and registered-player invites may still select
+the stale origin. The running service is supervised by the Cloudflare tunnel
+wrapper. A production Linux/amd64 ZeroTier-enabled worldd with required
+locator generation has been built but not installed while the phone invite is
+available.
+
+The resolver Worker source has a per-IP/per-provider rate-limit binding,
+strict signed-record validation, an exact-WorldID lookup, and a 256-key scan
+cap; its focused Node test passed. From this host, the deployed `workers.dev`
+health and WorldID lookup requests received Cloudflare HTTP 403 error 1010
+before a Worker response was available. This does not distinguish an edge
+rule from an egress-specific block and does not prove that browsers are
+blocked. Worker observability is not enabled in the checked-in Wrangler
+configuration. No account or Cloudflare credentials were read.
+
+These observations verify selected live paths and admission gates, not an
+exhaustive penetration test, high-volume abuse resistance, or Flip7 gameplay.
+The Flip7 SSH endpoint was unavailable during this audit, so the current
+device network and egress route remain unverified.
