@@ -143,6 +143,8 @@ test('one package server resolves Source (raw GLB) and LODs through the same sel
   const server=createReviewServer(config);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));await rm(base,{recursive:true,force:true});});
   const unifiedUrl=`http://127.0.0.1:${server.address().port}`;
+  const defaultResponse=await fetch(`${unifiedUrl}/api/resolve`),defaultMeta=await defaultResponse.json();
+  assert.equal(defaultResponse.status,200);assert.equal(defaultMeta.lod,1);assert.equal(defaultMeta.sourceReviewAvailable,true,'startup default remains the configured package LOD');
   const root=`${unifiedUrl}/api/resolve?${new URLSearchParams({package:packageDir,lod:'1'})}`;
   const lodResponse=await fetch(root),lodMeta=await lodResponse.json();
   assert.equal(lodResponse.status,200);assert.equal(lodMeta.lod,1);assert.equal(lodMeta.objectId,'fixture-object');assert.equal(lodMeta.sourceReviewAvailable,true,JSON.stringify(lodMeta));
@@ -151,6 +153,8 @@ test('one package server resolves Source (raw GLB) and LODs through the same sel
   assert.match(sourceMeta.sourceAssetHash,/^[a-f0-9]{64}$/);
   assert.equal(Buffer.from(await(await fetch(`${unifiedUrl}${sourceMeta.glbUrl}`)).arrayBuffer()).toString(),'RAW-SOURCE-GLB');
   const sourceDecisions=await(await fetch(`${unifiedUrl}${sourceMeta.decisionsUrl}`)).json();assert.equal(sourceDecisions.lod,'source');assert.equal(sourceDecisions.decisions.length,0);
+  const sourceDefaultResponse=await fetch(`${unifiedUrl}/api/resolve?lod=source`),sourceDefaultMeta=await sourceDefaultResponse.json();
+  assert.equal(sourceDefaultResponse.status,200);assert.equal(sourceDefaultMeta.sourceMode,true);assert.equal(sourceDefaultMeta.lod,'source');
   assert.deepEqual(await readFile(glbPath),original,'source GLB remains byte-for-byte unchanged');
 });
 

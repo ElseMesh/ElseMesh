@@ -301,10 +301,11 @@ export function createReviewServer(config) {
       if (url.pathname === '/api/synthetic-fixture') return sendJson(response, 200, createSyntheticAudit());
       if (url.pathname === '/help') return send(response, 200, await readFile(helpPath), 'text/markdown; charset=utf-8');
       if (url.pathname === '/api/resolve') {
-        const hasUrlSelection = ['package', 'glb', 'audit'].some(key => url.searchParams.has(key));
-        const packagePath = url.searchParams.get('package') || (!hasUrlSelection ? config.packagePath : null);
-        const glbPath = url.searchParams.get('glb') || (!hasUrlSelection ? config.explicitFiles.get('glb') : null);
-        const auditPath = url.searchParams.get('audit') || (!hasUrlSelection ? config.explicitFiles.get('audit') : null);
+        const hasExplicitUrlSelection = ['glb', 'audit'].some(key => url.searchParams.has(key));
+        const packagePath = url.searchParams.get('package') || (!hasExplicitUrlSelection ? config.packagePath : null);
+        const useConfiguredExplicitFiles = !hasExplicitUrlSelection && !packagePath;
+        const glbPath = url.searchParams.get('glb') || (useConfiguredExplicitFiles ? config.explicitFiles.get('glb') : null);
+        const auditPath = url.searchParams.get('audit') || (useConfiguredExplicitFiles ? config.explicitFiles.get('audit') : null);
         const lodParameter = url.searchParams.get('lod');
         const lod = lodParameter === 'source' ? 'source' : Number(lodParameter ?? config.lod);
         if (lod !== 'source' && (!Number.isInteger(lod) || lod < 0 || lod > 3)) return sendJson(response, 400, { error: 'lod must be source, 0, 1, 2, or 3' });
