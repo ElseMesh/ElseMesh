@@ -183,6 +183,16 @@ rule from an egress-specific block and does not prove that browsers are
 blocked. Worker observability is not enabled in the checked-in Wrangler
 configuration. No account or Cloudflare credentials were read.
 
+At 2026-12-27 23:04 UTC, a fresh read of the public signed node record still
+advertised the old `trycloudflare.com` gateway while continuing to advertise
+the direct ZeroTier locator. The Tailscale Funnel checks at 23:06 UTC
+confirmed that Funnel itself was reachable. The active user service still
+starts the Cloudflare-tunnel supervisor, so the checked-in Tailscale-oriented
+systemd example has not yet been applied to this live service. Invites that
+carry the Funnel origin directly avoid this stale resolver route; new generic
+resolver-based connections may still receive it. The live service was left
+running while its unexpired Player 1 invite awaits the requested device test.
+
 These observations verify selected live paths and admission gates, not an
 exhaustive penetration test, high-volume abuse resistance, or Flip7 gameplay.
 The Flip7 SSH endpoint was unavailable during this audit, so the current

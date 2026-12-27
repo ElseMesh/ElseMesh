@@ -647,3 +647,10 @@ public gateway or resolver fallback. It is local mocked-route evidence; it
 does not establish that a live browser can reach the invite's private route or
 finish gameplay. The previously issued Player 1 ticket remains valid through
 2026-12-28 22:24:59 UTC; it was not used for a browser test in this run.
+
+At 2026-12-27 23:23 UTC, the Player 1 ticket remained inside its 24-hour
+validity window. A read-only SSH preflight to Flip7's previously observed
+Modest Henry address `192.168.194.7:8022` timed out. The configured `flip7`
+SSH alias still points to the earlier `192.168.192.7` address. No network
+membership or device display was changed; the current Flip7 network route and
+live invite result remain unverified.
