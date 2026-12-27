@@ -614,3 +614,19 @@ limits unauthenticated probing to signed route metadata; that remote branch was
 not enabled in this run. This is local integration evidence; it does not prove
 a live Flip7 connection, a selected ZeroTier route on Flip7, or rendered
 gameplay.
+
+Later on 2026-12-27, the host's supervised friend-invite worldd was found
+active on its existing install. Its signed node record advertises private
+gateway `172.22.251.0:42901`; the Tailscale Funnel
+`https://hpenvy.fossa-walleye.ts.net` returned HTTP 200 from `/healthz` and
+proxies that same loopback listener. The deployed ElseMesh JavaScript bundle
+contains the new ZeroTier-first invitation UI. A new Player 1 invite was
+created with the direct locator and the Tailscale Funnel origin. Its 47-byte
+ticket decoded to player 1 and locator `172.22.251.0:42901`, and the invite
+store confirmed it unrevoked through 2026-12-28 22:24:59 UTC. The bearer URL
+is intentionally not stored here.
+
+An immediate SSH check of Flip7 at `192.168.192.7:8022` failed, so its current
+network membership and egress were not verified in this preflight. The
+previous Modest Henry/Pi3 observation is not evidence of its current route.
+Browser redemption and rendered gameplay still need the player's phone test.
