@@ -9,14 +9,42 @@ const source = `let calls = 0;
 let marker = null;
 export function run( event ) {
 	if ( event.type === 'initialize' ) { marker = event.behaviorData.marker; return { initialized: true }; }
+	if ( event.type === 'probe-capabilities' ) {
+		let accountKeyReadable = false;
+		try {
+			const request = indexedDB.open( 'elsemesh-account-v1' );
+			accountKeyReadable = await new Promise( resolve => {
+				request.onerror = () => resolve( false );
+				request.onsuccess = () => {
+					const db = request.result;
+					if ( ! db.objectStoreNames.contains( 'device-keys' ) ) { db.close(); resolve( false ); return; }
+					try {
+						const get = db.transaction( 'device-keys', 'readonly' ).objectStore( 'device-keys' ).get( 'account-key' );
+						get.onsuccess = () => { db.close(); resolve( get.result === 'extension-must-not-read-this' ); };
+						get.onerror = () => { db.close(); resolve( false ); };
+					} catch { db.close(); resolve( false ); }
+				};
+			} );
+		} catch { accountKeyReadable = false; }
+		let networkRequestBlocked = false;
+		try { await fetch( event.networkURL, { method: 'POST', mode: 'no-cors', body: 'extension-test' } ); }
+		catch { networkRequestBlocked = true; }
+		return { type: event.type, accountKeyReadable, networkRequestBlocked, origin: self.origin };
+	}
 	calls ++;
 	return { calls, eventType: event.type, value: event.value, worldId: event.worldId, marker, isWorker: typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope };
 }`;
 const behaviorId = 'elsemesh.browser-worker-test/1';
 registerWorldBehavior( behaviorId, {
 	validateExperienceData: data => { if ( data.marker !== 'signed-world-data' ) throw new Error( 'invalid fixture behavior data' ); },
-	validateExtensionEvent: event => { if ( event.type === WORLD_EXTENSION_EVENT_ACTIVATED ? typeof event.worldId !== 'string' : event.type !== 'probe' ) throw new Error( 'invalid extension event' ); },
-	validateExtensionResult: ( value, event ) => { if ( value.eventType !== event.type || value.isWorker !== true || ( event.type === WORLD_EXTENSION_EVENT_ACTIVATED && value.worldId !== event.worldId ) ) throw new Error( 'invalid extension result' ); },
+	validateExtensionEvent: event => { if ( event.type === WORLD_EXTENSION_EVENT_ACTIVATED ? typeof event.worldId !== 'string' : ! [ 'probe', 'probe-capabilities' ].includes( event.type ) ) throw new Error( 'invalid extension event' ); },
+	validateExtensionResult: ( value, event ) => {
+		if ( event.type === 'probe-capabilities' ) {
+			if ( value.type !== event.type || value.accountKeyReadable || ! value.networkRequestBlocked || value.origin === location.origin ) throw new Error( 'world extension sandbox exposed browser storage or network' );
+			return;
+		}
+		if ( value.eventType !== event.type || value.isWorker !== true || ( event.type === WORLD_EXTENSION_EVENT_ACTIVATED && value.worldId !== event.worldId ) ) throw new Error( 'invalid extension result' );
+	},
 } );
 let resolveActivation;
 const activationResult = new Promise( resolve => { resolveActivation = resolve; } );
@@ -83,6 +111,21 @@ try {
 	await extensions.ready( behaviorId );
 	const first = await extensions.run( behaviorId, { type: 'probe', value: 17 } );
 	const second = await extensions.run( behaviorId, { type: 'probe', value: 23 } );
+	const accountDatabase = await new Promise( ( resolve, reject ) => {
+		const request = indexedDB.open( 'elsemesh-account-v1', 1 );
+		request.onupgradeneeded = () => request.result.createObjectStore( 'device-keys' );
+		request.onerror = () => reject( request.error );
+		request.onsuccess = () => {
+			const db = request.result;
+			const transaction = db.transaction( 'device-keys', 'readwrite' );
+			transaction.objectStore( 'device-keys' ).put( 'extension-must-not-read-this', 'account-key' );
+			transaction.oncomplete = () => { db.close(); resolve( true ); };
+			transaction.onerror = () => { db.close(); reject( transaction.error ); };
+		};
+	} );
+	if ( ! accountDatabase ) throw new Error( 'could not seed browser-key storage fixture' );
+	const capabilities = await extensions.run( behaviorId, { type: 'probe-capabilities', networkURL: `${location.origin}/__world_extension_exfil_probe` } );
+	if ( capabilities.accountKeyReadable || ! capabilities.networkRequestBlocked || capabilities.origin === location.origin ) throw new Error( `world extension sandbox leaked a browser capability: ${JSON.stringify( capabilities )}` );
 	if ( JSON.stringify( first ) !== JSON.stringify( { calls: 1, eventType: 'probe', value: 17, marker: 'signed-world-data', isWorker: true } ) ) throw new Error( `unexpected first Worker result: ${JSON.stringify( first )}` );
 	if ( JSON.stringify( second ) !== JSON.stringify( { calls: 2, eventType: 'probe', value: 23, marker: 'signed-world-data', isWorker: true } ) ) throw new Error( `unexpected second Worker result: ${JSON.stringify( second )}` );
 	const app = Object.create( App.prototype );
@@ -90,7 +133,7 @@ try {
 	app.dispatchWorldActivated( manifest.experience, extensions, manifest.worldId, { mode: 'hosted' } );
 	const routed = await Promise.race( [ activationResult, new Promise( ( _resolve, reject ) => setTimeout( () => reject( new Error( 'App did not route the subscribed activation event' ) ), 5000 ) ) ] );
 	if ( routed.event.type !== WORLD_EXTENSION_EVENT_ACTIVATED || routed.event.worldId !== manifest.worldId || routed.result.calls !== 3 || routed.result.isWorker !== true ) throw new Error( `unexpected App activation result: ${JSON.stringify( routed )}` );
-	result.textContent = `PASS owner-signed package, App activation event, and actual module Worker: ${JSON.stringify( [ first, second, routed.result ] )}`;
+	result.textContent = `PASS owner-signed package, App activation event, opaque-origin worker, and blocked network/storage access: ${JSON.stringify( [ first, second, capabilities, routed.result ] )}`;
 	result.dataset.status = 'passed';
 } catch ( error ) {
 	result.textContent = `FAIL ${error.stack || error}`;

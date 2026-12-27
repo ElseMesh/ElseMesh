@@ -92,9 +92,22 @@ async function stopBrowser( child ) {
 }
 
 const profile = mkdtempSync( join( '/var/tmp', 'elsemesh-world-extension-chromium-' ) );
+let extensionExfilRequests = 0;
 const vite = await createServer( {
 	configFile: false,
 	root: process.cwd(),
+	plugins: [ {
+		name: 'world-extension-network-probe',
+		configureServer( server ) {
+			server.middlewares.use( ( request, response, next ) => {
+				if ( request.url?.startsWith( '/__world_extension_exfil_probe' ) ) {
+					extensionExfilRequests ++;
+					response.statusCode = 204;
+					response.end();
+				} else next();
+			} );
+		},
+	} ],
 	server: { host: '127.0.0.1', port: 0, strictPort: true },
 	appType: 'mpa',
 } );
@@ -109,6 +122,7 @@ try {
 	browserProcess = browser.child;
 	const result = await inspectPage( browser.page, url );
 	assert.equal( result.status, 'passed', `actual browser Worker passes: ${result.text}` );
+	assert.equal( extensionExfilRequests, 0, 'sandbox CSP blocks the same-origin browser network probe' );
 	assert.match( result.text, /owner-signed package, App activation event, and actual module Worker/, 'the browser verifies the owner-signed package and exercises App activation dispatch' );
 	assert.match( result.text, /"calls":1.*"isWorker":true/, 'the extension executes in a Worker global scope and retains module state' );
 	assert.match( result.text, /"calls":2.*"isWorker":true/, 'the same dedicated Worker handles sequential calls' );

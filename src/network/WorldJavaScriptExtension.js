@@ -1,9 +1,88 @@
+import extensionWorkerSource from './WorldJavaScriptExtensionWorker.js';
+
 export const WORLD_JAVASCRIPT_EXTENSION_MAX_BYTES = 1024 * 1024;
 export const WORLD_JAVASCRIPT_EXTENSION_MAX_MESSAGE_BYTES = 16 * 1024;
 export const WORLD_JAVASCRIPT_EXTENSION_MAX_RUN_MS = 50;
 export const WORLD_JAVASCRIPT_EXTENSION_MAX_STARTUP_MS = 10000;
 const WORLD_JAVASCRIPT_EXTENSION_MAX_PENDING_CALLS = 32;
 export const WORLD_JAVASCRIPT_EXTENSION_PROTOCOL = 'elsemesh.world-extension/1';
+const WORLD_JAVASCRIPT_EXTENSION_SANDBOX_PROTOCOL = 'elsemesh.world-extension-sandbox/1';
+
+const SANDBOX_DOCUMENT = `<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; connect-src 'none'; img-src 'none'; media-src 'none'; font-src 'none'; style-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<script>
+(() => {
+	const protocol = '${WORLD_JAVASCRIPT_EXTENSION_SANDBOX_PROTOCOL}';
+	let worker = null;
+	const relay = ( type, data ) => parent.postMessage( { protocol, type, data }, '*' );
+	addEventListener( 'message', ( event ) => {
+		if ( event.source !== parent || event.data?.protocol !== protocol ) return;
+		if ( event.data.type === 'terminate' ) { worker?.terminate(); worker = null; return; }
+		if ( event.data.type !== 'send' || ! event.data.message ) return;
+		try {
+			if ( ! worker ) {
+				if ( typeof event.data.workerSource !== 'string' ) throw new Error( 'sandbox worker source is missing' );
+				const url = URL.createObjectURL( new Blob( [ event.data.workerSource ], { type: 'text/javascript' } ) );
+				worker = new Worker( url, { type: 'module' } );
+				URL.revokeObjectURL( url );
+				worker.onmessage = ( reply ) => relay( 'message', reply.data );
+				worker.onerror = ( error ) => relay( 'error', { message: error.message || 'sandbox worker error' } );
+				worker.onmessageerror = () => relay( 'messageerror', {} );
+			}
+			worker.postMessage( event.data.message );
+		} catch ( error ) {
+			relay( 'error', { message: String( error?.message || error ).slice( 0, 240 ) } );
+		}
+	} );
+})();
+</script>`;
+
+function createSandboxedExtensionWorker() {
+	if ( typeof document === 'undefined' || typeof window === 'undefined' ) throw new Error( 'World JavaScript extensions require a browser sandbox' );
+	const host = document.body || document.documentElement;
+	if ( ! host ) throw new Error( 'World JavaScript extension sandbox host is unavailable' );
+	const frame = document.createElement( 'iframe' );
+	frame.hidden = true;
+	frame.setAttribute( 'sandbox', 'allow-scripts' );
+	frame.setAttribute( 'aria-hidden', 'true' );
+	frame.srcdoc = SANDBOX_DOCUMENT;
+	let closed = false;
+	let loaded = false;
+	let sourceSent = false;
+	const queuedMessages = [];
+	const worker = { onmessage: null, onerror: null, onmessageerror: null };
+	const send = message => {
+		if ( closed ) return;
+		if ( ! loaded ) { queuedMessages.push( message ); return; }
+		const envelope = { protocol: WORLD_JAVASCRIPT_EXTENSION_SANDBOX_PROTOCOL, type: 'send', message };
+		if ( ! sourceSent ) { envelope.workerSource = extensionWorkerSource; sourceSent = true; }
+		frame.contentWindow.postMessage( envelope, '*' );
+	};
+	const receive = event => {
+		if ( closed || event.source !== frame.contentWindow || event.data?.protocol !== WORLD_JAVASCRIPT_EXTENSION_SANDBOX_PROTOCOL ) return;
+		if ( event.data.type === 'message' ) worker.onmessage?.( { data: event.data.data } );
+		else if ( event.data.type === 'error' ) worker.onerror?.( { message: String( event.data.data?.message || 'sandbox worker error' ) } );
+		else if ( event.data.type === 'messageerror' ) worker.onmessageerror?.( {} );
+	};
+	const loadedFrame = () => {
+		loaded = true;
+		for ( const message of queuedMessages.splice( 0 ) ) send( message );
+	};
+	window.addEventListener( 'message', receive );
+	frame.addEventListener( 'load', loadedFrame, { once: true } );
+	host.append( frame );
+	return Object.assign( worker, {
+		postMessage: send,
+		terminate() {
+			if ( closed ) return;
+			closed = true;
+			window.removeEventListener( 'message', receive );
+			queuedMessages.length = 0;
+			frame.contentWindow?.postMessage( { protocol: WORLD_JAVASCRIPT_EXTENSION_SANDBOX_PROTOCOL, type: 'terminate' }, '*' );
+			frame.remove();
+		},
+	} );
+}
 
 function fail( message ) {
 	throw new Error( `Invalid ElseMesh JavaScript extension: ${message}` );
@@ -27,12 +106,12 @@ export function decodeWorldJavaScriptExtension( bytes ) {
 	return source;
 }
 
-export function createWorldJavaScriptExtensionRuntime( { moduleBytes, timeoutMs = 50, startupTimeoutMs = 5000, workerFactory = url => new Worker( url, { type: 'module' } ) } = {} ) {
+export function createWorldJavaScriptExtensionRuntime( { moduleBytes, timeoutMs = 50, startupTimeoutMs = 5000, workerFactory = createSandboxedExtensionWorker } = {} ) {
 	const source = decodeWorldJavaScriptExtension( moduleBytes );
 	if ( ! Number.isInteger( timeoutMs ) || timeoutMs < 1 || timeoutMs > WORLD_JAVASCRIPT_EXTENSION_MAX_RUN_MS ) fail( 'run timeout must be between 1 and 50 ms' );
 	if ( ! Number.isInteger( startupTimeoutMs ) || startupTimeoutMs < 1 || startupTimeoutMs > WORLD_JAVASCRIPT_EXTENSION_MAX_STARTUP_MS ) fail( 'startup timeout must be between 1 and 10000 ms' );
 	if ( typeof workerFactory !== 'function' ) fail( 'worker factory must be callable' );
-	const worker = workerFactory( new URL( './WorldJavaScriptExtensionWorker.js', import.meta.url ) );
+	const worker = workerFactory();
 	let requestID = 0;
 	let pendingCalls = 0;
 	let pending = null;

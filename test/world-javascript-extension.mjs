@@ -73,8 +73,9 @@ const vite = await createServer( { configFile: './vite.config.js', server: { mid
 try {
 	const extensionModule = await vite.transformRequest( '/src/network/WorldJavaScriptExtension.js' );
 	const workerModule = await vite.transformRequest( '/src/network/WorldJavaScriptExtensionWorker.js' );
-	assert.match( extensionModule.code, /WorldJavaScriptExtensionWorker\.js/, 'Vite preserves the Worker module URL in the production source graph' );
-	assert.match( workerModule.code, /extension\.run/, 'Vite transforms the isolated JavaScript module Worker' );
+	assert.match( extensionModule.code, /WorldJavaScriptExtensionWorker\.js/, 'Vite includes the extension worker bootstrap source' );
+	assert.match( extensionModule.code, /connect-src 'none'/, 'the opaque iframe sandbox blocks worker network access' );
+	assert.match( workerModule.code, /module must export run\(event\)/, 'Vite transforms the bounded extension worker bootstrap source' );
 } finally {
 	await vite.close();
 }

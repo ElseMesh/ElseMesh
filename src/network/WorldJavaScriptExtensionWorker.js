@@ -1,3 +1,4 @@
+export default String.raw`
 let runExtension = null;
 let moduleURL = null;
 const protocol = 'elsemesh.world-extension/1';
@@ -26,7 +27,7 @@ self.addEventListener( 'message', async ( { data } ) => {
 		const result = await runExtension( data.event );
 		const json = JSON.stringify( result );
 		if ( typeof json !== 'string' ) throw new Error( 'run(event) must return a JSON object' );
-		if ( new TextEncoder().encode( json ).byteLength > 16 * 1024 ) throw new Error( 'run(event) result exceeds the 16 KiB limit' );
+		if ( new TextEncoder().encode( json ).byteLength > 16 * 1024 ) throw new Error( 'run(event) result exceeds 16 KiB' );
 		const parsed = JSON.parse( json );
 		if ( ! parsed || typeof parsed !== 'object' || Array.isArray( parsed ) ) throw new Error( 'run(event) must return a JSON object' );
 		self.postMessage( { protocol, id: data.id, result: parsed } );
@@ -34,3 +35,4 @@ self.addEventListener( 'message', async ( { data } ) => {
 		self.postMessage( { protocol, id: data.id, error: String( error?.message || error ).slice( 0, 240 ) } );
 	}
 } );
+`;
