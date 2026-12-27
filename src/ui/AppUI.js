@@ -2,7 +2,7 @@ import * as THREE from '../engine/index.js';
 import { UI } from './UI.js';
 import { G } from '../core/Globals.js';
 import { GroundBounce } from '../materials/GroundBounce.js';
-import { createWorldInviteURL, verifySignedDocument } from '../network/WorldConnector.js';
+import { createWorldInviteURL, validZeroTierGateway, verifySignedDocument } from '../network/WorldConnector.js';
 import { browserHostSocketURL, createBrowserHostWorker, pickBrowserWorldProfile } from '../network/BrowserHost.js';
 import { AccountClient, accountConfiguration, accountdEndpointForConnector } from '../network/AccountClient.js';
 
@@ -152,7 +152,7 @@ export class AppUI {
 				ui.toast( 'Enter a linked world to create an invite', 3200 );
 				return;
 			}
-			let zeroTierNodeId = connector.zeroTierNodeId || '';
+			let privateGateway = connector.zeroTierGateway || '';
 			let inviteNodeId = connector.nodeId || '';
 			let inviteGateway = connector.gateway || '';
 			let inviteProviders = connector.providers || [];
@@ -166,8 +166,8 @@ export class AppUI {
 						const nodeDocument = await nodeResponse.json();
 						await verifySignedDocument( nodeDocument, 'elsemesh.node/1' );
 						const node = nodeDocument.payload;
-						if ( node.nodeId === connector.nodeId && node.worldIds?.includes( connector.worldId ) && /^[0-9a-f]{10}$/.test( node.zeroTierNodeId || '' ) && node.zeroTierNetworkId === connector.zeroTierNetworkId ) {
-							zeroTierNodeId = node.zeroTierNodeId;
+						if ( node.nodeId === connector.nodeId && node.worldIds?.includes( connector.worldId ) && node.zeroTierNetworkId === connector.zeroTierNetworkId && validZeroTierGateway( node.zeroTierGateway ) ) {
+							privateGateway = new URL( node.zeroTierGateway ).origin;
 							inviteNodeId = node.nodeId;
 							inviteGateway = node.gateway || '';
 							if ( ! inviteGateway ) inviteProviders = [];
@@ -175,10 +175,14 @@ export class AppUI {
 					}
 				} catch {}
 			}
+			if ( ! validZeroTierGateway( privateGateway ) ) {
+				ui.toast( 'This world has no active ZeroTier gateway, so it cannot create an invite yet.', 3800 );
+				return;
+			}
 			const url = createWorldInviteURL( {
 				pageURL: location.href,
 				worldId: connector.worldId,
-				zeroTierNodeId,
+				privateGateway,
 				nodeId: inviteGateway ? inviteNodeId : '',
 				gateway: inviteGateway,
 				providers: inviteGateway ? inviteProviders : [],

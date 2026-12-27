@@ -27,6 +27,7 @@ const ticketCode = encodeWorldInviteTicket( ticketFields );
 assert.equal( WORLD_INVITE_TICKET_CODE_CHARS, 66, 'version, WorldID, private locator, player, owner pin, and random secret form the opaque ticket' );
 assert.equal( ticketCode.length, WORLD_INVITE_TICKET_CODE_CHARS );
 assert.deepEqual( decodeWorldInviteTicket( ticketCode ), { ...ticketFields, ticketCode }, 'versioned tickets round-trip their route locator and random secret' );
+assert.throws( () => encodeWorldInviteTicket( { ...ticketFields, privateIPv4: '', port: 0 } ), /private IPv4 and port must be provided together/, 'bearer invites cannot omit their direct ZeroTier locator' );
 assert.throws( () => encodeWorldInviteTicket( { ...ticketFields, secret: 'short' } ), /invalid/ );
 assert.throws( () => encodeWorldInviteTicket( { ...ticketFields, privateIPv4: '172.22.018.42' } ), /canonical/ );
 assert.throws( () => decodeWorldInviteTicket( `${ticketCode}=` ), /invalid format/ );
@@ -50,9 +51,10 @@ const compactBrowserLink = worldLinkFromLocation( { search: compactInviteURL.sea
 assert.equal( compactBrowserLink.worldId, ticketFields.worldId );
 assert.equal( compactBrowserLink.zeroTierNodeId, '' );
 assert.equal( compactBrowserLink.zeroTierNetworkId, 'e3918db4832a3056', 'the application supplies its shared ZeroTier network configuration' );
-assert.equal( compactBrowserLink.zeroTierGateway, 'http://172.22.18.42:43127', 'the optional private locator is reconstructed from four ticket bytes' );
+assert.equal( compactBrowserLink.zeroTierGateway, 'http://172.22.18.42:43127', 'the required private locator is reconstructed from four ticket bytes' );
 assert.equal( compactBrowserLink.zeroTierNodeRecord, null, 'the resolver supplies signed node metadata outside the invite' );
 assert.throws( () => encodeWorldInviteRoute( new URLSearchParams( 'worldId=elsemesh%3Acave&ztNetworkId=e3918db4832a3056' ) ), /unsupported field: ztNetworkId/, 'route tickets reject explicit network IDs' );
+assert.throws( () => encodeWorldInviteRoute( new URLSearchParams( 'worldId=elsemesh%3Acave' ) ), /requires one valid private ZeroTier gateway/, 'identity-required invite routes cannot omit their private locator' );
 const binaryTicketURL = new URL( createWorldInviteURL( { pageURL, inviteTicket: ticketFields, directory: 'https://resolver.example' } ) );
 assert.equal( new URLSearchParams( binaryTicketURL.hash.slice( 1 ) ).get( 'invite' ), ticketCode, 'ticket shares use the versioned opaque code without route text' );
 assert.equal( binaryTicketURL.searchParams.has( 'invite' ), false, 'the HTTP request cannot carry the bearer ticket to the static host' );
@@ -64,7 +66,7 @@ assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, hash:
 assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, hash: binaryTicketURL.hash, origin: binaryTicketURL.origin } ).zeroTierNodeId, '' );
 assert.equal( binaryTicketURL.href.includes( 'e3918db4832a3056' ), false, 'bearer ticket text never serializes a ZeroTier network ID' );
 const accountInviteURL = new URL( createWorldInviteURL( {
-	pageURL, worldId: 'elsemesh:cave', zeroTierNodeId: '3af4fd5d50', directory: 'https://resolver.example', identityRequired: true, ownerNodeId: peerId,
+	pageURL, worldId: 'elsemesh:cave', privateGateway: 'http://172.22.18.42:43127', directory: 'https://resolver.example', identityRequired: true, ownerNodeId: peerId,
 } ) );
 const accountInviteCode = accountInviteURL.searchParams.get( 'invite' );
 assert.ok( accountInviteCode && ! isWorldInviteTicketCode( accountInviteCode ), 'identity-bound invites use route data, not a bearer ticket' );
@@ -72,14 +74,16 @@ const accountInviteRoute = decodeWorldInviteRoute( accountInviteCode );
 assert.equal( accountInviteRoute.get( 'identityRequired' ), '1', 'pre-registered-identity invites explicitly require identity admission' );
 assert.equal( accountInviteRoute.has( 'playerNumber' ), false, 'identity-bound invites do not include a player number' );
 assert.equal( accountInviteRoute.get( 'ownerNodeId' ), peerId, 'identity-bound invites pin the intended world provider' );
+assert.equal( accountInviteRoute.get( 'privateGateway' ), 'http://172.22.18.42:43127', 'identity-bound invites carry a direct ZeroTier locator' );
 const accountInviteLink = worldLinkFromLocation( { search: accountInviteURL.search, origin: accountInviteURL.origin } );
 assert.equal( accountInviteLink.identityRequired, true );
 assert.equal( accountInviteLink.inviteTicket, null );
+assert.equal( accountInviteLink.zeroTierGateway, 'http://172.22.18.42:43127', 'registered-player invites also retain the direct private route' );
 const pastedAccountInvite = new URL( parseWorldInviteURL( accountInviteURL.href, pageURL ) );
 assert.equal( pastedAccountInvite.searchParams.get( 'identityRequired' ), '1', 'pasting an identity-bound invite preserves its authentication requirement' );
 assert.equal( pastedAccountInvite.searchParams.get( 'ownerNodeId' ), peerId, 'pasting an identity-bound invite preserves its owner pin' );
 assert.throws( () => createWorldInviteURL( { pageURL, inviteTicket: ticketFields, identityRequired: true } ), /separate invite methods/ );
-assert.throws( () => createWorldInviteURL( { pageURL, worldId: 'elsemesh:cave', identityRequired: true } ), /pin the intended owner PeerID/ );
+assert.throws( () => createWorldInviteURL( { pageURL, worldId: 'elsemesh:cave', privateGateway: 'http://172.22.18.42:43127', identityRequired: true } ), /pin the intended owner PeerID/ );
 assert.throws( () => parseWorldInviteURL( 'https://app.example/tidewater/?invite=bad!', pageURL ), /route code is invalid/ );
 const conflictingTicketURL = new URL( pageURL );
 conflictingTicketURL.searchParams.set( 'worldId', 'elsemesh:cave' );

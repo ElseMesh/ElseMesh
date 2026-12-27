@@ -35,10 +35,11 @@ reachable provider. It requires the visitor to authenticate with an identity
 already registered to a world player; it does not contain a bearer
 ticket. The route format and lookup path are in the
 [invitation wire contract](world-network-protocol.md#invitation-admission-and-launch-grants).
-For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` creates a
-versioned `i3-` ticket and prints a `https://elsemesh.org/#invite=...` URL.
-The default lifetime is 24 hours. Its 47-byte payload contains an 8-byte
-persistent WorldID, optional 4-byte private IPv4-plus-port locator, 16-bit
+For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` requires
+`--invite-private-ipv4 <172.22-address>` and the same fixed `--p2p-port` as the
+running daemon. It creates a versioned `i3-` ticket and prints an
+`https://elsemesh.org/#invite=...` URL. The default lifetime is 24 hours. Its
+47-byte payload contains an 8-byte persistent WorldID, required 4-byte private IPv4-plus-port locator, 16-bit
 player number, 16-byte owner PeerID fingerprint, and 16-byte random secret,
 plus a one-byte mode header. It contains neither a ZeroTier NodeID nor network
 ID. The browser verifies the owner-signed provider record before sending the
@@ -196,8 +197,9 @@ the tunnel client connects outward, so the owner need not open an incoming
 router port. After signaling, WebRTC carries world data directly to `worldd`
 when ICE succeeds. The [WebRTC POC](browser-webrtc-pi3-poc.md) documents this
 path and its limits. A visitor's device does not need ZeroTier for that public
-route. The optional private ZeroTier gateway can help when the visitor is
-already on the shared network, but the web page cannot create that membership.
+route. The invite's direct ZeroTier gateway is attempted first when the
+visitor is already on the shared network, but the web page cannot create that
+membership.
 The resolver performs lookup/signaling only; see
 [gateway resilience](gateway-resilience.md#optional-cloudflare-resolver).
 

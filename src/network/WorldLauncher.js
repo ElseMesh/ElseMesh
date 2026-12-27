@@ -37,7 +37,21 @@ function validGateway( value, page ) {
 	}
 }
 
-function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', providers = [], directory = '', identityRequired = false, ownerNodeId = '' } ) {
+function validPrivateGateway( value ) {
+	try {
+		const gateway = new URL( value );
+		if ( gateway.protocol !== 'http:' || gateway.username || gateway.password || ! [ '', '/' ].includes( gateway.pathname ) || gateway.search || gateway.hash ) return false;
+		const match = /^172\.22\.(\d{1,3})\.(\d{1,3})$/.exec( gateway.hostname );
+		const port = gateway.port ? Number( gateway.port ) : 80;
+		if ( ! match || ! Number.isInteger( port ) || port < 1 || port > 65535 ) return false;
+		const octets = match.slice( 1 ).map( Number );
+		return octets.every( ( value, index ) => value <= 255 && String( value ) === match[ index + 1 ] ) && ! ( octets[ 0 ] === 0 && octets[ 1 ] === 0 ) && ! ( octets[ 0 ] === 255 && octets[ 1 ] === 255 );
+	} catch {
+		return false;
+	}
+}
+
+function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', providers = [], privateGateway = '', directory = '', identityRequired = false, ownerNodeId = '' } ) {
 	const page = appPageURL( pageURL );
 	if ( ! isWorldID( worldId ) ) throw new Error( 'Invite does not contain a valid WorldID' );
 	const candidates = providers.length ? providers : nodeId && gateway ? [ { nodeId, gateway } ] : [];
@@ -48,11 +62,14 @@ function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', prov
 	}
 	if ( ! candidates.length && nodeId ) throw new Error( 'Invite provider ID and gateway must be supplied together' );
 	if ( ! candidates.length && gateway && ! validGateway( gateway, page ) ) throw new Error( 'Invite contains an invalid or insecure gateway' );
+	if ( privateGateway && ! validPrivateGateway( privateGateway ) ) throw new Error( 'Invite contains an invalid private ZeroTier gateway' );
+	if ( identityRequired && ! privateGateway ) throw new Error( 'Identity-bound invites require a direct ZeroTier gateway locator' );
 	if ( directory ) {
 		const directoryURL = new URL( directory );
 		if ( directoryURL.protocol !== 'https:' || directoryURL.username || directoryURL.password || ! [ '', '/' ].includes( directoryURL.pathname ) || directoryURL.search || directoryURL.hash ) throw new Error( 'Invite contains an invalid directory URL' );
 	}
 	page.searchParams.set( 'worldId', worldId );
+	if ( privateGateway ) page.searchParams.set( 'privateGateway', new URL( privateGateway ).origin );
 	if ( identityRequired ) page.searchParams.set( 'identityRequired', '1' );
 	if ( ownerNodeId ) page.searchParams.set( 'ownerNodeId', ownerNodeId );
 	for ( const key of [ 'ztNodeId', 'ztNetworkId', 'ztGateway', 'ztNodeRecord' ] ) page.searchParams.delete( key );
@@ -117,6 +134,7 @@ export function parseWorldInviteURL( value, pageURL = globalThis.location?.href 
 		gateway: nodeIds.length ? '' : gateways[ 0 ] || '',
 		directory: params.get( 'directory' ) || resolver,
 		identityRequired: params.get( 'identityRequired' ) === '1',
+		privateGateway: params.get( 'privateGateway' ) || '',
 		ownerNodeId: params.get( 'ownerNodeId' ) || '',
 	} ).href;
 }

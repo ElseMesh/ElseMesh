@@ -200,8 +200,7 @@ func run() error {
 	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "bearer lifetime for --create-invite (maximum 24 hours)")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
 	inviteGateway := flag.String("invite-gateway", "", "optional public HTTPS/WSS gateway origin to embed alongside the bearer ticket")
-	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "optional 172.22.0.0/16 gateway address encoded in a new invite")
-	invitePrivatePort := flag.Uint("invite-private-port", 0, "optional worldd TCP port paired with --invite-private-ipv4")
+	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "required 172.22.0.0/16 ZeroTier gateway address encoded in a new invite; port comes from --p2p-port")
 	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
 	registerProviderIdentifier := flag.String("register-provider-identifier", "", "pre-register a verified provider identifier type such as google/email for --visitor-player-number; read its value from stdin")
 	visitorPlayerNumber := flag.Int("visitor-player-number", -1, "world-local player number used with --register-visitor-subject")
@@ -320,8 +319,8 @@ func run() error {
 		if *createInviteNumber == 0 || *createInviteNumber > 0xffff || *inviteExpiresIn <= 0 || *inviteExpiresIn > worldInviteMaxLifetime {
 			return errors.New("--create-invite requires a player number from 1 to 65535 and --invite-expires-in from 1 second to 24 hours")
 		}
-		if (*invitePrivateIPv4 == "") != (*invitePrivatePort == 0) || *invitePrivatePort > 0xffff {
-			return errors.New("--invite-private-ipv4 and --invite-private-port must be provided together")
+		if *invitePrivateIPv4 == "" || *listenPort < 1 || *listenPort > 0xffff {
+			return errors.New("--create-invite requires --invite-private-ipv4 and the running world's nonzero --p2p-port so every invite has a direct ZeroTier locator")
 		}
 		if *invitePrivateIPv4 != "" {
 			address := net.ParseIP(*invitePrivateIPv4).To4()
@@ -340,7 +339,7 @@ func run() error {
 			}
 		}
 	}
-	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *invitePrivatePort != 0 || *inviteGateway != "") {
+	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *inviteGateway != "") {
 		return errors.New("invite route options require --create-invite")
 	}
 	if *registerVisitorSubject != "" && (!validWorldVisitorSubject(*registerVisitorSubject) || *visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0) {
@@ -519,7 +518,7 @@ func run() error {
 		if !isCompactWorldID(world.WorldID) {
 			return errors.New("invite world manifest must use an 8-byte persistent WorldID; assign one in world-source.json and rebuild the manifest")
 		}
-		code, inviteErr := createWorldInviteWithRoute(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*invitePrivatePort), localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now)
+		code, inviteErr := createWorldInviteWithRoute(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*listenPort), localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now)
 		if inviteErr != nil {
 			return inviteErr
 		}

@@ -336,22 +336,15 @@ func encodeWorldInviteTicket(ticket worldInviteTicket) (string, error) {
 	if err != nil || len(secret) != worldInviteSecretBytes || base64.RawURLEncoding.EncodeToString(secret) != ticket.Secret {
 		return "", errors.New("invalid world invite secret")
 	}
-	var address net.IP
-	if ticket.PrivateIPv4 != "" {
-		address = net.ParseIP(ticket.PrivateIPv4).To4()
-		if address == nil || address[0] != 172 || address[1] != 22 || address[2] == 0 && address[3] == 0 || address[2] == 255 && address[3] == 255 || ticket.Port == 0 {
-			return "", errors.New("invalid private-address invite locator")
-		}
-	} else if ticket.Port != 0 {
+	address := net.ParseIP(ticket.PrivateIPv4).To4()
+	if address == nil || address[0] != 172 || address[1] != 22 || address[2] == 0 && address[3] == 0 || address[2] == 255 && address[3] == 255 || ticket.Port == 0 {
 		return "", errors.New("invalid private-address invite locator")
 	}
 	payload := make([]byte, worldInviteTicketBytes)
 	payload[0] = 1 // bearer ticket mode
 	copy(payload[1:9], worldID)
-	if address != nil {
-		copy(payload[9:11], address[2:4])
-		binary.BigEndian.PutUint16(payload[11:13], ticket.Port)
-	}
+	copy(payload[9:11], address[2:4])
+	binary.BigEndian.PutUint16(payload[11:13], ticket.Port)
 	binary.BigEndian.PutUint16(payload[13:15], ticket.PlayerNumber)
 	copy(payload[15:31], ownerHash)
 	copy(payload[31:47], secret)
@@ -367,17 +360,13 @@ func decodeWorldInviteTicket(code string) (worldInviteTicket, error) {
 		return worldInviteTicket{}, errors.New("invalid world invite ticket payload")
 	}
 	worldID := "elsemesh:" + hex.EncodeToString(payload[1:9])
-	privateIPv4 := ""
 	port := binary.BigEndian.Uint16(payload[11:13])
-	if payload[9] != 0 || payload[10] != 0 || port != 0 {
-		if port == 0 || payload[9] == 0 && payload[10] == 0 || payload[9] == 255 && payload[10] == 255 {
-			return worldInviteTicket{}, errors.New("invalid world invite private locator")
-		}
-		privateIPv4 = net.IPv4(172, 22, payload[9], payload[10]).String()
+	if port == 0 || payload[9] == 0 && payload[10] == 0 || payload[9] == 255 && payload[10] == 255 {
+		return worldInviteTicket{}, errors.New("invalid world invite private locator")
 	}
 	ticket := worldInviteTicket{
 		WorldID:         worldID,
-		PrivateIPv4:     privateIPv4,
+		PrivateIPv4:     net.IPv4(172, 22, payload[9], payload[10]).String(),
 		Port:            port,
 		PlayerNumber:    binary.BigEndian.Uint16(payload[13:15]),
 		OwnerPeerIDHash: base64.RawURLEncoding.EncodeToString(payload[15:31]),
@@ -390,10 +379,6 @@ func decodeWorldInviteTicket(code string) (worldInviteTicket, error) {
 		return worldInviteTicket{}, errors.New("invalid world invite ticket secret")
 	}
 	return ticket, nil
-}
-
-func createWorldInvite(dataDir, worldID, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {
-	return createWorldInviteWithRoute(dataDir, worldID, "", 0, ownerPeerID, playerNumber, expiresAt, now)
 }
 
 func createWorldInviteWithRoute(dataDir, worldID, privateIPv4 string, port uint16, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {

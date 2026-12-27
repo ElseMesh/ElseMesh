@@ -1,4 +1,4 @@
-const ROUTE_KEYS = Object.freeze( [ 'worldId', 'nodeId', 'gateway', 'directory', 'identityRequired', 'ownerNodeId' ] );
+const ROUTE_KEYS = Object.freeze( [ 'worldId', 'nodeId', 'gateway', 'privateGateway', 'directory', 'identityRequired', 'ownerNodeId' ] );
 const ROUTE_KEY_SET = new Set( ROUTE_KEYS );
 const MAX_ROUTE_PAYLOAD_CHARS = 3072;
 const MAX_ROUTE_CODE_CHARS = 4096;
@@ -43,6 +43,20 @@ function decodeBase64URLBytes( value, expectedLength ) {
 	return bytes;
 }
 
+function isPrivateGateway( value ) {
+	try {
+		const url = new URL( value );
+		if ( url.protocol !== 'http:' || url.username || url.password || ! [ '', '/' ].includes( url.pathname ) || url.search || url.hash ) return false;
+		const match = /^172\.22\.(\d{1,3})\.(\d{1,3})$/.exec( url.hostname );
+		const port = url.port ? Number( url.port ) : 80;
+		if ( ! match || ! Number.isInteger( port ) || port < 1 || port > 65535 ) return false;
+		const octets = match.slice( 1 ).map( Number );
+		return octets.every( ( part, index ) => part <= 255 && String( part ) === match[ index + 1 ] ) && ! ( octets[ 0 ] === 0 && octets[ 1 ] === 0 ) && ! ( octets[ 0 ] === 255 && octets[ 1 ] === 255 );
+	} catch {
+		return false;
+	}
+}
+
 export function isWorldInviteTicketCode( value ) {
 	return typeof value === 'string' && /^i3-[A-Za-z0-9_-]{63}$/.test( value );
 }
@@ -68,10 +82,6 @@ function worldIDBytes( worldId ) {
 
 function privateLocatorBytes( privateIPv4 = '', port = 0 ) {
 	const bytes = new Uint8Array( WORLD_INVITE_PRIVATE_LOCATOR_BYTES );
-	if ( ! privateIPv4 ) {
-		if ( port !== 0 ) throw new Error( 'Invite private IPv4 and port must be provided together' );
-		return bytes;
-	}
 	if ( typeof privateIPv4 !== 'string' || ! Number.isInteger( port ) || port < 1 || port > 65535 ) throw new Error( 'Invite private IPv4 and port must be provided together' );
 	const match = /^172\.22\.(\d{1,3})\.(\d{1,3})$/.exec( privateIPv4 );
 	if ( ! match ) throw new Error( 'Invite private IPv4 must be in 172.22.0.0/16' );
@@ -108,11 +118,9 @@ export function decodeWorldInviteTicket( code ) {
 	const playerNumber = payload[ 13 ] * 256 + payload[ 14 ];
 	if ( playerNumber === 0 ) throw new Error( 'Invite ticket player number is invalid' );
 	const locator = payload.slice( 9, 13 );
-	const privateIPv4 = locator[ 0 ] || locator[ 1 ] || locator[ 2 ] || locator[ 3 ]
-		? `172.22.${ locator[ 0 ] }.${ locator[ 1 ] }`
-		: '';
+	const privateIPv4 = `172.22.${ locator[ 0 ] }.${ locator[ 1 ] }`;
 	const port = locator[ 2 ] * 256 + locator[ 3 ];
-	if ( privateIPv4 && ( locator[ 0 ] === 0 && locator[ 1 ] === 0 || locator[ 0 ] === 255 && locator[ 1 ] === 255 || port === 0 ) || ! privateIPv4 && port !== 0 ) throw new Error( 'Invite private locator is invalid' );
+	if ( locator[ 0 ] === 0 && locator[ 1 ] === 0 || locator[ 0 ] === 255 && locator[ 1 ] === 255 || port === 0 ) throw new Error( 'Invite private locator is invalid' );
 	const ticket = {
 		worldId: `elsemesh:${ [ ...payload.slice( 1, 9 ) ].map( byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' ) }`,
 		privateIPv4, port, playerNumber,
@@ -133,6 +141,7 @@ export async function worldInviteOwnerMatches( ticket, peerId ) {
 export function encodeWorldInviteRoute( params ) {
 	const route = params instanceof URLSearchParams ? params : new URLSearchParams( params );
 	for ( const key of route.keys() ) if ( ! ROUTE_KEY_SET.has( key ) ) throw new Error( `Invite route contains unsupported field: ${key}` );
+	if ( route.getAll( 'privateGateway' ).length !== 1 || ! isPrivateGateway( route.get( 'privateGateway' ) ) ) throw new Error( 'Invite route requires one valid private ZeroTier gateway' );
 	if ( route.toString().length > MAX_ROUTE_PAYLOAD_CHARS ) throw new Error( 'Invite route data is too large' );
 	return encodeBase64URL( route.toString() );
 }
@@ -140,6 +149,7 @@ export function encodeWorldInviteRoute( params ) {
 export function decodeWorldInviteRoute( code ) {
 	const route = new URLSearchParams( decodeBase64URL( code ) );
 	for ( const key of route.keys() ) if ( ! ROUTE_KEY_SET.has( key ) ) throw new Error( `Invite route contains unsupported field: ${key}` );
+	if ( route.getAll( 'privateGateway' ).length !== 1 || ! isPrivateGateway( route.get( 'privateGateway' ) ) ) throw new Error( 'Invite route requires one valid private ZeroTier gateway' );
 	for ( const key of [ 'worldId', 'directory', 'identityRequired', 'ownerNodeId' ] ) {
 		if ( route.getAll( key ).length > 1 ) throw new Error( `Invite route contains duplicate ${key}` );
 	}

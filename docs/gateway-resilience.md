@@ -4,15 +4,14 @@ ElseMesh separates a world's identity from the machines that can serve it. This 
 
 `worldd` uses a distinct persistent embedded libzt identity for each hosted
 world and its overlay connection. The host operating system does not need to
-join the ZeroTier network. Visitors do not need ZeroTier installed: the
-browser first tries the optional private address and port in an `i3-` ticket,
-then falls back to Worker lookup by persistent WorldID, verifies the signed
-provider record, and connects directly to the provider's reachable HTTPS/WSS
-gateway. The ticket contains neither ZeroTier NodeID nor network ID. The
-Worker resolves records but carries no
-world traffic. A visitor
-whose device already has the ZeroTier route may also use the signed private gateway as an
-optional shortcut; it must fail over promptly when that route is unavailable.
+join the ZeroTier network. Visitors do not need ZeroTier installed: every
+invite carries the private IPv4-plus-port locator and the browser tries it
+first. If the route is unavailable or Local Network Access is denied, the
+browser falls back to the public gateway and then WorldID-based
+resolver/directory lookup. The invite contains neither ZeroTier NodeID nor
+network ID. The Worker resolves records but carries no world traffic. Owners
+must keep the invite locator aligned with the running `worldd` address and
+fixed `--p2p-port`.
 
 ## Identifiers and routes
 
@@ -51,15 +50,16 @@ https://elsemesh.org/?worldId=elsemesh%3Amy-island
   &nodeId=<cache-libp2p-peer-id>&gateway=https%3A%2F%2Fcache-gateway.example
 ```
 
-This is one URL; line breaks above are for readability. If a world-ID invite
-contains a signed ZeroTier private gateway, the client tries it first with a
-short bounded timeout. If it fails, the client queries `worldResolver` by
-network ID and HostID, verifies the signed provider record, tries its current
-private gateway once, then connects directly to the provider's public
-HTTPS/WSS gateway. A visitor without ZeroTier can use that public fallback;
-ZeroTier is not required. An invite without a ZeroTier locator tries its
-explicit HTTPS/WSS provider pairs, then resolves `worldId` through
-`worldResolver`. The client has no world picker accepting a bare ZeroTier
+This is one URL; line breaks above are for readability. Every invite carries
+the direct ZeroTier IPv4-plus-port locator. The client always attempts that
+route first with a short bounded timeout, before any public gateway or
+resolver/directory request. If the direct route fails or browser permission is
+denied, it tries an explicit HTTPS/WSS gateway, signed provider routes and
+WebRTC rendezvous as available; it then uses `worldResolver` to find current
+providers when needed. A visitor without ZeroTier can use those public
+fallbacks; ZeroTier is not required. Portal and bare-WorldID routes can lack
+an embedded locator and may need `worldResolver` to discover one. The client
+has no world picker accepting a bare ZeroTier
 NodeID; a NodeID is not a world identity and is not included in an invite. An
 invite or portal supplies the stable WorldID, and the client verifies the same
 owner-signed manifest whichever provider route succeeds. Up to eight explicit

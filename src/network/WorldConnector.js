@@ -155,9 +155,12 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 		};
 	}
 	const worldId = params.get( 'worldId' );
-	for ( const key of [ 'worldId', 'directory', 'identityRequired', 'ownerNodeId' ] ) invariant( params.getAll( key ).length <= 1, `Invite contains duplicate ${key}` );
+	for ( const key of [ 'worldId', 'directory', 'identityRequired', 'privateGateway', 'ownerNodeId' ] ) invariant( params.getAll( key ).length <= 1, `Invite contains duplicate ${key}` );
 	const identityRequired = params.get( 'identityRequired' ) === '1';
 	invariant( ! params.has( 'identityRequired' ) || identityRequired, 'Invite identity requirement is invalid' );
+	const privateGateway = params.get( 'privateGateway' ) || '';
+	invariant( ! privateGateway || validZeroTierGateway( privateGateway ), 'Invite contains an invalid private ZeroTier gateway' );
+	invariant( ! identityRequired || privateGateway, 'Identity-bound invites require a direct ZeroTier gateway locator' );
 	if ( ! worldId ) return null;
 	const nodeIds = params.getAll( 'nodeId' );
 	const gateways = params.getAll( 'gateway' );
@@ -166,7 +169,7 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 		worldId: worldId || '',
 		zeroTierNodeId: '',
 		zeroTierNetworkId: DEFAULT_ZEROTIER_NETWORK_ID,
-		zeroTierGateway: inviteTicket?.privateIPv4 ? `http://${inviteTicket.privateIPv4}:${inviteTicket.port}` : '',
+		zeroTierGateway: inviteTicket?.privateIPv4 ? `http://${inviteTicket.privateIPv4}:${inviteTicket.port}` : privateGateway,
 		zeroTierNodeRecord: null,
 		inviteTicket,
 		inviteGateway,
@@ -180,7 +183,7 @@ export function worldLinkFromLocation( location = globalThis.location ) {
 	};
 }
 
-export function createWorldInviteURL( { pageURL = globalThis.location?.href, worldId, nodeId, gateway, providers = [], directory = '', inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '' } = {} ) {
+export function createWorldInviteURL( { pageURL = globalThis.location?.href, worldId, nodeId, gateway, providers = [], directory = '', inviteTicket = null, inviteGateway = '', privateGateway = '', identityRequired = false, ownerNodeId = '' } = {} ) {
 	invariant( ! inviteTicket || ! identityRequired, 'Bearer tickets and account-only invite routes are separate invite methods' );
 	const url = new URL( pageURL );
 	invariant( url.protocol === 'https:' || url.protocol === 'http:', 'Invite page URL must use HTTP(S)' );
@@ -199,6 +202,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 		return url.href;
 	}
 	invariant( isWorldID( worldId ), 'A valid worldId is required for an invite' );
+	invariant( validZeroTierGateway( privateGateway ), 'Every invite requires a valid direct ZeroTier gateway locator' );
 	const pinnedOwnerNodeId = ownerNodeId || nodeId || '';
 	if ( pinnedOwnerNodeId ) invariant( /^[A-Za-z0-9]{20,256}$/.test( pinnedOwnerNodeId ), 'Invite owner PeerID is invalid' );
 	url.searchParams.set( 'worldId', worldId );
@@ -218,6 +222,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 		invariant( validSecureGateway( gateway ), 'Invite gateway must be a secure HTTPS/WSS origin' );
 		url.searchParams.set( 'gateway', gateway );
 	}
+	url.searchParams.set( 'privateGateway', new URL( privateGateway ).origin );
 	const configuredResolver = globalThis.ELSEMESH_CONFIG?.worldResolver || '';
 	if ( directory && directory !== configuredResolver ) {
 		invariant( validSecureOrigin( directory ), 'Invite directory must be an HTTPS origin' );
@@ -331,6 +336,7 @@ export class WorldConnector {
 			this.nodeId = nodeId;
 			this.gateway = gateway;
 			this.rendezvous = rendezvous;
+			if ( locator?.zeroTierGateway && validZeroTierGateway( locator.zeroTierGateway ) ) this.zeroTierGateway = new URL( locator.zeroTierGateway ).origin;
 			this.gatewayDataPolicy = validZeroTierGateway( gateway ) && gateway === this.zeroTierGateway
 				? 'world-data'
 				: normalizedGatewayDataPolicy( locator?.gatewayDataPolicy );
@@ -357,7 +363,7 @@ export class WorldConnector {
 		};
 		const attemptPrivateProvider = async ( nodeId, gateway, identityAlreadyChecked = false ) => {
 			if ( attempted.has( `${nodeId}\n${gateway}` ) ) return null;
-			const deadline = createTimeoutSignal( signal, ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS, 'Optional ZeroTier private route timed out' );
+			const deadline = createTimeoutSignal( signal, ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS, 'Primary ZeroTier route timed out' );
 			try {
 				if ( ! identityAlreadyChecked ) {
 					const direct = await this.#discoverDirectZeroTierProvider( deadline.signal, gateway );
@@ -707,7 +713,7 @@ export class WorldConnector {
 		throwIfAborted( signal );
 		const node = document.payload;
 		invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === gateway && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Direct ZeroTier node record does not match the invited world and owner identity' );
-		return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ) };
+		return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ), zeroTierGateway: validZeroTierGateway( node.zeroTierGateway ) ? new URL( node.zeroTierGateway ).origin : '' };
 	}
 
 	async #discoverInviteGatewayProvider( signal ) {
@@ -724,7 +730,7 @@ export class WorldConnector {
 		throwIfAborted( signal );
 		const node = document.payload;
 		invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Invite gateway does not match the invited world and owner identity' );
-		return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ) };
+		return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ), zeroTierGateway: validZeroTierGateway( node.zeroTierGateway ) ? new URL( node.zeroTierGateway ).origin : '' };
 	}
 
 	async getAsset( assetId, { signal } = {} ) {
@@ -1513,7 +1519,9 @@ function validSecureGateway( value ) {
 export function validZeroTierGateway( value ) {
 	try {
 		const gateway = new URL( value );
-		if ( gateway.protocol !== 'http:' || ! gateway.port || gateway.username || gateway.password || ! [ '', '/' ].includes( gateway.pathname ) || gateway.search || gateway.hash ) return false;
+		if ( gateway.protocol !== 'http:' || gateway.username || gateway.password || ! [ '', '/' ].includes( gateway.pathname ) || gateway.search || gateway.hash ) return false;
+		const port = gateway.port ? Number( gateway.port ) : 80;
+		if ( ! Number.isInteger( port ) || port < 1 || port > 65535 ) return false;
 		const hostname = gateway.hostname.replace( /^\[|\]$/g, '' ).toLowerCase();
 		const ipv4 = hostname.split( '.' ).map( Number );
 		return ipv4.length === 4 && ipv4.every( ( octet ) => Number.isInteger( octet ) && octet >= 0 && octet <= 255 ) && ipv4[ 0 ] === 172 && ipv4[ 1 ] === 22;

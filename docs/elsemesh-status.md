@@ -420,12 +420,13 @@ Still open:
   and retry. Connector tests cover permission outcomes and public fallback;
   live-site and Flip7 interaction remain open.
 - **85% done — Compact route-first invite tickets:** `worldd` creates an `i3-`
-  bearer ticket with an 8-byte persistent WorldID, optional 4-byte
+  bearer ticket with an 8-byte persistent WorldID, required 4-byte
   `172.22.0.0/16` address-plus-port locator, 16-bit player number, 16-byte
   owner PeerID fingerprint, and 16-byte secret. The ticket contains neither a
   ZeroTier NodeID nor network ID; shared ZeroTier configuration supplies the
   network ID. The invite URL can additionally carry a public HTTPS/WSS
-  `gateway` origin. The browser verifies the signed provider, WorldID, and
+  `gateway` origin. The client tries its private locator before public gateway
+  and resolver/directory paths. The browser verifies the signed provider, WorldID, and
   owner pin before sending the bearer ticket. `worldd` stores the verifier and
   expiry, and the resolver route is published only after the first invite. Local `directoryd`
   and the Worker can resolve an invite-only route by its known WorldID without

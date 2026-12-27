@@ -91,14 +91,18 @@ Pass the public origin to `worldd` when creating a bearer invite:
 worldd --worlds-dir ~/.config/elsemesh/worlds \
   --world-profile <profile> \
   --create-invite <player-number> \
+  --invite-private-ipv4 '172.22.<host-octets>' \
+  --p2p-port <same-fixed-port-as-running-worldd> \
   --invite-gateway 'https://<machine>.<tailnet>.ts.net'
 ```
 
-The resulting `elsemesh.org` URL carries both the compact bearer ticket and a
-`gateway` parameter containing the public HTTPS origin. The ticket remains
-small: it contains the persistent WorldID, player number, owner-key pin, and
-random bearer secret. It does not contain a Tailscale auth key, tailnet ID, or
-Tailscale device identity.
+The running `worldd` logs its ZeroTier browser gateway. Use that `172.22.0.0/16`
+address and the same fixed `--p2p-port` when generating the invite. The compact
+ticket carries the private IPv4 suffix and port; the URL also carries the
+public HTTPS gateway. The browser tries the private route first and falls
+through to Funnel when the player is not on the shared ElseMesh network or the
+private attempt fails. The ticket does not contain a Tailscale auth key,
+tailnet ID, or Tailscale device identity.
 
 For resolver fallback, start the long-running `worldd` with
 `--public-gateway 'https://<machine>.<tailnet>.ts.net'`. Its signed node record

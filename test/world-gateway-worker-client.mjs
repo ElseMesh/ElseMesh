@@ -6,9 +6,7 @@ const options = JSON.parse( process.argv[ 2 ] );
 const inviteURL = createWorldInviteURL( {
 	pageURL: 'https://elsemesh.org/',
 	worldId: options.worldID,
-	zeroTierNodeId: options.zeroTierNodeID,
-	zeroTierNetworkId: options.zeroTierNetworkID,
-	zeroTierGateway: options.zeroTierGateway || '',
+	privateGateway: options.zeroTierGateway || 'http://172.22.0.1:42901',
 	zeroTierNodeRecord: options.zeroTierNodeRecord || null,
 	directory: options.directory,
 } );

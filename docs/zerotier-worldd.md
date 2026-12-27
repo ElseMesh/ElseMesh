@@ -168,17 +168,18 @@ Each hosted world must use its own persistent embedded ZeroTier identity, so
 the world's `worldd` HostID is its current overlay identity, not the world's
 permanent identity. Do not share one `--zerotier-data` directory between
 worldd instances. A versioned `i3-` invite contains the persistent 8-byte
-WorldID, owner PeerID hash, 128-bit random secret, player number, and optional
+WorldID, owner PeerID hash, 128-bit random secret, player number, and required
 four-byte private IPv4-plus-port locator; it never contains the ZeroTier
-NodeID or network ID. The configured HTTPS resolver returns current signed
-provider records by WorldID and carries no world data.
+NodeID or network ID. The browser tries that direct locator first. The
+configured HTTPS resolver is a later fallback and carries no world data.
 `worldd` stores a SHA-256 verifier, player number, expiry,
 revocation state, and optional world-scoped account identity. The default
 ticket expiry is 24 hours. Create one from the destination world's persistent
-data directory with `worldd --create-invite PLAYER_NUMBER`; it prints the
-`https://elsemesh.org/#invite=` URL. A private locator can be included with
-`--invite-private-ipv4` and `--invite-private-port`; otherwise the client uses
-the WorldID resolver route.
+data directory with `worldd --create-invite PLAYER_NUMBER`,
+`--invite-private-ipv4 <172.22-address>`, and the same fixed `--p2p-port` as
+the running daemon; it prints an `https://elsemesh.org/#invite=` URL. The
+private locator is mandatory so a player already on ElseMesh ZeroTier can
+take that route before any public gateway or resolver request.
 
 Google account binding requires `--accountd-url` on `worldd` and accountd
 configuration in the browser app. `accountd` remains a separate process and is

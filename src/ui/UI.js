@@ -3520,7 +3520,8 @@ export class UI {
 	requestLocalNetworkAccess( attempt ) {
 
 		const panel = document.querySelector( '#loader .loader-connection-help' );
-		if ( ! panel || typeof attempt !== 'function' ) return Promise.resolve( null );
+		if ( typeof attempt !== 'function' ) return Promise.resolve( null );
+		if ( ! panel ) return Promise.resolve().then( () => attempt() );
 		panel.replaceChildren();
 		panel.hidden = false;
 		panel.classList.add( 'is-network-permission-prompt' );
@@ -3528,32 +3529,22 @@ export class UI {
 		panel.setAttribute( 'aria-modal', 'true' );
 		const heading = document.createElement( 'h2' );
 		heading.id = 'loader-local-network-title';
-		heading.textContent = 'Try the private ZeroTier route?';
+		heading.textContent = 'Try ZeroTier first';
 		panel.setAttribute( 'aria-labelledby', heading.id );
 		const explanation = document.createElement( 'p' );
-		explanation.textContent = 'Your browser may ask whether elsemesh.org can access your local network. Allowing it lets ElseMesh fetch and verify this world’s signed provider record over its private address before sending the invite credential. You can continue over the public internet route instead.';
+		explanation.textContent = 'Your browser may ask whether elsemesh.org can access your local network. Allowing it lets ElseMesh verify this world’s signed provider record over its ZeroTier address before sending the invite credential. If that route cannot connect, ElseMesh will try the available public gateway, WebRTC, and resolver routes.';
 		const tryButton = document.createElement( 'button' );
 		tryButton.type = 'button';
-		tryButton.textContent = 'Try private route';
-		const continueButton = document.createElement( 'button' );
-		continueButton.type = 'button';
-		continueButton.textContent = 'Continue over the internet';
-		panel.append( heading, explanation, tryButton, continueButton );
+		tryButton.textContent = 'Try ZeroTier route';
+		panel.append( heading, explanation, tryButton );
 
 		return new Promise( ( resolve, reject ) => {
 			const attemptController = new AbortController();
 			let attemptStarted = false, settled = false;
 			const keyboard = event => {
-				if ( event.key === 'Escape' ) {
+				if ( event.key === 'Tab' ) {
 					event.preventDefault();
-					finish( null );
-				} else if ( event.key === 'Tab' ) {
-					const first = document.activeElement === tryButton;
-					const last = document.activeElement === continueButton;
-					if ( ( event.shiftKey && first ) || ( ! event.shiftKey && last ) ) {
-						event.preventDefault();
-						( first ? continueButton : tryButton ).focus();
-					}
+					tryButton.focus();
 				}
 			};
 			panel.addEventListener( 'keydown', keyboard );
@@ -3569,7 +3560,7 @@ export class UI {
 			const finish = ( value ) => {
 				if ( settled ) return;
 				settled = true;
-				if ( value === null && attemptStarted ) attemptController.abort( new DOMException( 'Private route skipped', 'AbortError' ) );
+				if ( value === null && attemptStarted ) attemptController.abort( new DOMException( 'ZeroTier route attempt cancelled', 'AbortError' ) );
 				reset();
 				resolve( value );
 			};
@@ -3591,7 +3582,6 @@ export class UI {
 				}
 				Promise.resolve( result ).then( finish, fail );
 			}, { once: true } );
-			continueButton.addEventListener( 'click', () => finish( null ), { once: true } );
 			tryButton.focus();
 		} );
 
@@ -3618,14 +3608,12 @@ export class UI {
 			const networkId = connectionHelp?.zeroTierNetworkId;
 			if ( /^[0-9a-f]{16}$/.test( networkId || '' ) ) {
 				const heading = document.createElement( 'h2' );
-				heading.textContent = connectionHelp.localNetworkAccessState === 'denied' ? 'Local network access is blocked' : connectionHelp.localNetworkAccessState === 'unavailable' ? 'The private route could not be reached' : connectionHelp.localNetworkAccessState === 'declined' ? 'The private route was skipped' : connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'Could not establish a direct connection';
+				heading.textContent = connectionHelp.localNetworkAccessState === 'denied' ? 'Local network access is blocked' : connectionHelp.localNetworkAccessState === 'unavailable' ? 'The private route could not be reached' : connectionHelp.reason === 'WEBRTC_UNSUPPORTED' ? 'This browser cannot connect to the world' : connectionHelp.reason === 'PUBLIC_PATH_UNAVAILABLE' ? 'Could not connect over this world’s public route' : 'Could not establish a direct connection';
 				const explanation = document.createElement( 'p' );
 				explanation.textContent = connectionHelp.localNetworkAccessState === 'denied'
 					? 'The browser blocked ElseMesh from reaching this world’s private address. Allow local network access for elsemesh.org in the browser’s site settings, then reopen the invite. You can also use a network that permits direct UDP or the public route.'
 					: connectionHelp.localNetworkAccessState === 'unavailable'
 						? 'The browser or network could not complete its permission-checked request to the private ZeroTier address. Allow local network access for elsemesh.org in site settings, try a current Chromium browser, or use the public route.'
-						: connectionHelp.localNetworkAccessState === 'declined'
-							? 'You chose the public route, but this network could not establish direct UDP. Reopen the invite and choose “Try private route” to connect over ZeroTier, or use a network that permits direct UDP.'
 					: connectionHelp.reason === 'DIRECT_DATA_CHANNEL_REQUIRED'
 						? 'This signed world gateway carries connection setup only, so ElseMesh will not send asset bytes through it. The asset needs a direct WebRTC path or a working CDN. Try a network that permits direct UDP, or join the shared ElseMesh ZeroTier network.'
 					: connectionHelp.reason === 'WEBRTC_UNSUPPORTED'

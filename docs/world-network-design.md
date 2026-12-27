@@ -892,13 +892,15 @@ URL is a short root URL such as `https://elsemesh.org/#invite=<opaque-ticket>`. 
 including expiry, revocation, replay, and account requirements. A player
 number or route claim supplied separately by the browser is not authority. A
 path-form URL may be supported as an alias. The compact ticket work below is a
-roadmap item (**85% done**: the 8-byte ID generator and `i3-` ticket encoding
+roadmap item (**90% done**: the 8-byte ID generator and `i3-` ticket encoding
 exist, and local `directoryd` plus the deployed Worker resolve invite-only
 worlds by known WorldID without returning manifests. The Worker supports
 non-discoverable announcements and omits them from ZeroTier NodeID lookup.
 The public-only pi3 browser completed admission and loaded manifest and dynamic
-region responses through a signed public gateway. Live resolver fallback and
-the optional private locator still need independent browser verification).
+region responses through a signed public gateway. Every generated invite now
+requires its direct ZeroTier IP and port, and browser route order has focused
+coverage. Live browser verification of ZeroTier-first and public resolver
+fallback remains pending).
 
 #### Compact route-first ticket roadmap
 
@@ -906,10 +908,11 @@ The shared ElseMesh ZeroTier IPv4 range is `172.22.0.0/16`. With that prefix
 available in shared client configuration, a private route needs only the two
 host octets (16 bits) and the `worldd` TCP port (16 bits). An invite must never
 contain the ZeroTier network ID, including inside an embedded signed node
-record. The browser gets the shared network ID from ElseMesh configuration;
-the resolver supplies signed current gateway metadata. A future compact
-private locator lets a browser whose device is already on the shared network
-try `worldd` directly before making a resolver request.
+record. The browser gets the shared network ID from ElseMesh configuration.
+Every invite includes the compact private IPv4-plus-port locator so a device
+already on the shared network tries `worldd` before any resolver request.
+Resolver metadata remains useful for portal and bare-WorldID routes, not as a
+prerequisite for invited ZeroTier access.
 
 The same invite must continue to work for a browser outside ZeroTier. For that
 fallback, the ticket carries the world's persistent 8-byte WorldID, which the
@@ -917,13 +920,13 @@ resolver maps to current provider records. It must not carry a ZeroTier
 HostID/NodeID or network ID. The private IPv4 locator may change or be
 reassigned, so it is only a direct-connection hint; the client verifies the
 signed provider and world identity before sending the bearer ticket. If the
-direct route fails, it resolves the WorldID and uses the signed provider
-record. A valid shared-network route should avoid the resolver; a public-only
-route uses it as fallback. The resolver remains outside the world-data path.
+direct route fails, it tries the invite's public gateway and then resolves the
+WorldID for signed provider fallback. A valid shared-network route avoids the
+resolver; the resolver remains outside the world-data path.
 
 Use a versioned binary ticket with canonical base64url text and fixed-width
 fields. The current public 24-hour bearer ticket is 47 bytes: a one-byte
-mode, 8-byte WorldID, optional 4-byte private IPv4 suffix and port, 2-byte
+mode, 8-byte WorldID, required 4-byte private IPv4 suffix and port, 2-byte
 player number, 16-byte owner PeerID fingerprint, and 16-byte random secret.
 That encodes to 63 base64url characters, plus the three-character `i3-`
 prefix. The owner fingerprint lets the browser verify the signed provider

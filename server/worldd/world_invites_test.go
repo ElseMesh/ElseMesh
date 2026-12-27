@@ -19,6 +19,12 @@ import (
 
 const testInviteOwnerPeerID = "12D3KooWtestpeeridentifier123456789012345"
 const testInviteWorldID = "elsemesh:0123456789abcdef"
+const testInvitePrivateIPv4 = "172.22.18.42"
+const testInvitePrivatePort = 43127
+
+func createWorldInvite(dataDir, worldID, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {
+	return createWorldInviteWithRoute(dataDir, worldID, testInvitePrivateIPv4, testInvitePrivatePort, ownerPeerID, playerNumber, expiresAt, now)
+}
 
 func TestWorldInviteURLKeepsBearerInFragment(t *testing.T) {
 	code := "i3-secret-ticket"
@@ -47,7 +53,7 @@ func TestWorldInviteTicketWireFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket := worldInviteTicket{WorldID: testInviteWorldID, PlayerNumber: 42, OwnerPeerIDHash: ownerHash, Secret: secret}
+	ticket := worldInviteTicket{WorldID: testInviteWorldID, PrivateIPv4: testInvitePrivateIPv4, Port: testInvitePrivatePort, PlayerNumber: 42, OwnerPeerIDHash: ownerHash, Secret: secret}
 	code, err := encodeWorldInviteTicket(ticket)
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +64,12 @@ func TestWorldInviteTicketWireFormat(t *testing.T) {
 	decoded, err := decodeWorldInviteTicket(code)
 	if err != nil || decoded != ticket {
 		t.Fatalf("round-trip ticket %+v, %v; want %+v", decoded, err, ticket)
+	}
+	missingLocator := ticket
+	missingLocator.PrivateIPv4 = ""
+	missingLocator.Port = 0
+	if _, err := encodeWorldInviteTicket(missingLocator); err == nil {
+		t.Fatal("bearer invite without a direct ZeroTier locator was accepted")
 	}
 	for _, invalid := range []string{code + "=", code[:len(code)-1], "x" + code[1:]} {
 		if _, err := decodeWorldInviteTicket(invalid); err == nil {
@@ -72,7 +84,7 @@ func TestWorldInviteTicketAllowsBase64URLHyphensInsideFields(t *testing.T) {
 	if !strings.Contains(field, "-") {
 		t.Fatalf("test field %q does not contain a URL-safe hyphen", field)
 	}
-	ticket := worldInviteTicket{WorldID: testInviteWorldID, PlayerNumber: 42, OwnerPeerIDHash: field, Secret: field}
+	ticket := worldInviteTicket{WorldID: testInviteWorldID, PrivateIPv4: testInvitePrivateIPv4, Port: testInvitePrivatePort, PlayerNumber: 42, OwnerPeerIDHash: field, Secret: field}
 	code, err := encodeWorldInviteTicket(ticket)
 	if err != nil {
 		t.Fatal(err)

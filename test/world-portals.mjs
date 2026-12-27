@@ -15,6 +15,7 @@ import { disposeWorldPackage, loadWorldPackage } from '../src/network/WorldPacka
 import { matchingPortalAgreement } from '../src/network/PortalAgreement.js';
 
 const portal = { entry: { position: [ 0, 1, 0 ], yaw: 0 } };
+const privateGateway = 'http://172.22.18.42:43127';
 const portalViewDeltas = [];
 const portalViewCamera = {};
 const portalViewComponents = [ { update( dt, camera ) { portalViewDeltas.push( [ dt, camera ] ); } }, {} ];
@@ -195,6 +196,7 @@ assert.throws( () => new WorldConnector( { worldId: 'elsemesh:coast', directory:
 const invite = createWorldInviteURL( {
 	pageURL: 'https://app.example/tidewater/?noVeg=1',
 	worldId: 'elsemesh:coast',
+	privateGateway,
 	nodeId: '12D3KooWAbcdefghijk1234567890123456',
 	gateway: 'https://coast.example',
 	directory: 'https://thruhold.org',
@@ -213,27 +215,28 @@ assert.equal( openedInvite.worldId, 'elsemesh:coast', 'browser resolves compact 
 assert.equal( openedInvite.gateway, 'https://coast.example' );
 assert.equal( inviteURL.searchParams.get( 'noVeg' ), '1', 'world invitations preserve unrelated client options' );
 const overlayInviteURL = new URL( createWorldInviteURL( {
-	pageURL: 'https://app.example/', worldId: 'elsemesh:coast', zeroTierNodeId: '3af4fd5d50',
+	pageURL: 'https://app.example/', worldId: 'elsemesh:coast', privateGateway,
 	nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://coast-gateway.example', directory: 'https://thruhold.org',
 } ) );
 const overlayRoute = decodeWorldInviteRoute( overlayInviteURL.searchParams.get( 'invite' ) );
 assert.equal( overlayRoute.has( 'ztNodeId' ), false, 'shared invites never carry a ZeroTier NodeID' );
 assert.equal( overlayRoute.has( 'ztNetworkId' ), false, 'shared invites never serialize the ZeroTier network ID' );
 assert.equal( overlayRoute.get( 'gateway' ), 'https://coast-gateway.example', 'an invite route can use a stable HTTPS gateway when one is supplied' );
-assert.equal( overlayRoute.has( 'ztGateway' ), false, 'private gateway details are resolved after invite parsing' );
+assert.equal( overlayRoute.get( 'privateGateway' ), privateGateway, 'the invite carries its direct ZeroTier IP and port' );
+assert.equal( overlayRoute.has( 'ztGateway' ), false, 'invites do not embed a network ID or signed ZeroTier node record' );
 assert.equal( overlayRoute.has( 'ztNodeRecord' ), false, 'invites do not embed signed node records or their network ID' );
 assert.equal( overlayInviteURL.href.includes( 'e3918db4832a3056' ), false, 'serialized invite URL contains no ZeroTier network ID' );
 const workerOnlyInviteURL = new URL( createWorldInviteURL( {
-	pageURL: 'https://app.example/', worldId: 'elsemesh:coast', zeroTierNodeId: '3af4fd5d50', directory: 'https://thruhold.org',
+	pageURL: 'https://app.example/', worldId: 'elsemesh:coast', privateGateway, directory: 'https://thruhold.org',
 } ) );
 const workerOnlyRoute = decodeWorldInviteRoute( workerOnlyInviteURL.searchParams.get( 'invite' ) );
 assert.equal( workerOnlyRoute.has( 'ztNodeId' ), false, 'WorldID-based invites do not carry a ZeroTier NodeID' );
 assert.equal( workerOnlyRoute.has( 'ztNetworkId' ), false, 'HostID-only invites use the configured network for Worker lookup' );
-assert.equal( workerOnlyRoute.get( 'directory' ), 'https://thruhold.org', 'HostID-only invites preserve Worker discovery when no private route is provided' );
-assert.equal( workerOnlyRoute.has( 'ztGateway' ), false, 'a private gateway is optional for ZeroTier discovery' );
+assert.equal( workerOnlyRoute.get( 'directory' ), 'https://thruhold.org', 'invites retain directory fallback after the direct private route' );
+assert.equal( workerOnlyRoute.get( 'privateGateway' ), privateGateway, 'the direct locator is present before any directory fallback' );
 assert.equal( workerOnlyRoute.has( 'ztNodeRecord' ), false, 'Worker-only invites do not need a signed record embedded in the route' );
-const redundantInvite = new URL( createWorldInviteURL( { pageURL: 'https://app.example/', worldId: 'elsemesh:coast', providers: [ { nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://desktop.example' }, { nodeId: backupPeerId, gateway: 'wss://flip.example' } ] } ) );
+const redundantInvite = new URL( createWorldInviteURL( { pageURL: 'https://app.example/', worldId: 'elsemesh:coast', privateGateway, providers: [ { nodeId: '12D3KooWAbcdefghijk1234567890123456', gateway: 'https://desktop.example' }, { nodeId: backupPeerId, gateway: 'wss://flip.example' } ] } ) );
 const redundantRoute = decodeWorldInviteRoute( redundantInvite.searchParams.get( 'invite' ) );
 assert.deepEqual( redundantRoute.getAll( 'gateway' ), [ 'https://desktop.example', 'wss://flip.example' ], 'shareable invites carry multiple explicit gateways in candidate order' );
-assert.throws( () => createWorldInviteURL( { pageURL: 'https://app.example/tidewater/', worldId: 'elsemesh:coast', gateway: 'http://coast.example' } ), /secure HTTPS\/WSS/, 'world invitations reject an insecure gateway' );
+assert.throws( () => createWorldInviteURL( { pageURL: 'https://app.example/tidewater/', worldId: 'elsemesh:coast', privateGateway, gateway: 'http://coast.example' } ), /secure HTTPS\/WSS/, 'world invitations reject an insecure gateway' );
 console.log( 'ok   portal crossing geometry and orientation handoff' );
