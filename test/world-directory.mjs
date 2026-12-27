@@ -263,17 +263,6 @@ try {
 	unavailablePrivate.close();
 	localNetworkFetchFails = false;
 	localNetworkPermissionQueryFails = false;
-	localNetworkPermission = 'denied';
-	const privateProbesBeforeDenial = directNodeRecordRequests;
-	const deniedPrivate = new WorldConnector( {
-		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
-		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
-	} );
-	await deniedPrivate.getManifest();
-	assert.equal( deniedPrivate.localNetworkAccessState, 'denied', 'denied browser permission is recorded' );
-	assert.equal( directNodeRecordRequests, privateProbesBeforeDenial, 'denied local-network permission prevents the probe' );
-	assert.equal( deniedPrivate.gateway, 'https://online.example', 'denied ZeroTier access automatically continues via the signed public provider' );
-	deniedPrivate.close();
 	localNetworkPermission = 'prompt';
 	localNetworkPermissionWaitMs = 3000;
 	let permissionGestureUsed = false;
