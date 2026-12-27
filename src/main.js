@@ -115,6 +115,11 @@ if ( inviteLink?.inviteTicket ) {
 	cleanURL.searchParams.delete( 'invite' );
 	cleanURL.hash = '';
 	history.replaceState( history.state, '', cleanURL.href );
+	ui.setConnectionRetryHandler( () => {
+		const retryURL = new URL( location.href );
+		retryURL.hash = new URLSearchParams( [ [ 'invite', inviteLink.inviteTicket.ticketCode ] ] ).toString();
+		location.replace( retryURL.href );
+	} );
 }
 const app = new App( {
 	loadDefaultWorldPackage: async () => ( await import( 'virtual:elsemesh-default-world' ) ).defaultWorldPackage,

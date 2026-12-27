@@ -1899,6 +1899,7 @@ export class UI {
 		this.onHelpToggle = null; // ( open )
 		this.worldExperience = null;
 		this.connectionDiagnosticsProvider = null;
+		this.connectionRetryHandler = null;
 		// Opening the panel exits pointer lock so the cursor can reach it.
 		this.releasePointerOnPanel = true;
 
@@ -2235,6 +2236,10 @@ export class UI {
 	setConnectionDiagnosticsProvider( provider ) {
 		this.connectionDiagnosticsProvider = typeof provider === 'function' ? provider : null;
 		if ( this.connectionDiagnosticsButton ) this.connectionDiagnosticsButton.hidden = ! this.connectionDiagnosticsProvider;
+	}
+
+	setConnectionRetryHandler( handler ) {
+		this.connectionRetryHandler = typeof handler === 'function' ? handler : null;
 	}
 
 	#downloadConnectionDiagnostics() {
@@ -3679,7 +3684,7 @@ export class UI {
 				retry.type = 'button';
 				retry.className = 'loader-connection-retry';
 				retry.textContent = 'Retry connection';
-				retry.addEventListener( 'click', () => globalThis.location?.reload() );
+				retry.addEventListener( 'click', () => this.connectionRetryHandler ? this.connectionRetryHandler() : globalThis.location?.reload() );
 				panel.append( heading, explanation, idRow, steps, approval, links, retry );
 				panel.hidden = false;
 			}

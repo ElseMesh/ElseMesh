@@ -591,3 +591,15 @@ only route; it contains no private ZeroTier locator. Its secret is not stored
 in this document. The invite store confirmed it is valid and unclaimed through
 2026-12-28 19:19:31 UTC. This is a preflight only: browser redemption, manifest
 delivery, scene loading, and rendered gameplay still need the Flip7 check.
+
+On 2026-12-27, the player reported that Flip7 still showed the control-only
+asset transport error after connecting to the shared ElseMesh ZeroTier network.
+The exact private-route or ICE failure was not captured. After selecting
+**Retry connection**, the browser reported that an invite or portal was
+required. Source inspection confirmed the cause: startup removes the bearer
+ticket from the URL fragment, while the retry button previously reloaded the
+sanitized URL without restoring it. The retry action now reconstructs the
+ticket fragment in memory before replacing the current page; the fragment
+remains client-side and is removed again by normal startup parsing. This fix
+does not identify why the ZeroTier/WebRTC path failed or change the
+`control-only` asset policy.
