@@ -109,6 +109,9 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(html, /Marker overview \(approx\)/);
   assert.match(html, /Blender X\/Y\/Z \(Z-up\).*glTF X\/Y\/Z \(Y-up\)/);
   for (const id of ['focusButton', 'resetViewButton', 'autoFocus', 'decisionWarning', 'showApproxExtent', 'markerDisplay', 'markerLabels', 'markerTooltip', 'focusBanner', 'previewBanner', 'previewInfo', 'previewTopologyInfo']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /id="patchOption"/);
+  assert.match(app, /rankPatchRepairOptions/);
+  assert.match(app, /PATCH OPTION ·/);
   assert.match(html, /J \/ → next · K \/ ← previous/);
   assert.match(app, /markerRecords\(state\.holes, state\.selected/);
   assert.match(app, /event\.key==='ArrowRight'/);
@@ -141,7 +144,8 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app,/rememberDraft\(\);updateDecisionValidation\(\);updatePreview\(\)/,'action selection redraws preview without a separate button');
   assert.match(app,/SELF-INTERSECTION PREVIEW/);
   assert.match(app,/No convex-hull bridge is added across channels/);
-  assert.match(app,/PATCH NOT PROMOTED/);
+  assert.match(app,/PATCH OPTION PREVIEW UNAVAILABLE/);
+  assert.match(app,/PATCH OPTION ·/);
   assert.match(app,/renderFocusBoundary\(hole\)/,'candidate boundary is drawn independently of textured/X-ray mode');
   assert.match(css,/\.preview-banner\{/);
   assert.match(html,/dashed orange = uncertain candidate, including self-intersecting loops/);

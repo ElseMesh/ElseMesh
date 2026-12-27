@@ -128,7 +128,9 @@ Patch promotion for a crossed loop is gated by simple extracted lobes, signed
 area conservation, stable crossing angles, bounded crossing-vertex movement,
 no tiny lobes, a confident audit-to-loop match, coherent recorded normals, no
 nearby separate component, and no feature-risk label. If any gate fails, no
-patch fill is drawn; the panel explains which gates failed. The internal
+repair-applicable patch is produced. The reviewer may still compare explicitly
+labelled candidate surfaces; the panel names the failed gates and the option's
+semantic risks. The internal
 occluder preview instead creates a separate inset core for each simple lobe. It
 never uses a convex hull to bridge a self-intersecting loop. A zero-winding
 lobe may be an exterior channel, so it is amber and preview-only; its core is
@@ -158,6 +160,12 @@ not proof that the larger face is interior rather than an exterior channel.
 Patch remains withheld because confidence, crossing displacement, area
 conservation, and planarity gates fail. Audit v2 must bind ordered boundary
 vertices and stable source component/sheet identity before importer application.
+For Patch, the reviewer offers ranked preview choices: the single simple face
+whose area best matches the audit area (first), nonzero-winding lobes only
+(conservative), and all simple faces (broad/high-risk). For 0028 the first
+candidate face is 0.02728 m² against the 0.0282 m² audit area (about 3.1%
+difference). These are comparison previews only and do not change the saved
+decision, relax patch gates, or authorize a package repair.
 
 The result panel reports per-finding finite segment/triangle checks against
 the source mesh and temporary preview surfaces, exterior-channel ray samples,

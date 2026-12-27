@@ -135,6 +135,32 @@ export function classifyBoundaryLobes(topology, hole, { action = 'unsure', match
   });
 }
 
+/** Rank preview-only patch choices by audit-area agreement, then offer a
+ * conservative winding-only fill and an explicitly broad all-face fill. */
+export function rankPatchRepairOptions(topology, hole) {
+  const faces = topology?.lobes?.filter(lobe => lobe.simple && lobe.areaM2 > 0) ?? [];
+  if (!faces.length) return [];
+  const targetAreaM2 = Number(hole?.areaM2) > 0 ? Number(hole.areaM2) : null;
+  const areaFace = targetAreaM2
+    ? [...faces].sort((a, b) => Math.abs(a.areaM2 - targetAreaM2) - Math.abs(b.areaM2 - targetAreaM2))[0]
+    : [...faces].sort((a, b) => b.areaM2 - a.areaM2)[0];
+  const nonzero = faces.filter(lobe => lobe.windingNumber !== 0).sort((a, b) => b.areaM2 - a.areaM2);
+  const optionDefs = [
+    { id: 'area-matched-face', title: '1 · Most likely: closest area match', lobes: areaFace ? [areaFace] : [], risk: 'Single simple face closest to the audit area; boundary identity/semantics remain uncertain.' },
+    { id: 'winding-lobes', title: '2 · Conservative: nonzero-winding lobes', lobes: nonzero, risk: 'Fills only faces with source-loop winding; tiny lobes may be capture spurs and may not close the opening.' },
+    { id: 'all-simple-faces', title: '3 · Broad: all simple faces', lobes: faces, risk: 'May bridge an exterior channel or overfill the opening; preview only, highest semantic risk.' },
+  ];
+  const seen = new Set();
+  return optionDefs.flatMap(option => {
+    const lobeIds = option.lobes.map(lobe => lobe.id);
+    const key = lobeIds.join('|');
+    if (!lobeIds.length || seen.has(key)) return [];
+    seen.add(key);
+    const areaM2 = option.lobes.reduce((sum, lobe) => sum + lobe.areaM2, 0);
+    return [{ id: option.id, title: option.title, lobeIds, areaM2, targetAreaM2, relativeAreaError: targetAreaM2 ? Math.abs(areaM2 - targetAreaM2) / targetAreaM2 : null, risk: option.risk, previewOnly: true, repairApplicable: false }];
+  });
+}
+
 /** Apply an inset core per lobe and report actual triangle-ray coverage. */
 export function validateInsetCoreRayCoverage(lobes, coreGeometries, { root = null, rayDepthM = 0.1, maxSamples = 96 } = {}) {
   const samples = [];

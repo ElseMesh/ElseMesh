@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { classifyBoundaryLobes, serializeBoundaryTopologyProvenance, untangleBoundaryLoop, validateInsetCoreRayCoverage } from '../review-ui/review-boundary-topology.mjs';
+import { classifyBoundaryLobes, rankPatchRepairOptions, serializeBoundaryTopologyProvenance, untangleBoundaryLoop, validateInsetCoreRayCoverage } from '../review-ui/review-boundary-topology.mjs';
 import { makeCurvaturePatchPreviewGeometry, makeInsetCoreGeometry } from '../review-ui/review-repair-preview.mjs';
 
 const figureEightPoints = [[-1,0,-1],[1,0,1],[-1,0,1],[1,0,-1]].map(point => new THREE.Vector3(...point));
@@ -68,6 +68,23 @@ test('occluder action previews simple lobes independently while rejecting uncert
   assert.equal(validation.raysBlockedByCore, validation.raySamples);
   assert.equal(validation.raysStillSeeThroughAfter, 0);
   assert.ok(classes.every(item => item.classification !== 'patch-candidate'), 'low confidence and severe normal spread never promote a patch');
+});
+
+test('patch options rank the closest audit-area lobe first and retain conservative and broad alternatives', () => {
+  const topology = { lobes: [
+    { id: 'small-a', simple: true, areaM2: .00001, windingNumber: 1 },
+    { id: 'area-match', simple: true, areaM2: .02728, windingNumber: 0 },
+    { id: 'small-b', simple: true, areaM2: .00001, windingNumber: -1 },
+    { id: 'broad-face', simple: true, areaM2: .05408, windingNumber: 0 },
+    { id: 'bad-face', simple: false, areaM2: .0282, windingNumber: 1 },
+  ] };
+  const options = rankPatchRepairOptions(topology, { areaM2: .0282 });
+  assert.equal(options[0].id, 'area-matched-face');
+  assert.deepEqual(options[0].lobeIds, ['area-match']);
+  assert.ok(options[0].relativeAreaError < .04);
+  assert.deepEqual(options[1].lobeIds, ['small-a', 'small-b']);
+  assert.deepEqual(options[2].lobeIds, ['small-a', 'area-match', 'small-b', 'broad-face']);
+  assert.ok(options.every(option => option.previewOnly && !option.repairApplicable));
 });
 
 test('simple 0004-style confident loop still produces curvature patch preview; 0028 stays non-patch until evidence passes', async () => {
