@@ -216,3 +216,17 @@ frame and closed after a three-second timeout. The initial HTTP/2 probe was
 not treated as WebSocket evidence because the gateway uses the HTTP/1.1
 Upgrade handshake. These checks cover selected endpoint and Origin behavior,
 not invite redemption, an exhaustive route inventory, or load resistance.
+
+## Browser extension input review (2026-12-27 23:39 UTC)
+
+Source review found that the documented `WorldNavigator` widget inserted a
+world-supplied inline SVG with `innerHTML` and copied world-supplied colors to
+a CSS custom property. No production module currently imports this widget,
+but its public API guide allows world code to supply these values. Revision
+`a533c315` now rebuilds icons from allowlisted basic SVG elements and
+presentation attributes, drops active/foreign elements and external
+references, bounds input size and tree size, and restricts marker colors to
+non-referencing CSS color forms. The focused `node --test
+test/world-navigator.mjs` passed in the external build tree with source and
+build files byte-identical. This closes the identified widget input path; it
+is not a complete browser-side injection audit.

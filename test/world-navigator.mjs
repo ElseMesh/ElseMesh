@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { brandMark, icon } from '../src/ui/icons.js';
 
 class Element {
 	constructor( tag ) {
@@ -68,6 +69,16 @@ assert.equal( unsafeIcon.children.length, 1, 'script and foreign SVG elements ar
 assert.equal( unsafeIcon.children[ 0 ].attributes.onload, undefined, 'nested event handlers are discarded' );
 assert.equal( unsafeIcon.children[ 0 ].attributes.fill, undefined, 'external SVG paint references are discarded' );
 assert.equal( unsafeMarker.el.style['--em-nav-marker-color'], '#f2efe6', 'external marker paint references fall back to a safe color' );
+const rawSVG = '<svg onload="run()"><script>run()</script></svg>';
+const hostileClass = 'safe" onload="run()';
+const builtInIcon = icon( rawSVG, hostileClass );
+assert.match( builtInIcon, /<svg class="em-ico"/ );
+assert.match( builtInIcon, /<circle cx="12" cy="12" r="3\.5"\/>/ );
+assert.doesNotMatch( builtInIcon, /onload|<script|<svg onload/ );
+const builtInBrand = brandMark( hostileClass );
+assert.match( builtInBrand, /<svg class="em-mark"/ );
+assert.doesNotMatch( builtInBrand, /onload/ );
+assert.match( icon( 'compass', 'em-extra-icon' ), /class="em-ico em-extra-icon"/ );
 nav.update( { position: { x: 0, z: 0 }, markers: [] } );
 assert.equal( nav.markers.size, 0, 'markers absent from new world data are removed' );
 assert.throws( () => nav.setMap( map, { minX: 0, maxX: 10, minZ: 0, maxZ: 20 } ), /same world scale/, 'map bounds must preserve the supplied raster aspect ratio' );
