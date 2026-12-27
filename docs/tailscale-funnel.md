@@ -168,6 +168,12 @@ same port. The signed node record advertises the stable `.ts.net` origin, so
 resolver fallback and newly generated registered-player invites use the
 reachable route without depending on an ephemeral Quick Tunnel hostname.
 
+For a systemd deployment with accountd, use
+[`elsemesh-worldd-accountd.service.example`](../deploy/systemd/elsemesh-worldd-accountd.service.example)
+and set `ELSEMESH_PUBLIC_GATEWAY` in the protected environment file to the
+Funnel origin. The supervisor starts accountd and worldd but does not start or
+control Tailscale; the Funnel remains a separately managed Tailscale service.
+
 Cloudflare Quick Tunnels are for testing and development. They have no uptime
 guarantee, their hostname changes when recreated, and each supports at most
 200 in-flight requests. Cloudflare also states that public hostname routes on
