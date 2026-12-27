@@ -301,7 +301,7 @@ try {
 	const fallbackInviteConnector = new WorldConnector( worldLinkFromLocation( { search: new URL( resolverInviteURL ).search, origin: 'https://elsemesh.org' } ) );
 	await fallbackInviteConnector.getManifest();
 	assert.equal( fallbackInviteConnector.gateway, 'https://online.example', 'an unreachable invite locator falls back to the signed public provider' );
-	assert.deepEqual( inviteRouteOrder.splice( 0 ), [ 'private-metadata', 'private-gateway', 'directory', 'public-gateway', 'public-gateway' ], 'fallback begins only after the direct ZeroTier route fails' );
+	assert.deepEqual( inviteRouteOrder.splice( 0 ), [ 'private-metadata', 'private-gateway', 'directory', 'public-gateway' ], 'fallback begins only after the direct ZeroTier route fails' );
 	fallbackInviteConnector.close();
 	privateGatewayReachable = true;
 	const directGatewayInviteConnector = new WorldConnector( {
