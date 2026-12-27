@@ -288,6 +288,7 @@ try {
 	const resolverInvite = worldLinkFromLocation( { search: new URL( resolverInviteURL ).search, origin: 'https://elsemesh.org' } );
 	assert.equal( resolverInvite.zeroTierGateway, 'http://172.22.20.4:43127', 'the invite embeds the direct ZeroTier IP and port without a resolver lookup' );
 	const resolverInviteConnector = new WorldConnector( resolverInvite );
+	inviteRouteOrder.splice( 0 );
 	await resolverInviteConnector.getManifest();
 	assert.equal( resolverInviteConnector.nodeId, second.peerId, 'the direct locator selects the matching signed world provider' );
 	assert.equal( resolverInviteConnector.gateway, 'http://172.22.20.4:43127', "the invite's private ZeroTier route is attempted before any public provider" );
