@@ -630,3 +630,9 @@ An immediate SSH check of Flip7 at `192.168.192.7:8022` failed, so its current
 network membership and egress were not verified in this preflight. The
 previous Modest Henry/Pi3 observation is not evidence of its current route.
 Browser redemption and rendered gameplay still need the player's phone test.
+
+After issuing that phone invite, the production Linux/amd64 ZeroTier-enabled
+`worldd` was built in the external build tree from revision `b4767efb`. Its
+CLI help confirms `--create-invite` requires a `172.22.0.0/16` address and
+encodes the listener port from `--p2p-port`. The installed service was not
+replaced or restarted while the new phone invite was available.
