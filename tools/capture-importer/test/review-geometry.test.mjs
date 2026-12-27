@@ -144,6 +144,7 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app, /canonicalSourceRegionId/);
   assert.match(app, /Source \(raw GLB\)/);
   assert.match(app, /meta\.sourceReviewAvailable\|\|meta\.sourceMode/);
+  assert.match(app, /select\.insertBefore\(source,select\.firstElementChild\)/,'source resolution is first, before LOD0');
   assert.match(app, /lod:'source'/);
   assert.match(html, /J \/ → next · K \/ ← previous/);
   assert.match(app, /markerRecords\(state\.holes, state\.selected/);
