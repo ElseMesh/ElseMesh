@@ -248,7 +248,7 @@ export class WorldConnector {
 		invariant( ! inviteGateway || validSecureGateway( inviteGateway ), 'Compact invite gateway must be a secure HTTPS/WSS origin' );
 		invariant( ! ownerNodeId || /^[A-Za-z0-9]{20,256}$/.test( ownerNodeId ), 'Invalid invited owner PeerID' );
 		invariant( ! zeroTierNodeId || /^[0-9a-f]{10}$/.test( zeroTierNodeId ) && zeroTierNetworkId === DEFAULT_ZEROTIER_NETWORK_ID && ( directory || zeroTierGateway || providers.length > 0 || nodeId && gateway ), 'ZeroTier lookup requires a valid HostID, the configured network, and a direct gateway or HTTPS resolver' );
-		invariant( ! zeroTierGateway || validZeroTierGateway( zeroTierGateway ) && ( inviteTicket || zeroTierNodeId && zeroTierNodeRecord && typeof zeroTierNodeRecord === 'object' ), 'ZeroTier private gateway requires a valid private-network origin and an invite or signed node record' );
+		invariant( ! zeroTierGateway || validZeroTierGateway( zeroTierGateway ), 'ZeroTier private gateway must be a valid private-network origin' );
 		this.worldId = worldId;
 		this.localOnly = false;
 		this.presenceEnabled = true;
