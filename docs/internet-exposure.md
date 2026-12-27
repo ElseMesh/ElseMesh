@@ -230,3 +230,11 @@ non-referencing CSS color forms. The focused `node --test
 test/world-navigator.mjs` passed in the external build tree with source and
 build files byte-identical. This closes the identified widget input path; it
 is not a complete browser-side injection audit.
+
+At 2026-12-27 23:44 UTC, a follow-up review found that the built-in `icon()`
+helper also passed raw strings beginning with `<svg` through unchanged and
+interpolated its extra class argument into SVG markup. Revision `abd2593e`
+removes raw-SVG passthrough and accepts only simple class-name tokens in both
+`icon()` and `brandMark()`. Revision `ea047860` adds these cases to the
+existing navigator test. The combined focused test passed from the external
+build tree with the changed source and test files byte-identical.
