@@ -40,11 +40,14 @@ before it returns manifests, assets, regions, or gameplay. Health and signed
 provider-route metadata are public liveness/discovery data.
 
 WebSocket, browser-host, and optional WebTransport connections share the
-worldd gateway's process-local admission limits: at most 128 active browser
-connections, eight per client address, and 30 new connections per client per
-minute. WebTransport permits at most three concurrent request streams per
-session. These limits bound ordinary application work; they are not a
-volumetric DDoS defense and do not coordinate across multiple worldd
+worldd gateway's process-local admission limits. Direct requests are limited
+to 128 active connections globally, eight per remote address, and 30 new
+connections per address per minute. Requests arriving from a loopback reverse
+proxy use one aggregate bucket because forwarded client-address headers are
+not trusted: that bucket permits at most 128 active connections and 300 new
+connections per minute. WebTransport permits at most three concurrent request
+streams per session. These limits bound ordinary application work; they are
+not a volumetric DDoS defense and do not coordinate across multiple worldd
 processes.
 
 Keep the worldd HTTP listener on loopback behind an HTTPS/WSS gateway. If a
