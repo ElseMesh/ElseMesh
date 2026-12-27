@@ -6,8 +6,9 @@ The local capture hole-review app is a decision instrument for an already
 audited GLB. It helps an author inspect boundary findings in context and export
 versioned decisions. It is not a general mesh editor and never writes to the
 source GLB. It has no account, upload, paid service, or cloud dependency. The
-browser loads local files and stores drafts in local storage, keyed by object
-ID and audit hash.
+browser loads local files; the local review server durably stores decisions by
+package/source, exact audit hash, object ID and LOD. Browser localStorage is a
+recovery mirror for decisions created by an earlier reviewer build.
 
 The UI must keep two questions separate: whether the topology is a continuous
 surface with a capture dropout, and whether the opening is semantically meant
@@ -334,4 +335,59 @@ opening, nearby separate surfaces, underside sealing, stale audit rejection,
 and decision round-trip. Keep only the Sleeper audit metrics needed for
 regression in the repository; generated Sleeper GLBs, source meshes, and QA
 renders remain outside Git. Tests must prove reviewing does not mutate bytes.
+
+## Durable local decisions
+
+When a review is opened through the local review server, decisions are stored
+atomically in a local data file under `$XDG_DATA_HOME/elsemesh/capture-hole-review`
+or `~/.local/share/elsemesh/capture-hole-review` when `XDG_DATA_HOME` is unset.
+The file key includes the package/source identity, exact audit SHA-256, object ID
+and LOD. It is shared by reviewer processes on different localhost ports. The
+server binds to loopback and accepts decisions only for the active load session
+and matching audit/object/LOD.
+
+Browser localStorage remains a recovery mirror. On first load, durable records
+win conflicts; browser-local records for missing hole IDs are merged into the
+durable file. Opening the new reviewer again on the original port lets it
+recover records left by an earlier browser build. Reviewers on other ports then
+read the same durable file. A browser-local record cannot be fetched from a
+different browser profile or device; import the existing decisions JSON there
+if the original origin is unavailable.
+
+## Canonical source GLB review
+
+For source review, run the read-only Blender audit on the raw GLB. Keep the
+report outside the package directory:
+
+```sh
+mkdir -p /home/rebroad/elsemesh-objects/sleeper-source-review
+blender --background --python tools/blender/audit_capture_mesh.py -- \
+  --input /home/rebroad/Downloads/sleeper_textured_mesh_glb.glb \
+  --height 4 \
+  --report /home/rebroad/elsemesh-objects/sleeper-source-review/source-audit.json \
+  --audit-only --include-boundary-points
+```
+
+Then open that exact raw source and audit in the reviewer. State the source
+forward axis explicitly; the example keeps the established `-x` orientation:
+
+```sh
+npm run review:holes -- \
+  --source-glb /home/rebroad/Downloads/sleeper_textured_mesh_glb.glb \
+  --audit /home/rebroad/elsemesh-objects/sleeper-source-review/source-audit.json \
+  --height 4 --source-forward -x --forward -x --port 4195
+```
+
+The reviewer scales the GLB to the intended height, moves its bottom-centre to
+the origin and applies the explicit forward-axis rotation in memory. The audit
+contains ordered normalized boundary points and a cycle-order-independent
+canonical region fingerprint. Source decisions retain that region ID, source
+GLB SHA-256 and normalized location, and are stored under the source identity
+and audit hash. The raw GLB and existing packaged LODs stay read-only.
+
+Source decisions provide the anchor for a later explicit derived build. That
+build must map each canonical source region to each regenerated LOD, apply the
+recorded repair or constrain decimation around it, then re-audit every LOD. If
+the mapping is ambiguous or a decimated LOD reopens the region, the build must
+stop for review. The reviewer does not export or apply geometry changes.
 

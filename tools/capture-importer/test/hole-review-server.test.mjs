@@ -11,7 +11,7 @@ const audit = {
   summary: { holeCount: 1 }, objects: [{ object: 'fixture-lod1', holes: [{ id: 'fixture-hole-1' }] }],
 };
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const base = await mkdtemp(join(tmpdir(), 'elsemesh-review-'));
   const packageDir = join(base, 'pkg');
   await mkdir(join(packageDir, 'models'), { recursive: true });
@@ -24,12 +24,13 @@ async function fixture(t) {
   await writeFile(join(packageDir, 'qa/run/lod0-audit-final.json'), JSON.stringify({ ...audit, objects: [{ ...audit.objects[0], object: 'fixture-lod0' }] }));
   await writeFile(join(packageDir, 'qa/run/lod1-audit.json'), JSON.stringify({ ...audit, objects: [{ object: 'older-audit', holes: [] }] }));
   await writeFile(join(packageDir, 'qa/run/lod1-audit-final.json'), JSON.stringify(audit));
-  const config = await makeConfig({ packagePath: packageDir, lod: 1 });
+  const decisionDir=options.decisionDir??join(base,'decision-store');
+  const config = await makeConfig({ packagePath: packageDir, lod: 1, decisionDir });
   const server = createReviewServer(config);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); });
-  return { base, packageDir, url, server };
+  return { base, packageDir, decisionDir, url, server };
 }
 
 test('CLI parses package, LOD and allow-root and rejects incomplete explicit files', () => {
@@ -37,6 +38,8 @@ test('CLI parses package, LOD and allow-root and rejects incomplete explicit fil
     allowRoots: ['/tmp'], port: 4177, lod: 0, packagePath: '/tmp/pkg',
   });
   assert.throws(() => parseArgs(['--glb', 'one.glb']), /must be supplied together/);
+  assert.deepEqual(parseArgs(['--source-glb','raw.glb','--audit','source-audit.json','--height','4','--source-forward','-x','--forward','-x']).sourceForward,'-x');
+  assert.throws(() => parseArgs(['--source-glb','raw.glb','--audit','source-audit.json','--height','4']), /explicit --source-forward/);
   assert.throws(() => parseArgs(['--lod', '4']), /--lod must be/);
 });
 
@@ -84,6 +87,49 @@ test('package resolution selects manifest LOD and serves only its GLB and matchi
   assert.deepEqual(await auditResponse.json(), audit);
   const { createHash } = await import('node:crypto');
   assert.equal(meta.auditHash, createHash('sha256').update(Buffer.from(JSON.stringify(audit))).digest('hex'));
+});
+
+test('durable decisions migrate across server ports/origins and keep all 44 recovered reviews', async t => {
+  const base=await mkdtemp(join(tmpdir(),'elsemesh-review-durable-')),packageDir=join(base,'pkg'),decisionDir=join(base,'durable');
+  await mkdir(join(packageDir,'models'),{recursive:true});await mkdir(join(packageDir,'qa'),{recursive:true});
+  const holes=Array.from({length:48},(_,index)=>({id:`hole-${String(index+1).padStart(4,'0')}`}));
+  const report={...audit,summary:{holeCount:48},objects:[{object:'fixture-lod1',holes}]};
+  await writeFile(join(packageDir,'object.json'),JSON.stringify({id:'sleeper-source',lods:[{level:1,file:'models/lod1.glb'}]}));
+  await writeFile(join(packageDir,'models/lod1.glb'),'LOD1-GLB');
+  await writeFile(join(packageDir,'qa','lod1-audit-final.json'),JSON.stringify(report));
+  let first=createReviewServer(await makeConfig({packagePath:packageDir,lod:1,decisionDir}));
+  await new Promise(resolve=>first.listen(0,'127.0.0.1',resolve));
+  const firstUrl=`http://127.0.0.1:${first.address().port}`,firstMeta=await(await fetch(`${firstUrl}/api/resolve`)).json();
+  const migrated=holes.slice(0,44).map(hole=>({holeId:hole.id,action:'leave',genuineVoid:'yes',continuousSurface:'no',confidence:'high',note:'recovered browser decision'}));
+  const write=await fetch(`${firstUrl}${firstMeta.decisionsUrl}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({objectId:firstMeta.objectId,auditHash:firstMeta.auditHash,lod:firstMeta.lod,decisions:migrated})});
+  assert.equal(write.status,200);assert.equal((await write.json()).decisionCount,44);
+  await new Promise(resolve=>first.close(resolve));
+  const second=createReviewServer(await makeConfig({packagePath:packageDir,lod:1,decisionDir}));
+  await new Promise(resolve=>second.listen(0,'127.0.0.1',resolve));
+  const secondUrl=`http://127.0.0.1:${second.address().port}`,secondMeta=await(await fetch(`${secondUrl}/api/resolve`)).json();
+  const restored=await(await fetch(`${secondUrl}${secondMeta.decisionsUrl}`)).json();
+  assert.notEqual(firstUrl,secondUrl,'the browser origin/port changed');
+  assert.equal(secondMeta.auditHash,firstMeta.auditHash);assert.equal(restored.decisions.length,44);
+  assert.equal(restored.decisions[0].note,'recovered browser decision');
+  const post=async(decisions,removedHoleIds=[])=>fetch(`${secondUrl}${secondMeta.decisionsUrl}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({objectId:secondMeta.objectId,auditHash:secondMeta.auditHash,lod:secondMeta.lod,decisions,removedHoleIds})});
+  assert.equal((await(await post([{holeId:'hole-0045',action:'leave'}])).json()).decisionCount,45,'a stale second-port client adds without replacing recovered records');
+  await Promise.all([post([{holeId:'hole-0046',action:'leave'}]),post([{holeId:'hole-0047',action:'leave'}])]);
+  const afterConcurrent=await(await fetch(`${secondUrl}${secondMeta.decisionsUrl}`)).json();assert.equal(afterConcurrent.decisions.length,47,'concurrent ports merge new hole decisions');
+  const afterReset=await post([{holeId:'hole-0045',action:'leave'}],['hole-0001']);
+  const resetState=await afterReset.json();assert.equal(resetState.decisionCount,46);assert.ok(!resetState.decisions.some(item=>item.holeId==='hole-0001'),'explicit reset removes only its selected record');
+  t.after(async()=>{await new Promise(resolve=>second.close(resolve));await rm(base,{recursive:true,force:true});});
+});
+
+test('source GLB resolver requires and serves canonical source audit regions without package writes', async t => {
+  const base=await mkdtemp(join(tmpdir(),'elsemesh-review-source-')),glbPath=join(base,'raw.glb'),auditPath=join(base,'source-audit.json'),decisionDir=join(base,'decisions');
+  await writeFile(glbPath,Buffer.from('RAW-SOURCE-GLB'));
+  await writeFile(auditPath,JSON.stringify({protocol:'elsemesh.capture-mesh-audit/1',intendedHeightM:4,sourceReview:{canonicalRegions:true,boundaryPointsIncluded:true},summary:{holeCount:1},objects:[{object:'raw-source',holes:[{id:'raw-source-hole-0001',canonicalSourceRegionId:'source-region-sha256:abc',locationM:[0,0,2],boundaryPointsM:[[0,0,1],[1,0,1],[0,0,2]]}]}]}));
+  const server=createReviewServer(await makeConfig({sourceGlbPath:glbPath,auditPath,intendedHeightM:4,sourceForward:'-x',targetForward:'-x',decisionDir}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(async()=>{await new Promise(resolve=>server.close(resolve));await rm(base,{recursive:true,force:true});});
+  const url=`http://127.0.0.1:${server.address().port}`,response=await fetch(`${url}/api/resolve`),meta=await response.json();
+  assert.equal(response.status,200);assert.equal(meta.sourceMode,true);assert.equal(meta.objectId,'source:raw');assert.equal(meta.lod,'source');assert.equal(meta.intendedHeightM,4);assert.match(meta.sourceAssetHash,/^[a-f0-9]{64}$/);
+  assert.equal(Buffer.from(await(await fetch(`${url}${meta.glbUrl}`)).arrayBuffer()).toString(),'RAW-SOURCE-GLB');
+  const stored=await(await fetch(`${url}${meta.decisionsUrl}`)).json();assert.equal(stored.decisions.length,0);assert.equal(stored.lod,'source');
 });
 
 test('URL-selected package and explicit files are allowlist checked against traversal', async t => {

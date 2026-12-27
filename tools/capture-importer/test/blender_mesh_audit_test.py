@@ -63,6 +63,31 @@ class MeshAuditTests(unittest.TestCase):
         self.assertGreater(len(obj.data.polygons), before)
         self.assertEqual(len([h for h in analyse(obj)["holes"] if h["boundaryEdges"] == 4]), 0)
 
+    def test_canonical_source_region_fingerprint_is_cycle_order_independent(self):
+        points = [(0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 0.0, 2.0), (0.0, 0.0, 2.0)]
+        rotated = points[2:] + points[:2]
+        reversed_points = list(reversed(points))
+        expected = audit.canonical_source_region_id(points)
+        self.assertTrue(expected.startswith("source-region-sha256:"))
+        self.assertEqual(expected, audit.canonical_source_region_id(rotated))
+        self.assertEqual(expected, audit.canonical_source_region_id(reversed_points))
+        canonical = audit.canonical_source_cycle(points)
+        self.assertEqual(canonical, audit.canonical_source_cycle(rotated))
+        self.assertEqual(canonical, audit.canonical_source_cycle(reversed_points))
+        obj = make_grid("source-pinhole", missing={(9, 10)})
+        report = audit.analyse_object(obj, 1.0, Vector((0, 0, 0)), {
+            "maxAutoPatchDiameterM": 0.5, "maxAutoPatchAreaM2": 0.2,
+            "maxNormalAngleDegrees": 35.0, "intendedHeightM": 4.0,
+        }, [], [], 4e-7, True)
+        hole = min(report["holes"], key=lambda item: item["boundaryEdges"])
+        self.assertEqual(len(hole["boundaryPointsM"]), hole["boundaryVertices"])
+        self.assertIn("canonicalSourceRegionId", hole)
+
+    def test_degenerate_adjacent_normal_is_reported_as_unsafe_not_zero_spread(self):
+        self.assertEqual(audit.normal_spread_degrees([Vector((0, 0, 0))]), 180.0)
+        self.assertEqual(audit.normal_spread_degrees([Vector((0, 1, 0)), Vector((0, 0, 0))]), 180.0)
+        self.assertAlmostEqual(audit.normal_spread_degrees([Vector((0, 1, 0)), Vector((0, 1, 0))]), 0.0)
+
     def test_curved_pinhole_is_measured_without_blanket_fill(self):
         obj = make_grid("curved-pinhole", missing={(9, 10)})
         report = analyse(obj)

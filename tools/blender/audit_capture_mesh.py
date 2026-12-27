@@ -11,6 +11,7 @@ Repaired geometry is derived and must be unwrapped/rebaked before packaging.
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -51,6 +52,8 @@ def parse_args():
                         help="deny-list sphere for face/hands/text/sharp features in normalized metres")
     parser.add_argument("--review-svg", help="write a numbered X/Z review sheet with per-loop actions")
     parser.add_argument("--review-render", help="write a headless front orthographic mesh review PNG")
+    parser.add_argument("--include-boundary-points", action="store_true",
+                        help="include normalized ordered loop vertices for canonical-source review")
     return parser.parse_args(argv)
 
 
@@ -103,6 +106,14 @@ def polygon_area_and_centroid(points):
     else:
         centroid = origin + u * (cx / (3 * twice)) + v * (cy / (3 * twice))
     return area, centroid, n
+
+
+def normal_spread_degrees(normals):
+    if any(normal.length_squared < 1e-20 for normal in normals):
+        return 180.0
+    unit_normals = [normal.normalized() for normal in normals]
+    return max((math.degrees(a.angle(b)) for i, a in enumerate(unit_normals)
+                for b in unit_normals[i + 1:]), default=0.0)
 
 
 def boundary_cycles(bm):
@@ -200,7 +211,27 @@ def canonicalize_object(obj, tolerance):
     return before - after
 
 
-def analyse_object(obj, display_scale, origin, thresholds, regions, protected_regions, weld_tolerance):
+def canonical_source_cycle(points):
+    raw = [tuple(float(value) for value in point) for point in points]
+    quantized = [tuple(round(value * 100000) for value in point) for point in raw]
+    if not quantized:
+        return []
+    candidates = []
+    for indexes in (list(range(len(raw))), list(reversed(range(len(raw))))):
+        candidates.extend(indexes[offset:] + indexes[:offset] for offset in range(len(indexes)))
+    ordered_indexes = min(candidates, key=lambda indexes: tuple(quantized[index] for index in indexes))
+    return [raw[index] for index in ordered_indexes]
+
+
+def canonical_source_region_id(points):
+    canonical = [tuple(round(float(value) * 100000) for value in point)
+                 for point in canonical_source_cycle(points)]
+    payload = json.dumps(canonical, separators=(",", ":")).encode("ascii")
+    return "source-region-sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def analyse_object(obj, display_scale, origin, thresholds, regions, protected_regions, weld_tolerance,
+                   include_boundary_points=False):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     input_vertices = len(bm.verts)
@@ -234,8 +265,7 @@ def analyse_object(obj, display_scale, origin, thresholds, regions, protected_re
         perimeter = sum((points[i] - points[(i + 1) % len(points)]).length for i in range(len(points)))
         diameter = max((a - b).length for i, a in enumerate(points) for b in points[i + 1:])
         adjacent = [face for edge_id in edge_ids for face in bm.edges[edge_id].link_faces]
-        normals = [face.normal for face in adjacent]
-        max_angle = max((math.degrees(a.angle(b)) for i, a in enumerate(normals) for b in normals[i + 1:]), default=0.0)
+        max_angle = normal_spread_degrees([face.normal.copy() for face in adjacent])
         loop_components = {face_component[face.index] for face in adjacent}
         nearby_component_distance = float("inf")
         for component_id, tree in component_trees.items():
@@ -277,8 +307,9 @@ def analyse_object(obj, display_scale, origin, thresholds, regions, protected_re
             action, reason = "auto-patch", "small simple loop in approved region with compatible adjacent normals"
         else:
             action, reason = "propose-for-review", "loop exceeds automatic patch size threshold"
-        loop_reports.append({
+        loop_report = {
             "id": f"{obj.name}-hole-{number:04d}", "object": obj.name,
+            "canonicalSourceRegionId": canonical_source_region_id(points),
             "boundaryVertices": len(vertex_ids), "boundaryEdges": len(edge_ids),
             "diameterM": round(diameter, 6), "areaM2": round(area, 9),
             "perimeterM": round(perimeter, 6),
@@ -288,7 +319,15 @@ def analyse_object(obj, display_scale, origin, thresholds, regions, protected_re
             "nearbySeparateComponent": near_separate_component,
             "silhouetteMarginM": round(silhouette_margin, 6), "action": action, "reason": reason,
             "bmeshEdgeIds": edge_ids,
-        })
+        }
+        if include_boundary_points:
+            loop_report["boundaryPointsM"] = [[round(float(value), 6) for value in point]
+                                               for point in canonical_source_cycle(points)]
+        loop_reports.append(loop_report)
+    if include_boundary_points:
+        loop_reports.sort(key=lambda item: item["canonicalSourceRegionId"])
+        for number, item in enumerate(loop_reports, 1):
+            item["id"] = f"{obj.name}-source-region-{number:04d}"
     nonmanifold_edges = [edge.index for edge in bm.edges if len(edge.link_faces) > 2]
     nonmanifold_vertices = []
     for vert in bm.verts:
@@ -468,7 +507,7 @@ def main():
         "maxAutoPatchAreaM2": max_area,
         "maxNormalAngleDegrees": args.max_normal_angle,
         "intendedHeightM": args.height,
-    }, regions, protected_regions, 0 if args.repair else weld_tolerance) for obj in objects]
+    }, regions, protected_regions, 0 if args.repair else weld_tolerance, args.include_boundary_points) for obj in objects]
     eligible = [(obj, hole) for obj, report in zip(objects, before) for hole in report["holes"]
                 if hole["action"] == "auto-patch"]
     planned_area = sum(hole["areaM2"] for _, hole in eligible)
@@ -496,7 +535,7 @@ def main():
         bpy.context.view_layer.objects.active = select[0]
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
         bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB", use_selection=True)
-    after = [analyse_object(obj, scene_scale, origin, {
+    after = before if not args.repair else [analyse_object(obj, scene_scale, origin, {
         "maxAutoPatchDiameterM": max_diameter,
         "maxAutoPatchAreaM2": max_area,
         "maxNormalAngleDegrees": args.max_normal_angle,
@@ -515,6 +554,7 @@ def main():
         "source": {"file": os.path.basename(input_path), "neverOverwritten": True},
         "derivedOutput": os.path.basename(output_path) if output_path else None,
         "intendedHeightM": args.height,
+        "sourceReview": {"canonicalRegions": True, "boundaryPointsIncluded": args.include_boundary_points},
         "thresholds": {"maxAutoPatchDiameterM": max_diameter, "maxAutoPatchAreaM2": max_area,
                        "maxTotalPatchedAreaM2": max_total_area, "maxNormalAngleDegrees": args.max_normal_angle,
                        "auditWeldToleranceM": weld_tolerance, "approvedPatchRegions": args.patch_region,

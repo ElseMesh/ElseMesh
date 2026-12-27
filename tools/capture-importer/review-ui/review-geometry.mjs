@@ -8,6 +8,38 @@ export function auditToModelCoordinates(locationM = [0, 0, 0]) {
   return [x, z, y === 0 ? 0 : -y];
 }
 
+export function sourceForwardQuaternion(sourceForward, targetForward = '-x') {
+  const directions = { '+x': new THREE.Vector3(1,0,0), '-x': new THREE.Vector3(-1,0,0), '+z': new THREE.Vector3(0,0,1), '-z': new THREE.Vector3(0,0,-1) };
+  const source=directions[sourceForward],target=directions[targetForward];
+  if(!source||!target)throw new TypeError('Source and target forward must be -x, +x, -z, or +z.');
+  const angle=Math.atan2(source.z*target.x-source.x*target.z,source.dot(target));
+  return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),angle);
+}
+
+export function normalizeSourceReviewObject(scene, intendedHeightM, sourceForward, targetForward = '-x') {
+  if(!(intendedHeightM>0))throw new RangeError('Intended source review height must be positive.');
+  const centered=new THREE.Group();centered.add(scene);
+  const rawBounds=new THREE.Box3().setFromObject(centered),rawSize=rawBounds.getSize(new THREE.Vector3());
+  if(!(rawSize.y>0))throw new RangeError('Source GLB has no nonzero Y-up height.');
+  const rawCenter=rawBounds.getCenter(new THREE.Vector3()),forwardRotation=sourceForwardQuaternion(sourceForward,targetForward),root=new THREE.Group();
+  centered.position.sub(new THREE.Vector3(rawCenter.x,rawBounds.min.y,rawCenter.z));
+  root.add(centered);root.scale.setScalar(intendedHeightM/rawSize.y);root.quaternion.copy(forwardRotation);root.updateMatrixWorld(true);
+  return{root,forwardRotation,bounds:new THREE.Box3().setFromObject(root),scale:intendedHeightM/rawSize.y,rawBounds,rawSize};
+}
+
+export function auditSourcePointToModel(locationM, forwardRotation = null) {
+  const point=new THREE.Vector3(...auditToModelCoordinates(locationM));
+  if(forwardRotation)point.applyQuaternion(forwardRotation);
+  return point;
+}
+
+export function mergeDurableDecisionRecords(durableRecords = [], browserRecords = []) {
+  const decisions=new Map((durableRecords??[]).map(item=>[item.holeId,item]));
+  let imported=0;
+  for(const item of browserRecords??[])if(!decisions.has(item.holeId)){decisions.set(item.holeId,item);imported++;}
+  return{decisions,imported};
+}
+
 export function cameraFrameDistance(size, verticalFovDegrees, aspect, margin = 1.16, direction = [0, 0, 1]) {
   const view = (direction.isVector3 ? direction.clone() : new THREE.Vector3(...direction)).normalize();
   const worldUp = Math.abs(view.dot(new THREE.Vector3(0, 1, 0))) > 0.98 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);

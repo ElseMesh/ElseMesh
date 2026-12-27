@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { deriveBoundaryLoops, loopPreviewQuality, makeInsetCoreGeometry, makeLoopPreviewGeometry, matchAuditHoleToLoop, nearestPointOnLoop, resolveMarkerAnchor } from '../review-ui/review-repair-preview.mjs';
+import { sourceForwardQuaternion } from '../review-ui/review-geometry.mjs';
 
 function plane(points, indices) {
   const geometry = new THREE.BufferGeometry();
@@ -53,6 +54,15 @@ test('matches audit evidence only when centroid and scale metrics agree; otherwi
   assert.match(far.reason, /confidence gate/);
   const nearest = nearestPointOnLoop(loops[0], new THREE.Vector3(0, 1, 0));
   assert.ok(Math.abs(nearest.distance - Math.sqrt(1.25)) < 1e-6);
+});
+
+test('source-forward rotation is applied to audit centroid during fallback source loop matching',()=>{
+  const center=new THREE.Vector3(0,0,1),points=[[-.5,0,.5],[.5,0,.5],[.5,0,1.5],[-.5,0,1.5]].map(point=>new THREE.Vector3(...point));
+  const loop={points,center,normal:new THREE.Vector3(0,1,0),diameterM:Math.sqrt(2),perimeterM:4,areaM2:1};
+  const hole={locationM:[1,0,0],diameterM:Math.sqrt(2),perimeterM:4,areaM2:1};
+  const rotation=sourceForwardQuaternion('+z','-x');
+  assert.equal(matchAuditHoleToLoop(hole,[loop]).confident,false);
+  assert.equal(matchAuditHoleToLoop(hole,[loop],{forwardRotation:rotation}).confident,true);
 });
 
 test('loop geometry is a preview-only planar closure, suitable for bottom-cap schematic but not curved repair proof', () => {

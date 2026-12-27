@@ -3,12 +3,36 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { auditToModelCoordinates, cameraFrameDistance, chooseFocusCandidate, clampViewportLabel, focusDistance, markerLabelText, markerRecords, summarizeDecisionProgress, summarizeMarkerVisibility, validateReviewDecision, worldUnitsForPixels } from '../review-ui/review-geometry.mjs';
+import { auditSourcePointToModel, auditToModelCoordinates, cameraFrameDistance, chooseFocusCandidate, clampViewportLabel, focusDistance, markerLabelText, markerRecords, mergeDurableDecisionRecords, normalizeSourceReviewObject, sourceForwardQuaternion, summarizeDecisionProgress, summarizeMarkerVisibility, validateReviewDecision, worldUnitsForPixels } from '../review-ui/review-geometry.mjs';
 
 test('Blender Z-up audit coordinates map to glTF Y-up model coordinates', () => {
   assert.deepEqual(auditToModelCoordinates([0.28, 0.55, 3.941]), [0.28, 3.941, -0.55]);
   assert.deepEqual(auditToModelCoordinates([0.05, -0.005, -0.073]), [0.05, -0.073, 0.005]);
   assert.throws(() => auditToModelCoordinates([0, NaN, 1]), /three finite/);
+});
+
+test('source review applies an explicit forward rotation consistently to audit points',()=>{
+  const rotation=sourceForwardQuaternion('+z','-x');
+  const point=auditSourcePointToModel([1,0,0],rotation);
+  assert.ok(point.distanceTo(new THREE.Vector3(0,0,1))<1e-8);
+  assert.throws(()=>sourceForwardQuaternion('unknown','-x'),/forward must be/);
+});
+
+test('source GLB normalizes to intended height and bottom-centre origin without changing source file bytes',()=>{
+  const scene=new THREE.Scene(),sourceMesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,1),new THREE.MeshBasicMaterial());sourceMesh.position.set(3,5,-2);scene.add(sourceMesh);
+  const result=normalizeSourceReviewObject(scene,4,'+z','-x'),size=result.bounds.getSize(new THREE.Vector3()),center=result.bounds.getCenter(new THREE.Vector3());
+  assert.ok(Math.abs(size.y-4)<1e-8);assert.ok(Math.abs(result.bounds.min.y)<1e-8);assert.ok(Math.abs(center.x)<1e-8&&Math.abs(center.z)<1e-8);
+  const fwd=new THREE.Vector3(0,0,1).applyQuaternion(result.forwardRotation);assert.ok(fwd.distanceTo(new THREE.Vector3(-1,0,0))<1e-8);
+});
+
+test('browser-local decision migration fills missing durable records and server values win conflicts',()=>{
+  const browser=Array.from({length:44},(_,index)=>({holeId:`hole-${index+1}`,action:'leave',note:'recovered'}));
+  const durable=[{holeId:'hole-1',action:'patch',note:'durable'}];
+  const merged=mergeDurableDecisionRecords(durable,browser);
+  assert.equal(merged.imported,43);
+  assert.equal(merged.decisions.size,44);
+  assert.equal(merged.decisions.get('hole-1').action,'patch');
+  assert.equal(merged.decisions.get('hole-44').note,'recovered');
 });
 
 test('overview emits every visible numbered marker and distinguishes selected finding', () => {
@@ -113,6 +137,11 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app, /rankPatchRepairOptions/);
   assert.match(app, /PATCH CANDIDATE ·/);
   assert.match(app, /syncPatchActionMenu/);
+  assert.match(app, /mergeDurableDecisionRecords/);
+  assert.match(app, /decisionsUrl/);
+  assert.match(app, /normalizeSourceReviewObject/);
+  assert.match(app, /sourceBoundaryLoopsFromAudit/);
+  assert.match(app, /canonicalSourceRegionId/);
   assert.match(html, /J \/ → next · K \/ ← previous/);
   assert.match(app, /markerRecords\(state\.holes, state\.selected/);
   assert.match(app, /event\.key==='ArrowRight'/);

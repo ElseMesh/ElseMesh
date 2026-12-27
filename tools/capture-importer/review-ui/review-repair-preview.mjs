@@ -80,8 +80,12 @@ function diameter(points) {
   return bounds.getSize(new THREE.Vector3()).length();
 }
 
-export function matchAuditHoleToLoop(hole, loops, { distanceLimitM = null, excludeLoops = new Set() } = {}) {
-  const location = new THREE.Vector3(...auditToModelCoordinates(hole.locationM));
+export function matchAuditHoleToLoop(hole, loops, { distanceLimitM = null, excludeLoops = new Set(), forwardRotation = null } = {}) {
+  if(hole?.canonicalSourceRegionId){
+    const canonical=loops.find(loop=>loop.canonicalSourceRegionId===hole.canonicalSourceRegionId&&!excludeLoops.has(loop));
+    if(canonical)return{loop:canonical,distanceM:0,diameterRatio:0,perimeterRatio:0,areaRatio:0,confidence:1,confident:true,reason:'canonical source-region fingerprint matches the ordered audited boundary'};
+  }
+  const location = new THREE.Vector3(...auditToModelCoordinates(hole.locationM));if(forwardRotation)location.applyQuaternion(forwardRotation);
   const limit = distanceLimitM ?? Math.max(0.035, (Number(hole.diameterM) || 0) * 0.5);
   let best = null;
   for (const loop of loops) {
@@ -183,9 +187,10 @@ export function nearestPointOnLoop(loop, point) {
   return nearest;
 }
 
-export function resolveMarkerAnchor(hole, loops, root, { markerOffsetM = 0.012 } = {}) {
+export function resolveMarkerAnchor(hole, loops, root, { markerOffsetM = 0.012, forwardRotation = null } = {}) {
   const centroid = new THREE.Vector3(...auditToModelCoordinates(hole.locationM));
-  const match = matchAuditHoleToLoop(hole, loops);
+  if(forwardRotation)centroid.applyQuaternion(forwardRotation);
+  const match = matchAuditHoleToLoop(hole, loops,{forwardRotation});
   if (match.confident) {
     const closest = nearestPointOnLoop(match.loop, centroid), point = closest.point.clone().addScaledVector(match.loop.normal, markerOffsetM);
     const centroidFlag = closest.distance > Math.max(0.15, (hole.diameterM ?? 0) * 0.2) ? 'centroid far from matched boundary' : 'matched boundary';
