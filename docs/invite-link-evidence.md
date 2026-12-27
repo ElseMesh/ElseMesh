@@ -603,3 +603,14 @@ ticket fragment in memory before replacing the current page; the fragment
 remains client-side and is removed again by normal startup parsing. This fix
 does not identify why the ZeroTier/WebRTC path failed or change the
 `control-only` asset policy.
+
+At 2026-12-27, the external-build-tree `node test/world-gateway-e2e.mjs`
+integration passed after its fixture was changed to issue real compact bearer
+invites. Three independent player tickets admitted through the owner's WSS
+gateway, presence capacity was enforced, and the admitted visitor downloaded
+an asset whose SHA-256 matched. A fourth ticket used a local signed WorldID
+resolver record to reach the owner gateway. Its optional remote-host mode now
+limits unauthenticated probing to signed route metadata; that remote branch was
+not enabled in this run. This is local integration evidence; it does not prove
+a live Flip7 connection, a selected ZeroTier route on Flip7, or rendered
+gameplay.
