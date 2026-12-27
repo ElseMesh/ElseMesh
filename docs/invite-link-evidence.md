@@ -576,3 +576,18 @@ case confirms that dynamic-region validation identifies the specific invalid
 HTTP status while continuing to reject the response. This is a local protocol
 test; it does not reproduce the earlier live-world error or establish that the
 Flip7 route is ready.
+
+At 2026-12-27 19:22 UTC, Flip7 reported the `modest_henry` ZeroTier network
+connected with address `192.168.194.7/24`. Its observed public egress matched
+Pi3 at `82.1.79.142`. Android denied the Termux shell permission to read the
+kernel route table, so the route table itself was not observed; matching
+egress is the evidence that Flip7's public request exited through Pi3. The
+Tailscale Funnel `https://hpenvy.fossa-walleye.ts.net` returned HTTP 200 for
+`/healthz` from Flip7, and its signed node record advertised the same WorldID
+as the invite service. The old Quick Tunnel hostname no longer resolved.
+
+A new Player 7 bearer invite was then generated with the public Funnel as its
+only route; it contains no private ZeroTier locator. Its secret is not stored
+in this document. The invite store confirmed it is valid and unclaimed through
+2026-12-28 19:19:31 UTC. This is a preflight only: browser redemption, manifest
+delivery, scene loading, and rendered gameplay still need the Flip7 check.
