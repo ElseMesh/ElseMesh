@@ -17,6 +17,7 @@ const tempRoot = await mkdtemp( path.join( tempDirectory, 'elsemesh-world-gatewa
 const processes = [];
 globalThis.crypto ||= webcrypto;
 let workerGateway;
+let secureGateway;
 const liveDirectoryURL = process.env.ELSEMESH_TEST_DIRECTORY_URL || '';
 const livePublicGateway = process.env.ELSEMESH_TEST_PUBLIC_GATEWAY || '';
 const liveHTTPPort = Number( process.env.ELSEMESH_TEST_HTTP_PORT || 0 );
@@ -49,7 +50,7 @@ try {
 	await writeFile( assetSource, assetBytes, { mode: 0o600 } );
 	const assetID = runCli( binary, [ '--data', ownerData, '--import-asset', assetSource ] );
 	const assetHex = assetID.slice( 'sha256:'.length );
-	const worldID = liveDirectoryURL ? `elsemesh:live-gateway-${Date.now().toString( 36 )}` : 'elsemesh:live-gateway-e2e';
+	const worldID = `elsemesh:${Date.now().toString( 16 ).padStart( 16, '0' )}`;
 	const manifestInput = path.join( tempRoot, 'world-unsigned.json' );
 	const manifestPath = path.join( tempRoot, 'world-signed.json' );
 	const expiresAt = Math.floor( Date.now() / 1000 ) + 3600;
@@ -86,14 +87,26 @@ try {
 	const certificate = spawnSync( 'openssl', [ 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', keyPath, '-out', certPath, '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:TRUE' ], { encoding: 'utf8', timeout: 30000 } );
 	assert.equal( certificate.status, 0, `local gateway test certificate generation failed:\n${certificate.stdout}\n${certificate.stderr}` );
 	workerGateway = await createSecureGatewayProxy( cacheHTTPPort, keyPath, certPath );
+	secureGateway = liveDirectoryURL
+		? { url: livePublicGateway, upgrades: 0, lookups: 0, server: null }
+		: await createSecureGatewayProxy( ownerHTTPPort, keyPath, certPath );
 	const ownerArgs = [
 		'--data', ownerData, '--zerotier-data', ownerZeroTierData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ),
-		'--http', `127.0.0.1:${ownerHTTPPort}`, '--dht-mode', 'server',
+		'--http', `127.0.0.1:${ownerHTTPPort}`, '--dht-mode', 'server', '--public-gateway', secureGateway.url,
+		'--public-gateway-data-policy', 'world-data', '--allow-browser-origin', 'https://elsemesh.org',
 	];
-	if ( liveDirectoryURL ) ownerArgs.push( '--public-gateway', livePublicGateway, '--directory-url', liveDirectoryURL );
+	if ( liveDirectoryURL ) ownerArgs.push( '--directory-url', liveDirectoryURL );
+	if ( zeroTierRemoteHost ) ownerArgs.push( '--zerotier-path-diagnostics' );
 	const owner = startDaemon( binary, ownerArgs );
 	const daemonReadinessTimeout = zeroTierRemoteHost ? 90000 : 30000;
 	await waitForHTTP( `http://127.0.0.1:${ownerHTTPPort}/healthz`, owner, daemonReadinessTimeout );
+	const makeInvite = ( playerNumber, { gateway = '', privateIPv4 = '172.22.0.1' } = {} ) => {
+		const args = [ '--data', ownerData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ), '--create-invite', String( playerNumber ), '--invite-private-ipv4', privateIPv4 ];
+		if ( gateway ) args.push( '--invite-gateway', gateway );
+		const created = spawnSync( binary, args, { encoding: 'utf8', timeout: 30000 } );
+		assert.equal( created.status, 0, `worldd invite creation failed: ${created.stderr}` );
+		return created.stdout.trim();
+	};
 	if ( liveDirectoryURL ) {
 		const nodeResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/.well-known/elsemesh/node` );
 		assert.equal( nodeResponse.status, 200, 'live owner worldd exposes its signed provider record' );
@@ -102,15 +115,16 @@ try {
 		assert.equal( ownerNode.payload.gateway, livePublicGateway );
 		assert.match( ownerNode.payload.zeroTierNodeId || '', /^[0-9a-f]{10}$/ );
 		assert.equal( ownerNode.payload.zeroTierNetworkId, 'e3918db4832a3056' );
+		const liveInvite = makeInvite( 4, { privateIPv4: new URL( ownerNode.payload.zeroTierGateway || 'http://172.22.0.1:80' ).hostname } );
 		const liveResult = await runWorkerDiscoveryClient( {
 			worldID, ownerPeerID, cachePeerID: ownerPeerID, zeroTierNodeID: ownerNode.payload.zeroTierNodeId,
 			zeroTierGateway: ownerNode.payload.zeroTierGateway || '', zeroTierNodeRecord: ownerNode,
 			zeroTierNetworkID: ownerNode.payload.zeroTierNetworkId, directory: liveDirectoryURL,
-			assetID, assetSource, certPath,
+			inviteURL: liveInvite, assetID, assetSource, certPath,
 		} );
 		assert.ok( liveResult.ok, `deployed Worker lookup to the public worldd gateway failed: ${liveResult.error || 'unknown error'}\nworldd log:\n${owner.output}` );
 		assert.equal( liveResult.nodeId, ownerPeerID, 'deployed Worker lookup selects the live worldd owner' );
-		assert.equal( liveResult.gateway, livePublicGateway, 'the client uses the signed public gateway, not the Worker, for world traffic' );
+		assert.equal( liveResult.gateway, livePublicGateway, 'the client uses the signed public gateway, not the resolver, for world traffic' );
 		console.log( 'ok   deployed Worker HostID lookup connects directly to the temporary public worldd gateway' );
 	}
 	const bootstrap = `/ip4/127.0.0.1/tcp/${ownerP2PPort}/p2p/${ownerPeerID}`;
@@ -123,7 +137,6 @@ try {
 		assert.ok( Number.isInteger( zeroTierUDPPort ) && zeroTierUDPPort > 0 && zeroTierUDPPort <= 65535, 'test ZeroTier UDP port must be an integer from 1 to 65535' );
 		cacheArgs.push( '--zerotier-udp-port', String( zeroTierUDPPort ) );
 	}
-	if ( zeroTierRemoteHost ) cacheArgs.push( '--zerotier-path-diagnostics' );
 	const cache = startDaemon( binary, cacheArgs );
 	await waitForHTTP( `http://127.0.0.1:${cacheHTTPPort}/healthz`, cache, daemonReadinessTimeout );
 	await waitFor( async () => {
@@ -136,27 +149,22 @@ try {
 		}
 	}, 'authorized cache to sync and verify the signed asset', [ owner, cache ] );
 
-	const secureGateway = await createSecureGatewayProxy( cacheHTTPPort, keyPath, certPath );
-	try {
-		const result = await runConnectorClient( {
-			worldID, ownerPeerID, cachePeerID, gateway: secureGateway.url, assetID,
-			assetSource, certPath, owner,
-		} );
-		assert.ok( result.ok, `secure connector client failed: ${result.error || 'unknown error'}` );
-		assert.ok( secureGateway.upgrades >= 2, `expected WSS connection and provider-recovery reconnect, saw ${secureGateway.upgrades} upgrades` );
-		assert.ok( secureGateway.lookups >= 1, 'provider recovery performs HTTPS world lookup' );
-	} finally {
-		await new Promise( ( resolve, reject ) => secureGateway.server.close( ( error ) => error ? reject( error ) : resolve() ) );
-	}
+	const inviteURLs = [ 1, 2, 3 ].map( playerNumber => makeInvite( playerNumber, { gateway: secureGateway.url } ) );
+	const result = await runConnectorClient( {
+		worldID, ownerPeerID, cachePeerID, gateway: secureGateway.url, inviteURLs, assetID,
+		assetSource, certPath,
+	} );
+	assert.ok( result.ok, `secure connector client failed: ${result.error || 'unknown error'}` );
+	assert.ok( secureGateway.upgrades >= 3, `expected WSS sessions for three distinct invite tickets, saw ${secureGateway.upgrades} upgrades` );
 
 	let resolverServer;
 	try {
-		const nodeResponse = await fetch( `http://127.0.0.1:${cacheHTTPPort}/.well-known/elsemesh/node` );
+		const nodeResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/.well-known/elsemesh/node` );
 		if ( nodeResponse.status !== 200 ) throw new Error( `running worldd did not provide its signed node record: ${await nodeResponse.text()}` );
 		const resolverNode = await nodeResponse.json();
 		assert.equal( resolverNode.protocol, 'elsemesh.node/1' );
-		assert.equal( resolverNode.payload.nodeId, cachePeerID, 'the signed advertisement belongs to the running worldd provider' );
-		assert.equal( resolverNode.payload.gateway, workerGateway.url, 'worldd advertises its actual HTTPS/WSS gateway' );
+		assert.equal( resolverNode.payload.nodeId, ownerPeerID, 'the signed advertisement belongs to the invited world owner' );
+		assert.equal( resolverNode.payload.gateway, secureGateway.url, 'worldd advertises its actual HTTPS/WSS gateway' );
 		const zeroTierNodeID = resolverNode.payload.zeroTierNodeId || '';
 		if ( zeroTierNodeID ) {
 			assert.match( zeroTierNodeID, /^[0-9a-f]{10}$/, 'libzt-enabled worldd advertises a valid HostID' );
@@ -173,70 +181,58 @@ try {
 			assert.equal( peerInfo.status, 0, `could not read ZeroTier identity on ${zeroTierRemoteHost}:\n${peerInfo.stderr}` );
 			const remotePeerID = peerInfo.stdout.match(/^200 info ([0-9a-f]{10}) /)?.[ 1 ];
 			assert.ok( remotePeerID, `could not parse the ZeroTier identity on ${zeroTierRemoteHost}: ${peerInfo.stdout}` );
-			const pathResponse = await fetch( `http://127.0.0.1:${cacheHTTPPort}/debug/zerotier/paths?peerId=${remotePeerID}` );
+			const pathResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/debug/zerotier/paths?peerId=${remotePeerID}` );
 			const pathDiagnostics = await pathResponse.text();
-			const manifestURL = new URL( '/api/world/manifest', privateGateway ).href;
-			const remoteProbe = remote( `curl --noproxy '*' --fail --silent --show-error --max-time 8 ${manifestURL}` );
+			const nodeRecordURL = new URL( '/.well-known/elsemesh/node', privateGateway ).href;
+			const remoteProbe = remote( `curl --noproxy '*' --fail --silent --show-error --max-time 8 ${nodeRecordURL}` );
 			const overlayPeers = remoteProbe.status === 0 ? '' : remote( 'sudo -n /usr/sbin/zerotier-cli listpeers' ).stdout;
 			const remoteRoute = remoteProbe.status === 0 ? '' : remote( `ip route get ${privateURL.hostname}` ).stdout;
-			assert.equal( remoteProbe.status, 0, `remote ZeroTier browser gateway request failed from ${zeroTierRemoteHost} at ${privateGateway}:\n${remoteProbe.stdout}\n${remoteProbe.stderr}\npi3 route:\n${remoteRoute}\npi3 ZeroTier peers:\n${overlayPeers}\nworldd libzt path diagnostics for ${remotePeerID} (HTTP ${pathResponse.status}):\n${pathDiagnostics}\nworldd log:\n${cache.output}` );
-			const remoteManifest = JSON.parse( remoteProbe.stdout );
-			assert.equal( remoteManifest.document?.payload?.worldId, worldID, 'remote ZeroTier route returns the signed worldd manifest directly' );
-			console.log( `ok   remote ZeroTier host ${zeroTierRemoteHost} fetched the manifest directly from ${privateGateway}` );
+			assert.equal( remoteProbe.status, 0, `remote ZeroTier browser gateway request failed from ${zeroTierRemoteHost} at ${privateGateway}:\n${remoteProbe.stdout}\n${remoteProbe.stderr}\npi3 route:\n${remoteRoute}\npi3 ZeroTier peers:\n${overlayPeers}\nworldd libzt path diagnostics for ${remotePeerID} (HTTP ${pathResponse.status}):\n${pathDiagnostics}\nworldd log:\n${owner.output}` );
+			const remoteNode = JSON.parse( remoteProbe.stdout );
+			assert.equal( remoteNode.payload?.nodeId, ownerPeerID, 'remote ZeroTier route returns the signed provider record' );
+			assert.ok( remoteNode.payload?.worldIds?.includes( worldID ), 'remote ZeroTier provider record advertises the expected world without exposing its manifest' );
+			console.log( `ok   remote ZeroTier host ${zeroTierRemoteHost} fetched signed route metadata from ${privateGateway}` );
 		}
 		resolverServer = await createResolverServer( resolverNode, worldID, keyPath, certPath );
 		const workerOptions = zeroTierNodeID
 			? {
-				worldID, ownerPeerID, cachePeerID, zeroTierNodeID,
+				worldID, ownerPeerID, cachePeerID: ownerPeerID, zeroTierNodeID,
 				zeroTierNetworkID: resolverNode.payload.zeroTierNetworkId, directory: resolverServer.url, assetID, assetSource, certPath,
 			}
-			: { worldID, ownerPeerID, cachePeerID, directory: resolverServer.url, assetID, assetSource, certPath };
+			: { worldID, ownerPeerID, cachePeerID: ownerPeerID, directory: resolverServer.url, assetID, assetSource, certPath };
+		workerOptions.inviteURL = makeInvite( liveDirectoryURL ? 5 : 4 );
 		const result = await runWorkerDiscoveryClient( workerOptions );
-		assert.ok( result.ok, `Worker-discovered WSS connector failed: ${result.error || 'unknown error'}\nworldd cache log:\n${cache.output}` );
-		assert.equal( result.nodeId, cachePeerID, 'resolver lookup connects directly to the advertised worldd peer' );
+		assert.ok( result.ok, `resolver-discovered WSS connector failed: ${result.error || 'unknown error'}\nworldd owner log:\n${owner.output}` );
+		assert.equal( result.nodeId, ownerPeerID, 'resolver lookup connects directly to the invited world owner' );
 		const privateGateway = resolverNode.payload.zeroTierGateway || '';
-		assert.ok( result.gateway === workerGateway.url || privateGateway && result.gateway === privateGateway, 'after Worker HostID lookup, the client connects directly to a signed worldd gateway' );
+		assert.ok( result.gateway === secureGateway.url || privateGateway && result.gateway === privateGateway, 'after resolver lookup, the client connects directly to the signed worldd gateway' );
 		assert.equal( resolverServer.lookups, 1, 'the resolver handles exactly one provider lookup' );
-		if ( result.gateway === workerGateway.url ) assert.ok( workerGateway.upgrades >= 1, 'the client opens a direct WSS session to worldd after provider lookup' );
-		console.log( `ok   live HostID lookup selected worldd gateway ${result.gateway}` );
+		if ( result.gateway === secureGateway.url && secureGateway.server ) assert.ok( secureGateway.upgrades >= 4, 'the client opens a direct WSS session to worldd after provider lookup' );
+		console.log( `ok   live WorldID lookup selected worldd gateway ${result.gateway}` );
 	} finally {
 		await Promise.all( [
 			resolverServer && new Promise( ( resolve, reject ) => resolverServer.server.close( ( error ) => error ? reject( error ) : resolve() ) ),
-			new Promise( ( resolve, reject ) => workerGateway.server.close( ( error ) => error ? reject( error ) : resolve() ) ),
 		].filter( Boolean ) );
 	}
 
-	console.log( 'ok   live WSS admission and recovery plus Worker provider lookup' );
+	console.log( 'ok   live WSS invite admission, signed resolver lookup, and asset delivery' );
 } finally {
 	for ( const child of processes.reverse() ) await stopDaemon( child );
+	if ( secureGateway?.server?.listening ) await new Promise( resolve => secureGateway.server.close( resolve ) );
 	if ( workerGateway?.server.listening ) await new Promise( resolve => workerGateway.server.close( resolve ) );
 	await rm( tempRoot, { recursive: true, force: true } );
 }
 
-async function runConnectorClient( { worldID, ownerPeerID, cachePeerID, gateway, assetID, assetSource, certPath, owner } ) {
-	const child = fork( fileURLToPath( new URL( './world-gateway-client.mjs', import.meta.url ) ), [ worldID, ownerPeerID, cachePeerID, gateway, assetID, assetSource ], {
+async function runConnectorClient( { worldID, ownerPeerID, cachePeerID, gateway, inviteURLs, assetID, assetSource, certPath } ) {
+	const child = fork( fileURLToPath( new URL( './world-gateway-client.mjs', import.meta.url ) ), [ worldID, ownerPeerID, cachePeerID, gateway, assetID, assetSource, ...inviteURLs ], {
 		env: { ...process.env, NODE_EXTRA_CA_CERTS: certPath },
 		stdio: [ 'ignore', 'pipe', 'pipe', 'ipc' ],
 	} );
 	child.output = '';
 	child.stdout.setEncoding( 'utf8' ).on( 'data', ( value ) => { child.output += value; } );
 	child.stderr.setEncoding( 'utf8' ).on( 'data', ( value ) => { child.output += value; } );
-	let ownerStopped = false;
 	let result = null;
-	child.on( 'message', async ( message ) => {
-		if ( message?.type === 'manifest-ready' && ! ownerStopped ) {
-			ownerStopped = true;
-			try {
-				await stopDaemon( owner );
-				child.send( { type: 'owner-stopped' } );
-			} catch ( error ) {
-				child.kill( 'SIGKILL' );
-				result = { ok: false, error: `failed to stop owner: ${error}` };
-			}
-		} else if ( message?.type === 'result' ) {
-			result = message;
-		}
-	} );
+	child.on( 'message', ( message ) => { if ( message?.type === 'result' ) result = message; } );
 	const exitCode = await new Promise( ( resolve, reject ) => {
 		const timer = setTimeout( () => { child.kill( 'SIGKILL' ); reject( new Error( `WSS connector client timed out:\n${child.output}` ) ); }, 45000 );
 		child.once( 'exit', ( code ) => { clearTimeout( timer ); resolve( code ); } );

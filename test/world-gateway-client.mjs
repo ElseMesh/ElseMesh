@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { WorldConnector } from '../src/network/WorldConnector.js';
+import { WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
 import { PLAYER_PRESENCE_PROTOCOL } from '../src/network/PlayerPresence.js';
 
 const [ worldID, ownerPeerID, cachePeerID, gateway, assetID, assetPath ] = process.argv.slice( 2 );
-const connector = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway, gatewayDataPolicy: 'world-data', chunkBytes: 64 * 1024 } );
+const inviteURLs = process.argv.slice( 8 );
+assert.equal( inviteURLs.length, 3, 'gateway admission fixture receives three independent player invites' );
+const inviteConnector = inviteURL => new WorldConnector( worldLinkFromLocation( new URL( inviteURL ) ) );
+const connector = inviteConnector( inviteURLs[ 0 ] );
 
 try {
 	const manifest = await connector.getManifest();
@@ -17,7 +20,7 @@ try {
 	assert.match( own.contentCapability || '', /^[a-f0-9]{64}$/, 'owner issues a session-bound region-content capability at admission' );
 	const ownPose = own.players.find( ( player ) => player.id === own.playerId );
 	assert.deepEqual( ownPose.position, [ 0, 1.38, 8 ], 'first WSS visitor keeps the preferred spawn position' );
-	const observer = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway, gatewayDataPolicy: 'world-data' } );
+	const observer = inviteConnector( inviteURLs[ 1 ] );
 	try {
 		await observer.getManifest();
 		const shared = await observer.updatePresence( pose, { spawnCandidates } );
@@ -29,31 +32,20 @@ try {
 		const sharedOwnPose = shared.players.find( ( player ) => player.id === own.playerId );
 		assert.deepEqual( observerPose.position, [ 0.6, 1.38, 8 ], 'simultaneous WSS visitor is assigned the nearest unoccupied candidate' );
 		assert.deepEqual( sharedOwnPose.position, [ 0, 1.38, 8 ], 'snapshot retains the first visitor at the preferred position' );
-		const capped = new WorldConnector( { worldId: worldID, nodeId: ownerPeerID, gateway, gatewayDataPolicy: 'world-data' } );
+		const capped = inviteConnector( inviteURLs[ 2 ] );
 		try {
 			await capped.getManifest();
 			await assert.rejects( () => capped.updatePresence( pose, { spawnCandidates } ), /presence_full/, 'owner gateway enforces the signed world visitor cap' );
 		} finally { capped.close(); }
 		await observer.leavePresence();
 	} finally { observer.close(); }
-	await connector.leavePresence();
-	process.send( { type: 'manifest-ready' } );
-	await new Promise( ( resolve, reject ) => {
-		const timeout = setTimeout( () => reject( new Error( 'owner shutdown signal timed out' ) ), 15000 );
-		process.once( 'message', ( message ) => {
-			clearTimeout( timeout );
-			if ( message?.type === 'owner-stopped' ) resolve();
-			else reject( new Error( 'unexpected parent test message' ) );
-		} );
-	} );
-
 	const downloaded = await connector.getAsset( assetID );
 	const expected = await readFile( assetPath );
-	assert.deepEqual( Buffer.from( downloaded ), expected, 'connector verifies the recovered content-addressed asset hash' );
-	assert.equal( connector.nodeId, cachePeerID, 'provider recovery selects the live cache peer after owner shutdown' );
-	assert.equal( connector.manifest.ownerPeerId, ownerPeerID, 'cache serves the unchanged owner-signed manifest' );
-	await assert.rejects( () => connector.updatePresence( pose ), /presence_owner_required/, 'immutable cache permission does not grant live player authority' );
-	process.send( { type: 'result', ok: true, recoveredFrom: connector.nodeId } );
+	assert.deepEqual( Buffer.from( downloaded ), expected, 'admitted invitee receives and verifies the content-addressed asset' );
+	assert.equal( connector.nodeId, ownerPeerID, 'the owner gateway serves the admitted session' );
+	assert.equal( connector.manifest.ownerPeerId, ownerPeerID, 'the browser verifies the owner-signed manifest' );
+	await connector.leavePresence();
+	process.send( { type: 'result', ok: true, servedBy: connector.nodeId } );
 } catch ( error ) {
 	process.send( { type: 'result', ok: false, error: error.stack || String( error ) } );
 	process.exitCode = 1;

@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createWorldInviteURL, WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
+import { WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
 
 const options = JSON.parse( process.argv[ 2 ] );
-const inviteURL = createWorldInviteURL( {
-	pageURL: 'https://elsemesh.org/',
-	worldId: options.worldID,
-	privateGateway: options.zeroTierGateway || 'http://172.22.0.1:42901',
-	zeroTierNodeRecord: options.zeroTierNodeRecord || null,
-	directory: options.directory,
-} );
-const route = worldLinkFromLocation( new URL( inviteURL ) );
+globalThis.ELSEMESH_CONFIG = { ...( globalThis.ELSEMESH_CONFIG || {} ), worldResolver: options.directory };
+const route = worldLinkFromLocation( new URL( options.inviteURL ) );
 const connector = new WorldConnector( { ...route, chunkBytes: 64 * 1024 } );
 
 try {
