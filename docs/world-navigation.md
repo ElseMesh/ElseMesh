@@ -34,8 +34,11 @@ The map canvas covers the supplied world-space X/Z bounds. `position` and each
 marker position use the same world coordinates. `forward` controls map rotation;
 the widget normalizes it. A label's `(x, z)` is a compass direction vector, so a
 world can supply only north or all four cardinal labels. Marker `icon` accepts
-the world's inline SVG; `label` is a text alternative. Markers may also set
-`hidden` and `highlighted`. Each overlay point draws a pulsing ring.
+an inline SVG containing only basic shape elements and presentation attributes;
+scripts, foreign elements, event handlers, styles, and external references are
+discarded. Marker colors accept only CSS color values without functions that
+reference external content. `label` is the safe text fallback. Markers may also
+set `hidden` and `highlighted`. Each overlay point draws a pulsing ring.
 
 Worlds own how they create the map and decide what it means. For example,
 Tidewater bakes terrain, water depth, paths, and its pier into a canvas, then

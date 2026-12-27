@@ -24,6 +24,62 @@ const CSS = `
 @media (prefers-reduced-motion:reduce) { .em-world-nav-marker.is-hot > i,.em-world-nav-ring { animation:none; } }
 `;
 
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const SVG_ELEMENTS = new Set( [ 'svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon' ] );
+const SVG_ATTRIBUTES = new Set( [
+	'viewBox', 'preserveAspectRatio', 'd', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'width', 'height',
+	'x1', 'x2', 'y1', 'y2', 'points', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width',
+	'stroke-linecap', 'stroke-linejoin', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'transform',
+] );
+const SAFE_SVG_VALUE = /^[A-Za-z0-9#.,+()\-/%\s]*$/;
+const SAFE_MARKER_COLOR = /^(?:#[0-9a-f]{3,8}|(?:transparent|currentColor|[a-z]{1,24})|rgba?\([\d.,%+\-\s]+\)|hsla?\([\d.,%+\-\s]+\))$/i;
+
+function safeSVGAttribute( name, value ) {
+	if ( ! SVG_ATTRIBUTES.has( name ) || value.length > 2048 || ! SAFE_SVG_VALUE.test( value ) || /url\s*\(/i.test( value ) ) return false;
+	if ( name === 'fill' || name === 'stroke' ) return /^(?:none|currentColor|#[0-9a-f]{3,8}|[a-z]{1,24}|rgba?\([\d.,%+\-\s]+\))$/i.test( value.trim() );
+	return true;
+}
+
+function cloneSafeSVGNode( source, depth = 0, budget = { count: 0 } ) {
+	if ( depth > 8 || ++ budget.count > 128 || source?.nodeType !== 1 || source.namespaceURI !== SVG_NAMESPACE || ! SVG_ELEMENTS.has( source.localName ) ) return null;
+	const clone = document.createElementNS( SVG_NAMESPACE, source.localName );
+	for ( const attribute of source.attributes ) {
+		if ( safeSVGAttribute( attribute.name, attribute.value ) ) clone.setAttribute( attribute.name, attribute.value );
+	}
+	for ( const child of source.childNodes ) {
+		if ( child.nodeType !== 1 ) continue;
+		const safeChild = cloneSafeSVGNode( child, depth + 1, budget );
+		if ( safeChild ) clone.append( safeChild );
+	}
+	return clone;
+}
+
+function markerSVG( value ) {
+	if ( typeof value !== 'string' || value.length > 16 * 1024 || ! /^\s*<svg(?:\s|>)/i.test( value ) || /<!\s*(?:DOCTYPE|ENTITY)/i.test( value ) || typeof DOMParser !== 'function' ) return null;
+	try {
+		const parsed = new DOMParser().parseFromString( value, 'image/svg+xml' );
+		const root = parsed.documentElement;
+		if ( ! root || root.localName !== 'svg' || root.namespaceURI !== SVG_NAMESPACE ) return null;
+		const svg = cloneSafeSVGNode( root );
+		if ( ! svg ) return null;
+		svg.setAttribute( 'aria-hidden', 'true' );
+		svg.setAttribute( 'focusable', 'false' );
+		return svg;
+	} catch { return null; }
+}
+
+function renderMarkerIcon( target, icon, label ) {
+	const svg = markerSVG( icon );
+	target.replaceChildren();
+	if ( svg ) target.append( svg );
+	else target.textContent = typeof icon === 'string' && ! /^\s*</.test( icon ) ? icon : String( label ?? '' );
+}
+
+function safeMarkerColor( value ) {
+	const color = String( value ?? '' ).trim();
+	return color.length <= 64 && SAFE_MARKER_COLOR.test( color ) ? color : '#f2efe6';
+}
+
 export class WorldNavigator {
 	constructor( parent, { labels = [ { text: 'N', x: 0, z: -1 } ], radius = 110 } = {} ) {
 		if ( ! parent?.append ) throw new Error( 'WorldNavigator requires a DOM parent' );
@@ -60,8 +116,8 @@ export class WorldNavigator {
 		for ( const marker of markers ) {
 			if ( ! marker?.id || ! marker.position ) continue; keep.add( marker.id ); let entry = this.markers.get( marker.id );
 			if ( ! entry ) { const el = document.createElement( 'div' ); el.className = 'em-world-nav-marker'; el.innerHTML = '<b></b><i></i>'; this.marks.append( el ); entry = { el, arrow: el.firstChild, icon: el.lastChild }; this.markers.set( marker.id, entry ); }
-			const icon = marker.icon ?? marker.label ?? '', color = marker.color ?? '#f2efe6', hidden = !!marker.hidden;
-			if ( entry.iconValue !== icon ) { entry.icon.innerHTML = icon; entry.iconValue = icon; }
+			const icon = marker.icon ?? marker.label ?? '', color = safeMarkerColor( marker.color ), hidden = !!marker.hidden;
+			if ( entry.iconValue !== icon ) { renderMarkerIcon( entry.icon, icon, marker.label ); entry.iconValue = icon; }
 			if ( entry.color !== color ) { entry.el.style.setProperty( '--em-nav-marker-color', color ); entry.color = color; }
 			if ( entry.hidden !== hidden ) { entry.el.hidden = hidden; entry.hidden = hidden; }
 			entry.el.classList.toggle( 'is-hot', !!marker.highlighted ); if ( marker.hidden ) continue;
