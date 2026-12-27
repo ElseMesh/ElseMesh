@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { deriveBoundaryLoops, loopPreviewQuality, makeInsetCoreGeometry, makeLoopPreviewGeometry, matchAuditHoleToLoop, nearestPointOnLoop, resolveMarkerAnchor } from '../review-ui/review-repair-preview.mjs';
+import { deriveBoundaryLoops, geometrySurfaceAreaM2, loopPreviewQuality, makeCurvaturePatchPreviewGeometry, makeInsetCoreGeometry, makeLoopPreviewGeometry, matchAuditHoleToLoop, nearestPointOnLoop, resolveMarkerAnchor, validatePatchPreviewGeometry } from '../review-ui/review-repair-preview.mjs';
 import { sourceForwardQuaternion } from '../review-ui/review-geometry.mjs';
 
 function plane(points, indices) {
@@ -71,6 +71,33 @@ test('loop geometry is a preview-only planar closure, suitable for bottom-cap sc
   assert.ok(geometry);
   assert.equal(geometry.attributes.position.count, 4);
   assert.match('planar approximation; final repair needs importer rebake', /planar approximation/);
+});
+
+test('patch preview safety rejects collapsed/near-zero surfaces relative to the audited hole area',()=>{
+  const collapsed=new THREE.BufferGeometry();collapsed.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,0,0,0,0,0,0],3));collapsed.setIndex([0,1,2]);
+  assert.equal(geometrySurfaceAreaM2(collapsed),0);
+  const result=validatePatchPreviewGeometry([collapsed],{id:'synthetic-hole',areaM2:0.0001,diameterM:0.02});
+  assert.equal(result.safe,false);assert.equal(result.coverage,0);assert.match(result.reason,/effectively zero/);assert.match(result.reason,/0\.00%/);
+  const tiny=new THREE.BufferGeometry();tiny.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,0.0001,0,0,0,0.0001,0],3));tiny.setIndex([0,1,2]);
+  assert.equal(validatePatchPreviewGeometry([tiny],{areaM2:0.0001}).safe,false,'nonzero but sub-threshold area is still rejected');
+  assert.match(validatePatchPreviewGeometry([null],{areaM2:0.0001}).reason,/could not be triangulated/);
+  const loop={points:square.map(point=>new THREE.Vector3(...point)),center:new THREE.Vector3(),normal:new THREE.Vector3(0,1,0),areaM2:1,diameterM:Math.SQRT2};
+  const visiblePatch=makeCurvaturePatchPreviewGeometry(loop);
+  const visibleAssessment=validatePatchPreviewGeometry([visiblePatch],{areaM2:1});
+  assert.equal(visibleAssessment.safe,true,'ordinary area-covering patch previews remain available');
+  assert.ok(visibleAssessment.coverage>=0.1);
+});
+
+test('Sleeper LOD1 hole 0047 patch is rejected for collapsed area and nearby separate sheet',()=>{
+  const hole={id:'lod1-target-hole-0047',areaM2:0.000115967,diameterM:0.018982,nearbySeparateComponent:true,nearbyComponentDistanceM:0.016113};
+  const degenerate=new THREE.BufferGeometry();degenerate.setAttribute('position',new THREE.Float32BufferAttribute([0.111882,0.633256,1.095444,0.111882,0.633256,1.095444,0.111882,0.633256,1.095444],3));degenerate.setIndex([0,1,2]);
+  const assessment=validatePatchPreviewGeometry([degenerate],hole);
+  assert.equal(assessment.safe,false);assert.equal(assessment.targetAreaM2,hole.areaM2);assert.equal(assessment.coverage,0);
+  assert.match(assessment.reason,/effectively zero/);assert.match(assessment.reason,/nearby separate sheet is only 0\.0161 m/);
+  const visibleTriangle=new THREE.BufferGeometry();visibleTriangle.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,0.02,0,0,0,0.02,0],3));visibleTriangle.setIndex([0,1,2]);
+  const separateSheetAssessment=validatePatchPreviewGeometry([visibleTriangle],hole);
+  assert.equal(separateSheetAssessment.safe,false,'adequate preview area does not override ambiguous loop identity beside a separate sheet');
+  assert.ok(separateSheetAssessment.coverage>0.1);
 });
 
 test('curved or crossing loops are suppressed instead of suggesting a misleading cap', () => {

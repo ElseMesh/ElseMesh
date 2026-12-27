@@ -127,6 +127,47 @@ export function makeCurvaturePatchPreviewGeometry(loop, { offset = 0.004 } = {})
   return geometry;
 }
 
+/** Reject patch candidates that collapse, are too small to represent the
+ * audited opening, overfill it, or sit beside an explicitly separate sheet. */
+export function validatePatchPreviewGeometry(geometries, hole, { minAreaCoverage = 0.1, maxAreaCoverage = 4, minAreaM2 = 1e-10 } = {}) {
+  const list = Array.isArray(geometries) ? geometries : [geometries], usable = list.filter(Boolean);
+  const missingGeometry = list.some(geometry => !geometry);
+  const triangleAreas = usable.map(geometrySurfaceAreaM2);
+  const areaM2 = triangleAreas.reduce((sum, area) => sum + area, 0);
+  const targetAreaM2 = Number(hole?.areaM2) > 0 ? Number(hole.areaM2) : null;
+  const coverage = targetAreaM2 ? areaM2 / targetAreaM2 : null;
+  const reasons = [];
+  if (!usable.length || triangleAreas.some(area => !Number.isFinite(area))) reasons.push('candidate has no finite triangles');
+  if (missingGeometry) reasons.push('one or more candidate lobe surfaces could not be triangulated');
+  if (areaM2 < minAreaM2) reasons.push(`candidate surface area is effectively zero (${areaM2.toExponential(2)} m²)`);
+  if (targetAreaM2 && coverage < minAreaCoverage) reasons.push(`candidate covers only ${(coverage * 100).toFixed(2)}% of audited hole area ${targetAreaM2.toFixed(8)} m²`);
+  if (targetAreaM2 && coverage > maxAreaCoverage) reasons.push(`candidate is ${(coverage * 100).toFixed(0)}% of audited hole area and may overfill`);
+  if (hole?.nearbySeparateComponent === true) {
+    const distance = Number(hole.nearbyComponentDistanceM), diameter = Number(hole.diameterM);
+    reasons.push(Number.isFinite(distance)
+      ? `nearby separate sheet is only ${distance.toFixed(4)} m from this ${Number.isFinite(diameter) ? `${diameter.toFixed(4)} m` : 'small'} boundary; loop identity is ambiguous`
+      : 'audit flags a nearby separate sheet; loop identity is ambiguous');
+  }
+  return { safe: reasons.length === 0, areaM2, targetAreaM2, coverage, triangleCount: triangleAreas.reduce((sum, area, index) => sum + Math.floor(usable[index].index?.count ? usable[index].index.count / 3 : (usable[index].attributes?.position?.count ?? 0) / 3), 0), reasons, reason: reasons.join('; ') || 'candidate area and loop identity pass preview gates' };
+}
+
+export function geometrySurfaceAreaM2(geometry) {
+  const positions = geometry?.attributes?.position, index = geometry?.index;
+  if (!positions) return NaN;
+  const count = index?.count ?? positions.count;
+  if (count < 3 || count % 3 !== 0) return NaN;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  let area = 0;
+  for (let i = 0; i < count; i += 3) {
+    a.fromBufferAttribute(positions, index ? index.getX(i) : i);
+    b.fromBufferAttribute(positions, index ? index.getX(i + 1) : i + 1);
+    c.fromBufferAttribute(positions, index ? index.getX(i + 2) : i + 2);
+    if (![a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z].every(Number.isFinite)) return NaN;
+    area += b.clone().sub(a).cross(c.clone().sub(a)).length() * 0.5;
+  }
+  return area;
+}
+
 /** Small, boundary-shaped inset core preview. It blocks an opening from inside
  * without creating an opaque oversized sphere over nearby forms. */
 export function makeInsetCoreGeometry(loop, { scale = 0.68, insetM = 0.025 } = {}) {

@@ -90,6 +90,11 @@ server's startup `--allow-root` or `--package` scope.
   not fitted repair geometry. Unmatched findings remain annotation-only. The
   opacity control and preview toggle compare against the same camera. Previews
   do not alter the GLB, decisions, or audit.
+- Before displaying a patch, the reviewer measures its generated triangle area.
+  It rejects empty or near-zero surfaces below 10% of the audited hole area,
+  surfaces above four times that area, and findings whose audit flags a nearby
+  separate sheet. The viewport says why a patch is unavailable; topology area
+  delta alone is not treated as proof that a visible patch was generated.
 - Keyboard previous/next, action shortcuts, preview toggle, presets, undo/reset,
   local autosave, decision import/export, and progress counts.
 

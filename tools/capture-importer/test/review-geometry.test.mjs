@@ -167,6 +167,7 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(app,/note:\$\('note'\)\.value/);
   assert.match(app,/Saved unsure note · counted as unsure/);
   assert.match(app,/makeCurvaturePatchPreviewGeometry/);
+  assert.match(app,/validatePatchPreviewGeometry/,'patch previews pass the relative-area and nearby-sheet safety gate');
   assert.match(app,/makeInsetCoreGeometry/);
   assert.match(app,/untangleBoundaryLoop/);
   assert.match(app,/validateInsetCoreRayCoverage/);
