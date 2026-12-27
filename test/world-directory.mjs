@@ -290,7 +290,7 @@ try {
 	const resolverInviteConnector = new WorldConnector( resolverInvite );
 	await resolverInviteConnector.getManifest();
 	assert.equal( resolverInviteConnector.nodeId, second.peerId, 'the direct locator selects the matching signed world provider' );
-	assert.equal( resolverInviteConnector.gateway, 'http://172.22.20.4:43127', 'the invite's private ZeroTier route is attempted before any public provider' );
+	assert.equal( resolverInviteConnector.gateway, 'http://172.22.20.4:43127', "the invite's private ZeroTier route is attempted before any public provider" );
 	assert.equal( resolverInviteConnector.gatewayDataPolicy, 'world-data', 'the direct ZeroTier route carries world data' );
 	assert.equal( zeroTierLookups, zeroTierLookupsBeforeInvite, 'WorldID invite resolution does not require the ZeroTier HostID endpoint' );
 	assert.equal( directNodeRecordRequests, directNodeRecordRequestsBeforeInvite + 1, 'the client verifies the direct private address before sending the invite credential' );
