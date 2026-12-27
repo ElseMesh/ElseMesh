@@ -367,10 +367,15 @@ try {
 	inviteGatewayNodeRecord = previousGatewayNodeRecord;
 	manifest = previousManifest;
 	authorityLease = previousAuthorityLease;
-	assert.throws( () => new WorldConnector( {
+	const privateRouteWithoutCachedRecord = new WorldConnector( {
 		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
 		zeroTierGateway: 'http://172.22.20.4:43127', directory: 'https://thruhold.org',
-	} ), /signed node record/, 'direct gateway use requires a signed route record' );
+	} );
+	const nodeRecordRequestsBeforeDirectRoute = directNodeRecordRequests;
+	await privateRouteWithoutCachedRecord.getManifest();
+	assert.equal( directNodeRecordRequests, nodeRecordRequestsBeforeDirectRoute + 1, 'an embedded private locator fetches and verifies the signed node record before use' );
+	assert.equal( privateRouteWithoutCachedRecord.gateway, 'http://172.22.20.4:43127', 'a valid signed node record authorizes the direct private locator' );
+	privateRouteWithoutCachedRecord.close();
 	const unsignedPrivateIPRecord = { ...zeroTierProvider, payload: { ...zeroTierProvider.payload, zeroTierGateway: 'http://172.22.20.99:43127' } };
 	const attemptsBeforeTamperedRecord = directGatewayAttempts.length;
 	const tamperedPrivateRoute = new WorldConnector( {
