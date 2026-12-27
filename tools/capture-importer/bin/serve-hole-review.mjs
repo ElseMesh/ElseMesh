@@ -64,7 +64,7 @@ export function parseArgs(argv) {
   if ((result.glbPath || result.sourceGlbPath) && !result.auditPath) throw new Error('--glb/--source-glb and --audit must be supplied together');
   if (result.auditPath && !result.glbPath && !result.sourceGlbPath) throw new Error('--audit requires --glb or --source-glb');
   if (result.glbPath && result.sourceGlbPath) throw new Error('Use either --glb or --source-glb');
-  if (result.packagePath && (result.glbPath || result.sourceGlbPath)) throw new Error('Use either --package or explicit GLB/source files, not both');
+  if (result.packagePath && result.glbPath) throw new Error('Use either --package or explicit --glb files, not both');
   if (result.sourceGlbPath && !result.auditPath) throw new Error('--source-glb requires --audit from a read-only source mesh audit');
   if (result.sourceGlbPath && !Number.isFinite(result.intendedHeightM)) throw new Error('--source-glb requires --height in metres');
   if (result.sourceGlbPath && !result.sourceForward) throw new Error('--source-glb requires explicit --source-forward; orientation is never guessed');
@@ -77,7 +77,7 @@ export function parseArgs(argv) {
 }
 
 export const HELP = `Usage:
-  npm run review:holes -- [--package DIR] [--lod 0|1|2|3]
+  npm run review:holes -- [--package DIR] [--lod 0|1|2|3] [--source-glb FILE.glb --audit SOURCE-AUDIT.json --height METRES --source-forward AXIS --forward AXIS]
   npm run review:holes -- --glb FILE.glb --audit FILE.json
   npm run review:holes -- --source-glb FILE.glb --audit SOURCE-AUDIT.json --height 4 --source-forward +z --forward -x
   npm run review:holes -- --allow-root DIR [--port 4177]
@@ -86,12 +86,12 @@ Sleeper examples:
   npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1
   npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 0
   blender --background --python tools/blender/audit_capture_mesh.py -- --input /home/rebroad/Downloads/sleeper_textured_mesh_glb.glb --height 4 --report /home/rebroad/elsemesh-objects/sleeper-source-review/source-audit.json --audit-only --include-boundary-points
-  npm run review:holes -- --source-glb /home/rebroad/Downloads/sleeper_textured_mesh_glb.glb --audit /home/rebroad/elsemesh-objects/sleeper-source-review/source-audit.json --height 4 --source-forward -x --forward -x
+  npm run review:holes -- --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1 --source-glb /home/rebroad/Downloads/sleeper_textured_mesh_glb.glb --audit /home/rebroad/elsemesh-objects/sleeper-source-review/source-audit.json --height 4 --source-forward -x --forward -x
 
 Only loopback is served. Package paths and URL-selected files must be inside
 --allow-root; --package authorizes that exact package directory. Explicit
 --glb/--audit files are individually allowlisted. URL forms:
-  /?package=/allowed/package&lod=1
+  /?package=/allowed/package&lod=1 (or lod=source when configured)
   /?glb=/allowed/lod1.glb&audit=/allowed/lod1-audit.json
 `;
 
@@ -141,7 +141,9 @@ export async function makeConfig(options = {}) {
     explicitFiles.set('glb', sourceGlbPath);
   }
   const decisionDir = resolve(options.decisionDir ?? defaultDecisionDir());
-  return { allowRoots, explicitFiles, packagePath, sourceGlbPath, intendedHeightM: options.intendedHeightM ?? null,
+  const sourceAuditPath = sourceGlbPath && options.auditPath ? await real(options.auditPath) : null;
+  if (sourceAuditPath && extname(sourceAuditPath).toLowerCase() !== '.json') throw new Error('--audit must be a JSON file');
+  return { allowRoots, explicitFiles, packagePath, sourceGlbPath, sourceAuditPath, intendedHeightM: options.intendedHeightM ?? null,
     sourceForward: options.sourceForward ?? '+z', targetForward: options.targetForward ?? '-x', decisionDir,
     lod: options.lod ?? 1, buildHash: resolveBuildHash(), buildDirty: resolveBuildDirty(), sessions: new Map(), decisionLocks: new Map() };
 }
@@ -156,6 +158,10 @@ async function authorizedTarget(path, config, exactKind = null) {
 }
 
 async function resolvePackage(packagePath, lod, config) {
+  if (lod === 'source') {
+    if (!config.sourceGlbPath || !config.sourceAuditPath) throw new Error('Canonical source review is not configured on this server.');
+    return resolveExplicit(config.sourceGlbPath, config.sourceAuditPath, null, config);
+  }
   const root = await real(packagePath);
   if (!config.allowRoots.some(allowed => inside(allowed, root))) throw new Error('package path is outside the configured allowlist');
   const info = await stat(root);
@@ -177,7 +183,7 @@ async function resolvePackage(packagePath, lod, config) {
   validateAudit(audit);
   const sessionId = randomUUID();
   config.sessions.set(sessionId, { glbPath, auditBytes, auditName: Buffer.isBuffer(auditPath) ? `lod${lod}-embedded-audit.json` : basename(auditPath), objectId: manifest.id ?? manifest.title ?? basename(root), lod, scopeType: 'package', scopeKey: root });
-  return sessionResponse(sessionId, config.sessions.get(sessionId));
+  return sessionResponse(sessionId, config.sessions.get(sessionId), Boolean(config.sourceGlbPath));
 }
 
 async function findAudit(root, lod, config) {
@@ -235,17 +241,17 @@ async function resolveExplicit(glbPath, auditPath, lod, config) {
     scopeType: sourceMode ? 'source-glb' : 'explicit-files', scopeKey: sourceMode ? sourceAssetHash : `${glb}\0${audit}`, sourceAssetHash };
   if (sourceMode) Object.assign(session, { sourceMode: true, intendedHeightM: config.intendedHeightM, sourceForward: config.sourceForward, targetForward: config.targetForward });
   config.sessions.set(sessionId, session);
-  return sessionResponse(sessionId, config.sessions.get(sessionId));
+  return sessionResponse(sessionId, config.sessions.get(sessionId), Boolean(config.sourceGlbPath));
 }
 
 function validateAudit(audit) {
   if (audit?.protocol !== 'elsemesh.capture-mesh-audit/1' || !Array.isArray(audit.objects)) throw new Error('audit must use elsemesh.capture-mesh-audit/1');
 }
-function sessionResponse(id, session) {
+function sessionResponse(id, session, sourceReviewAvailable = false) {
   const auditHash=createHash('sha256').update(session.auditBytes).digest('hex');
   return { sessionId: id, objectId: session.objectId, lod: session.lod, glbName: basename(session.glbPath), auditName: session.auditName, auditHash,
     holeCount: JSON.parse(session.auditBytes).objects.reduce((sum, item) => sum + (item.holes?.length ?? 0), 0), glbUrl: `/api/files/${id}/glb`, auditUrl: `/api/files/${id}/audit`, decisionsUrl: `/api/decisions/${id}`,
-    sourceMode: session.sourceMode ?? false, sourceAssetHash:session.sourceAssetHash??null, intendedHeightM: session.intendedHeightM ?? null, sourceForward: session.sourceForward ?? null, targetForward: session.targetForward ?? null };
+    sourceMode: session.sourceMode ?? false, sourceReviewAvailable, sourceAssetHash:session.sourceAssetHash??null, intendedHeightM: session.intendedHeightM ?? null, sourceForward: session.sourceForward ?? null, targetForward: session.targetForward ?? null };
 }
 
 function auditHash(bytes){return createHash('sha256').update(bytes).digest('hex');}
@@ -291,7 +297,7 @@ export function createReviewServer(config) {
       if (request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'POST') return send(response, 405, 'method not allowed', 'text/plain; charset=utf-8');
       const url = new URL(request.url, 'http://127.0.0.1');
       if (url.pathname.startsWith('/api/')) response.once('finish', () => console.log(`[hole-review] ${request.method} ${url.pathname} -> ${response.statusCode} ${response.holeReviewContentType ?? ''}`));
-      if (url.pathname === '/api/config') return sendJson(response, 200, { configured: Boolean(config.packagePath || config.explicitFiles.size), packagePath: config.packagePath, lod: config.lod, sourceMode: Boolean(config.sourceGlbPath), allowRootCount: config.allowRoots.length });
+      if (url.pathname === '/api/config') return sendJson(response, 200, { configured: Boolean(config.packagePath || config.explicitFiles.size || config.sourceGlbPath), packagePath: config.packagePath, lod: config.lod, sourceMode: Boolean(config.sourceGlbPath && !config.packagePath), sourceReviewAvailable: Boolean(config.sourceGlbPath), allowRootCount: config.allowRoots.length });
       if (url.pathname === '/api/synthetic-fixture') return sendJson(response, 200, createSyntheticAudit());
       if (url.pathname === '/help') return send(response, 200, await readFile(helpPath), 'text/markdown; charset=utf-8');
       if (url.pathname === '/api/resolve') {
@@ -300,14 +306,15 @@ export function createReviewServer(config) {
         const glbPath = url.searchParams.get('glb') || (!hasUrlSelection ? config.explicitFiles.get('glb') : null);
         const auditPath = url.searchParams.get('audit') || (!hasUrlSelection ? config.explicitFiles.get('audit') : null);
         const lodParameter = url.searchParams.get('lod');
-        const lod = Number(lodParameter ?? config.lod);
-        if (!Number.isInteger(lod) || lod < 0 || lod > 3) return sendJson(response, 400, { error: 'lod must be 0, 1, 2, or 3' });
+        const lod = lodParameter === 'source' ? 'source' : Number(lodParameter ?? config.lod);
+        if (lod !== 'source' && (!Number.isInteger(lod) || lod < 0 || lod > 3)) return sendJson(response, 400, { error: 'lod must be source, 0, 1, 2, or 3' });
         if (packagePath && (glbPath || auditPath)) return sendJson(response, 400, { error: 'choose a package or explicit glb/audit pair' });
         if (packagePath) return sendJson(response, 200, await resolvePackage(packagePath, lod, config));
         if (glbPath || auditPath) {
           if (!glbPath || !auditPath) return sendJson(response, 400, { error: 'glb and audit must be supplied together' });
           return sendJson(response, 200, await resolveExplicit(glbPath, auditPath, lodParameter === null ? null : lod, config));
         }
+        if (config.sourceGlbPath && config.sourceAuditPath) return sendJson(response, 200, await resolveExplicit(config.sourceGlbPath, config.sourceAuditPath, null, config));
         return sendJson(response, 400, { error: 'No startup package or files configured. Enter an allowlisted package path or use file controls.' });
       }
       const decisionMatch=url.pathname.match(/^\/api\/decisions\/([0-9a-f-]{36})$/);

@@ -39,6 +39,7 @@ test('CLI parses package, LOD and allow-root and rejects incomplete explicit fil
   });
   assert.throws(() => parseArgs(['--glb', 'one.glb']), /must be supplied together/);
   assert.deepEqual(parseArgs(['--source-glb','raw.glb','--audit','source-audit.json','--height','4','--source-forward','-x','--forward','-x']).sourceForward,'-x');
+  assert.equal(parseArgs(['--package','pkg','--source-glb','raw.glb','--audit','source-audit.json','--height','4','--source-forward','-x']).packagePath,'pkg','package and source review share one server');
   assert.throws(() => parseArgs(['--source-glb','raw.glb','--audit','source-audit.json','--height','4']), /explicit --source-forward/);
   assert.throws(() => parseArgs(['--lod', '4']), /--lod must be/);
 });
@@ -130,6 +131,27 @@ test('source GLB resolver requires and serves canonical source audit regions wit
   assert.equal(response.status,200);assert.equal(meta.sourceMode,true);assert.equal(meta.objectId,'source:raw');assert.equal(meta.lod,'source');assert.equal(meta.intendedHeightM,4);assert.match(meta.sourceAssetHash,/^[a-f0-9]{64}$/);
   assert.equal(Buffer.from(await(await fetch(`${url}${meta.glbUrl}`)).arrayBuffer()).toString(),'RAW-SOURCE-GLB');
   const stored=await(await fetch(`${url}${meta.decisionsUrl}`)).json();assert.equal(stored.decisions.length,0);assert.equal(stored.lod,'source');
+});
+
+test('one package server resolves Source (raw GLB) and LODs through the same selector', async t => {
+  const { url, packageDir, base } = await fixture(t);
+  const glbPath=join(base,'raw.glb'),auditPath=join(base,'source-audit.json');
+  const original=Buffer.from('RAW-SOURCE-GLB');
+  await writeFile(glbPath,original);
+  await writeFile(auditPath,JSON.stringify({protocol:'elsemesh.capture-mesh-audit/1',intendedHeightM:4,sourceReview:{canonicalRegions:true,boundaryPointsIncluded:true},summary:{holeCount:1},objects:[{object:'raw-source',holes:[{id:'raw-source-hole-0001',canonicalSourceRegionId:'source-region-sha256:abc',locationM:[0,0,2],boundaryPointsM:[[0,0,1],[1,0,1],[0,0,2]]}]}]}));
+  const config=await makeConfig({packagePath:packageDir,sourceGlbPath:glbPath,auditPath,intendedHeightM:4,sourceForward:'-x',targetForward:'-x',decisionDir:join(base,'decisions')});
+  const server=createReviewServer(config);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));await rm(base,{recursive:true,force:true});});
+  const unifiedUrl=`http://127.0.0.1:${server.address().port}`;
+  const root=`${unifiedUrl}/api/resolve?${new URLSearchParams({package:packageDir,lod:'1'})}`;
+  const lodResponse=await fetch(root),lodMeta=await lodResponse.json();
+  assert.equal(lodResponse.status,200);assert.equal(lodMeta.lod,1);assert.equal(lodMeta.objectId,'fixture-object');assert.equal(lodMeta.sourceReviewAvailable,true,JSON.stringify(lodMeta));
+  const sourceResponse=await fetch(`${unifiedUrl}/api/resolve?${new URLSearchParams({package:packageDir,lod:'source'})}`),sourceMeta=await sourceResponse.json();
+  assert.equal(sourceResponse.status,200);assert.equal(sourceMeta.sourceMode,true);assert.equal(sourceMeta.sourceReviewAvailable,true);assert.equal(sourceMeta.lod,'source');assert.equal(sourceMeta.objectId,'source:raw');assert.equal(sourceMeta.intendedHeightM,4);
+  assert.match(sourceMeta.sourceAssetHash,/^[a-f0-9]{64}$/);
+  assert.equal(Buffer.from(await(await fetch(`${unifiedUrl}${sourceMeta.glbUrl}`)).arrayBuffer()).toString(),'RAW-SOURCE-GLB');
+  const sourceDecisions=await(await fetch(`${unifiedUrl}${sourceMeta.decisionsUrl}`)).json();assert.equal(sourceDecisions.lod,'source');assert.equal(sourceDecisions.decisions.length,0);
+  assert.deepEqual(await readFile(glbPath),original,'source GLB remains byte-for-byte unchanged');
 });
 
 test('URL-selected package and explicit files are allowlist checked against traversal', async t => {

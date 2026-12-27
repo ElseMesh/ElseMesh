@@ -369,14 +369,22 @@ blender --background --python tools/blender/audit_capture_mesh.py -- \
 ```
 
 Then open that exact raw source and audit in the reviewer. State the source
-forward axis explicitly; the example keeps the established `-x` orientation:
+forward axis explicitly; the example keeps the established `-x` orientation.
+Run the package and source review in one server; the LOD selector contains
+`LOD0`–`LOD3` and `Source (raw GLB)`:
 
 ```sh
 npm run review:holes -- \
+  --package /home/rebroad/elsemesh-objects/sleeper-statue-4m --lod 1 \
   --source-glb /home/rebroad/Downloads/sleeper_textured_mesh_glb.glb \
   --audit /home/rebroad/elsemesh-objects/sleeper-source-review/source-audit.json \
   --height 4 --source-forward -x --forward -x --port 4195
 ```
+
+Choosing `Source (raw GLB)` switches to the source audit and canonical source
+region IDs. Choosing an LOD switches back to that package LOD. The selector
+does not convert or copy source decisions into LOD decisions; each review keeps
+its own package/source identity and audit hash.
 
 The reviewer scales the GLB to the intended height, moves its bottom-centre to
 the origin and applies the explicit forward-axis rotation in memory. The audit
