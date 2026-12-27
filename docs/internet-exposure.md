@@ -187,3 +187,22 @@ These observations verify selected live paths and admission gates, not an
 exhaustive penetration test, high-volume abuse resistance, or Flip7 gameplay.
 The Flip7 SSH endpoint was unavailable during this audit, so the current
 device network and egress route remain unverified.
+
+## Live Funnel admission and Origin recheck (2026-12-27 23:06 UTC)
+
+Read-only checks through the active Funnel returned 200 for `/healthz`, the
+signed node record, `/api/lookup`, and `/api/provider-config`; unauthenticated
+manifest and well-formed asset requests returned 401, `/api/me` returned 401,
+and `GET /api/world/proposals` returned 405. The lookup response for an
+unknown WorldID contained only `worldId` and `providers` (no manifest or
+asset inventory). Provider configuration returned the Google, Facebook, and
+Telegram public client identifiers; no provider secret was present.
+
+For `OPTIONS /api/session`, the configured `https://elsemesh.org` Origin
+received 204 and `https://example.invalid` received 403. With an HTTP/1.1
+WebSocket handshake, the unrelated Origin received 403. The configured Origin
+received 101 Switching Protocols; the probe sent no WebSocket application
+frame and closed after a three-second timeout. The initial HTTP/2 probe was
+not treated as WebSocket evidence because the gateway uses the HTTP/1.1
+Upgrade handshake. These checks cover selected endpoint and Origin behavior,
+not invite redemption, an exhaustive route inventory, or load resistance.
