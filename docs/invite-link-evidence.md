@@ -636,3 +636,14 @@ After issuing that phone invite, the production Linux/amd64 ZeroTier-enabled
 CLI help confirms `--create-invite` requires a `172.22.0.0/16` address and
 encodes the listener port from `--p2p-port`. The installed service was not
 replaced or restarted while the new phone invite was available.
+
+At 2026-12-27 22:57 UTC, the external build tree's
+`node --test test/world-directory.mjs` passed against files byte-identical to
+the source tree. Its invite-route assertions record the attempt order as
+`private-metadata`, `private-gateway`, then (only after the private route is
+made unreachable in the fixture) `directory`, `public-gateway`. This confirms
+the browser tries the invite's embedded ZeroTier IPv4-plus-port locator before
+public gateway or resolver fallback. It is local mocked-route evidence; it
+does not establish that a live browser can reach the invite's private route or
+finish gameplay. The previously issued Player 1 ticket remains valid through
+2026-12-28 22:24:59 UTC; it was not used for a browser test in this run.
