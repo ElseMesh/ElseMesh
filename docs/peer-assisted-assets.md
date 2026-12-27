@@ -1,0 +1,128 @@
+# Peer-assisted immutable asset delivery
+
+## Goal and boundary
+
+Use already cached immutable assets from nearby visitors to reduce downloads
+from `worldd`, a gateway, or a CDN. `worldd` remains authoritative for visitor
+admission, world and portal transitions, asset selection, and selection
+priority. Peer availability is an optional source for an asset that
+`worldd` has already selected for the visitor. A peer must not choose the
+world, reveal an unselected asset inventory, or grant access to a world.
+
+Asset identity remains the existing `sha256:<digest>` plus declared byte
+length. The receiver verifies the complete assembled asset against both values
+before it enters the persistent browser cache or is passed to a decoder. A
+peer's claim, signature, cache index, or transport success is never proof that
+the bytes are correct.
+
+## Delivery policy
+
+The world manifest's private, hybrid, or public static-asset policy controls
+peer delivery too:
+
+- **Private:** both peers need current authorization for this WorldID. The
+  serving peer may offer only the asset IDs selected for the requesting
+  visitor. Authorization ends when the short-lived peer grant expires or the
+  visitor's `worldd` admission expires or is revoked.
+- **Hybrid:** assets explicitly marked for public distribution may be served
+  without an admission grant. All other assets use the private rule.
+- **Public:** static assets may be served to any requester. Manifests, player
+  admission, spatial selection, portal decisions, and live state remain
+  controlled by `worldd`.
+
+An operator's choice to publish content applies equally to CDN and peer
+copies. The peer protocol does not create a separate content classification.
+
+## Discovery and request flow
+
+1. The browser connects to the world using the normal transport order: the
+   invite's direct ElseMesh ZeroTier locator first, then public gateway and
+   other available routes. It completes normal invite or portal admission
+   before requesting any private asset.
+2. `worldd` sends only the selected entry/current-view asset IDs and bounded
+   upcoming assets chosen from player location, nearby portals, importance,
+   and cache capacity. It does not send provider-wide inventories, total
+   region counts, or peer candidate totals to the browser.
+3. An admitted browser may opt in to upload bytes already present in its
+   verified persistent cache. Its cache advertisement is bounded and scoped
+   to this WorldID and active session. Do not use a public tracker or require
+   an ElseMesh-wide peer index.
+4. When a selected asset is missing locally, the browser asks `worldd` for a
+   suitable active peer. `worldd` returns a small bounded candidate list and
+   a transfer grant, or reports no peer. The peer connection uses direct
+   browser WebRTC data channels with existing world signaling. The rendezvous
+   carries setup only; it never relays asset bytes.
+5. The receiver requests bounded chunks by SHA-256 asset ID and byte range.
+   It may resume a partial transfer, but only a complete verified asset can
+   enter the reusable cache. Cancel stale predicted transfers when the
+   visitor moves or a higher-priority current-view asset needs the bandwidth
+   or cache space.
+6. If no peer is available or direct ICE fails, try the next source allowed
+   by the world policy: an opted-in CDN, an authorized direct world provider,
+   an approved `world-data` gateway, or another valid provider route. A
+   control-only gateway never becomes an asset relay. Do not add TURN or
+   another paid relay as a hidden fallback.
+
+Peer asset delivery is a data source after admission; it must not change the
+invite's ZeroTier-first connection-attempt order.
+
+## Authorization and revocation
+
+The current `contentCapability` is an opaque bearer value backed by
+worldd-local state, so another browser cannot independently verify it. Private
+peer transfer therefore needs a short-lived signed grant from an
+owner-authorized world provider. Bind the grant to the WorldID, manifest
+digest, requester browser-key fingerprint, selected asset IDs, serving peer
+identity, transfer limits, and expiry. The requester proves possession of its
+non-extractable browser key when opening the peer channel. Peers verify the
+grant against the signed provider identity already checked by the client and
+reject another world, another requester key, an unlisted asset, or an expired
+grant.
+
+Keep grants short enough to bound revocation delay and never outlive the
+underlying invite, portal, or identity authorization. When `worldd` revokes a
+claim or a portal grant, stop issuing new peer grants and notify active peers
+to close matching transfers. An already issued offline grant cannot be
+revoked instantaneously; expiry bounds that residual window. Publicly
+published hybrid/public assets follow their explicit distribution policy and
+do not depend on private grants.
+
+## Resource and privacy limits
+
+- Upload is opt-in. Show an understandable control and allow visitors to
+  disable upload without losing download access.
+- Cap peer count, concurrent transfers, chunk size, upload rate, and total
+  bytes per session. Enforce backpressure and cancel transfers when the
+  browser is backgrounded or the user's connection is metered.
+- Share only verified cached bytes. Never expose local files, cookies,
+  account tokens, invite tickets, browser storage, arbitrary URLs, or an
+  unrestricted cache index to another peer.
+- Do not use browser-reported addresses or peer IDs as authorization. Bind
+  each transfer to a fresh server grant and browser-key proof.
+- Use content hashes to verify bytes, but do not assume a digest conceals
+  whether a known asset is present. `worldd` should send only the IDs needed
+  for the current selection.
+- Preserve existing browser cache priority and retention rules. Peer data
+  must not evict higher-priority current-view or nearby-portal data merely
+  because it arrived sooner.
+- Keep peer byte counts and failures in the existing bounded connection-path
+  diagnostics without exposing raw network addresses, account identities,
+  asset inventories, or invite values.
+
+## Implementation gates
+
+1. Define and test signed peer-grant encoding, scope, expiry, and key binding.
+2. Add bounded cache advertisements and candidate selection to the existing
+   per-world admission/presence path; do not introduce a global peer index.
+3. Add a direct browser-to-browser WebRTC data-channel protocol with request
+   IDs, bounded ranges, cancellation, and no server byte relay.
+4. Add integrity, wrong-world, wrong-key, unselected-asset, expired-grant,
+   revocation, capacity, and upload-opt-out tests.
+5. Measure source selection and bytes across cold-start and warm-peer cases;
+   confirm CDN/worldd fallback when peers are missing or direct ICE fails.
+6. Verify cache-priority behavior and the complete invite flow on browsers
+   both on and off the shared ElseMesh ZeroTier network.
+
+Implementation has not started. The existing immutable browser cache,
+content-hash checks, worldd-selected asset queue, and direct WebRTC channel are
+reusable foundations, not proof of peer-assisted delivery.
