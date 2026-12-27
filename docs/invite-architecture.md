@@ -1,0 +1,93 @@
+# Invite connection architecture
+
+This diagram separates the public app, discovery, admission, and world-data
+paths. A public gateway or resolver record locates a world; neither one grants
+admission.
+
+```mermaid
+flowchart LR
+    Player[Player browser]
+    Site[elsemesh.org static app and public client config]
+    Ticket[Invite fragment: WorldID, owner pin, bearer, ZeroTier IPv4 and port]
+    ZT[Shared ElseMesh ZeroTier route<br/>direct TCP to worldd]
+    Funnel[Tailscale Funnel or another public HTTPS/WSS gateway]
+    Resolver[World resolver<br/>signed provider route lookup]
+    Worldd[worldd<br/>invite or portal admission<br/>selected manifest, regions, live state]
+    Accountd[optional accountd<br/>world-local verified identities]
+    Providers[Google, Facebook, Telegram]
+    RTC[Direct browser WebRTC data channel]
+    CDN[Optional operator-controlled CDN<br/>hybrid or public assets]
+
+    Player -->|GET app files and config| Site
+    Site -->|HTML, JS, CSS only| Player
+    Player -->|invite URL fragment stays in browser| Ticket
+    Ticket -->|first attempt: embedded private IP and port| ZT
+    ZT -->|signed node record, then admission request| Worldd
+    Player -.->|only if direct ZeroTier route fails| Funnel
+    Funnel -.->|HTTPS/WSS to loopback listener| Worldd
+    Player -.->|only after direct route fails and lookup is needed| Resolver
+    Resolver -.->|signed provider metadata by WorldID; no world data| Player
+    Player -.->|verified resolved provider route| Funnel
+    Worldd -->|same-origin browser API proxy over loopback| Accountd
+    Player -.->|same-origin authentication API through gateway| Worldd
+    Accountd <-->|verify provider credentials| Providers
+    Worldd -->|signaling/setup only| Player
+    Player <-->|direct UDP when ICE succeeds; world data| RTC
+    Worldd -.->|location and importance based selection| Player
+    Player -.->|only when signed policy permits selected assets| CDN
+```
+
+## Connection order
+
+1. The browser loads the static app and public client configuration from
+   `elsemesh.org`. This does not include a world's private manifest, selected
+   regions, or live state.
+2. The browser reads the invite ticket from the URL fragment and removes it
+   from browser history. The ticket contains the persistent WorldID, owner
+   pin, bearer credential, and direct `172.22.0.0/16` IPv4-plus-port locator;
+   it never contains a ZeroTier network ID or NodeID.
+3. The browser fetches and verifies the signed node record at that embedded
+   ZeroTier address, then attempts the direct ZeroTier connection first. A
+   browser must be on the shared ElseMesh ZeroTier network for this route to
+   work.
+4. If the private route fails or local-network access is denied, the browser
+   tries the public gateway carried by the invite, such as a Tailscale Funnel
+   URL. Funnel is public, so `worldd` still checks the invite or accepted
+   portal handoff before returning private data.
+5. If that explicit route is unavailable, the browser may query the configured
+   resolver by WorldID. The resolver returns signed provider route metadata;
+   it carries no invite credential, manifest, assets, or gameplay.
+6. Only after owner and world verification does the browser send the bearer
+   ticket to `worldd`. `worldd` decides admission and returns the manifest and
+   only the regions/assets selected for the visitor's location and nearby
+   portals. It also owns presence and live world state.
+
+The tested invite route order is direct private metadata and gateway first,
+then directory and public provider fallback when the private route fails.
+WebRTC is a direct data path. Setup and signaling may use the selected world
+gateway or a configured rendezvous service; neither one carries WebRTC asset
+bytes.
+
+## Data and identity boundaries
+
+- `worldd` is authoritative for player admission, asset selection, live state,
+  and the world-local player database. A signed route or WorldID is not
+  authorization.
+- `accountd` is optional and separate. When enabled on the world host,
+  `worldd` proxies the browser-facing authentication API to it over loopback.
+  `accountd` verifies provider credentials and returns a world-scoped identity;
+  it does not replace worldd's admission decision.
+- WebRTC carries data directly between browser and `worldd` when ICE succeeds.
+  A gateway can remain `control-only`; an owner may explicitly enable
+  `world-data` if the public HTTPS/WSS gateway is an approved asset path.
+- A CDN is an optional asset source for content the world owner has selected
+  for hybrid or public delivery. CDN bytes are verified by size and SHA-256.
+  The user's Cloudflare account is not part of this design or its testing.
+- A browser with no ElseMesh ZeroTier access naturally falls through to the
+  public gateway. A visitor on another ZeroTier network does not gain access
+  to the private locator merely by having ZeroTier installed.
+
+See [Tailscale Funnel hosting](tailscale-funnel.md),
+[direct WebRTC](browser-direct-webrtc.md), and
+[internet exposure and gateway security](internet-exposure.md) for deployment
+and security details.
