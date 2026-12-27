@@ -135,8 +135,11 @@ export function classifyBoundaryLobes(topology, hole, { action = 'unsure', match
   });
 }
 
-/** Rank preview-only patch choices by audit-area agreement, then offer a
- * conservative winding-only fill and an explicitly broad all-face fill. */
+/**
+ * Rank preview-only patch choices by geometric coverage and safety evidence.
+ * Audit area is deliberately a weak tie-breaker: on a self-intersecting loop,
+ * signed/lobe areas can cancel or undercount the missing surface.
+ */
 export function rankPatchRepairOptions(topology, hole) {
   const faces = topology?.lobes?.filter(lobe => lobe.simple && lobe.areaM2 > 0) ?? [];
   if (!faces.length) return [];
@@ -146,19 +149,48 @@ export function rankPatchRepairOptions(topology, hole) {
     : [...faces].sort((a, b) => b.areaM2 - a.areaM2)[0];
   const nonzero = faces.filter(lobe => lobe.windingNumber !== 0).sort((a, b) => b.areaM2 - a.areaM2);
   const optionDefs = [
-    { id: 'area-matched-face', title: '1 · Most likely: closest area match', lobes: areaFace ? [areaFace] : [], risk: 'Single simple face closest to the audit area; boundary identity/semantics remain uncertain.' },
-    { id: 'winding-lobes', title: '2 · Conservative: nonzero-winding lobes', lobes: nonzero, risk: 'Fills only faces with source-loop winding; tiny lobes may be capture spurs and may not close the opening.' },
-    { id: 'all-simple-faces', title: '3 · Broad: all simple faces', lobes: faces, risk: 'May bridge an exterior channel or overfill the opening; preview only, highest semantic risk.' },
+    { id: 'area-matched-face', label: 'closest area match', lobes: areaFace ? [areaFace] : [], risk: 'One simple face nearest the audit area; area is weak evidence for a self-intersecting loop.' },
+    { id: 'winding-lobes', label: 'conservative lobes', lobes: nonzero, risk: 'Fills only nonzero-winding faces; this can leave part of the opening unsealed.' },
+    { id: 'all-simple-faces', label: 'broad (all simple faces)', lobes: faces, risk: 'Covers every simple face; review carefully for an exterior channel or overfill.' },
   ];
   const seen = new Set();
-  return optionDefs.flatMap(option => {
+  const options = optionDefs.flatMap(option => {
     const lobeIds = option.lobes.map(lobe => lobe.id);
     const key = lobeIds.join('|');
     if (!lobeIds.length || seen.has(key)) return [];
     seen.add(key);
     const areaM2 = option.lobes.reduce((sum, lobe) => sum + lobe.areaM2, 0);
-    return [{ id: option.id, title: option.title, lobeIds, areaM2, targetAreaM2, relativeAreaError: targetAreaM2 ? Math.abs(areaM2 - targetAreaM2) / targetAreaM2 : null, risk: option.risk, previewOnly: true, repairApplicable: false }];
+    const totalAreaM2 = faces.reduce((sum, lobe) => sum + lobe.areaM2, 0);
+    const sourceSegments = new Set(option.lobes.flatMap(lobe => lobe.sourceSegments ?? []));
+    const boundaryCoverage = topology.boundaryPointCount && sourceSegments.size
+      ? Math.min(1, sourceSegments.size / topology.boundaryPointCount)
+      : totalAreaM2 ? Math.min(1, areaM2 / totalAreaM2) : 0;
+    const closureCoverage = totalAreaM2 ? Math.min(1, areaM2 / totalAreaM2) : 0;
+    const zeroWindingAreaM2 = option.lobes.filter(lobe => lobe.windingNumber === 0).reduce((sum, lobe) => sum + lobe.areaM2, 0);
+    const channelBridgeRisk = areaM2 ? zeroWindingAreaM2 / areaM2 : 0;
+    const normalContinuity = Number.isFinite(hole?.normalSpreadDegrees) ? Math.max(0, 1 - hole.normalSpreadDegrees / 180) : 0.65;
+    const planeScale = Math.max(0.01, (hole?.diameterM ?? 1) * 0.1);
+    const curvatureContinuity = Number.isFinite(topology.metrics?.maxPlaneDeviationM)
+      ? Math.max(0, 1 - topology.metrics.maxPlaneDeviationM / planeScale) : 0.65;
+    const continuity = (normalContinuity + curvatureContinuity) / 2;
+    const broadCoverage = totalAreaM2 ? Math.min(1, areaM2 / totalAreaM2) : 0;
+    const silhouettePreservation = Math.max(0, 1 - channelBridgeRisk * 0.5 - Math.max(0, broadCoverage - boundaryCoverage) * 0.25);
+    const relativeAreaError = targetAreaM2 ? Math.abs(areaM2 - targetAreaM2) / targetAreaM2 : null;
+    const areaTieBreak = relativeAreaError === null ? 0.5 : 1 / (1 + relativeAreaError);
+    const score = 0.35 * boundaryCoverage + 0.3 * closureCoverage + 0.17 * continuity + 0.1 * silhouettePreservation + 0.06 * (1 - channelBridgeRisk) + 0.02 * areaTieBreak;
+    return [{ id: option.id, actionValue: `patch-candidate:${option.id}`, label: option.label, lobeIds, areaM2, targetAreaM2, relativeAreaError, boundaryCoverage, closureCoverage, continuity, silhouettePreservation, channelBridgeRisk, score, risk: option.risk, previewOnly: true, repairApplicable: false }];
   });
+  options.sort((a, b) => b.score - a.score || a.relativeAreaError - b.relativeAreaError);
+  return options.map((option, index) => ({
+    ...option,
+    title: `Patch — ${option.label}${index === 0 ? ' · most likely' : ''}`,
+    rank: index + 1,
+  }));
+}
+
+export function parsePatchActionValue(value) {
+  const match = /^patch-candidate:([a-z0-9-]+)$/i.exec(value ?? '');
+  return match ? { action: 'patch', candidateId: match[1] } : { action: value, candidateId: null };
 }
 
 /** Apply an inset core per lobe and report actual triangle-ray coverage. */

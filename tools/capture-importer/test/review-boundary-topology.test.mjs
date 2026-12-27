@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { classifyBoundaryLobes, rankPatchRepairOptions, serializeBoundaryTopologyProvenance, untangleBoundaryLoop, validateInsetCoreRayCoverage } from '../review-ui/review-boundary-topology.mjs';
+import { classifyBoundaryLobes, parsePatchActionValue, rankPatchRepairOptions, serializeBoundaryTopologyProvenance, untangleBoundaryLoop, validateInsetCoreRayCoverage } from '../review-ui/review-boundary-topology.mjs';
 import { makeCurvaturePatchPreviewGeometry, makeInsetCoreGeometry } from '../review-ui/review-repair-preview.mjs';
 
 const figureEightPoints = [[-1,0,-1],[1,0,1],[-1,0,1],[1,0,-1]].map(point => new THREE.Vector3(...point));
@@ -70,21 +70,54 @@ test('occluder action previews simple lobes independently while rejecting uncert
   assert.ok(classes.every(item => item.classification !== 'patch-candidate'), 'low confidence and severe normal spread never promote a patch');
 });
 
-test('patch options rank the closest audit-area lobe first and retain conservative and broad alternatives', () => {
+test('patch options rank coverage and sealing before misleading signed audit area', () => {
   const topology = { lobes: [
-    { id: 'small-a', simple: true, areaM2: .00001, windingNumber: 1 },
-    { id: 'area-match', simple: true, areaM2: .02728, windingNumber: 0 },
-    { id: 'small-b', simple: true, areaM2: .00001, windingNumber: -1 },
-    { id: 'broad-face', simple: true, areaM2: .05408, windingNumber: 0 },
-    { id: 'bad-face', simple: false, areaM2: .0282, windingNumber: 1 },
-  ] };
-  const options = rankPatchRepairOptions(topology, { areaM2: .0282 });
-  assert.equal(options[0].id, 'area-matched-face');
-  assert.deepEqual(options[0].lobeIds, ['area-match']);
-  assert.ok(options[0].relativeAreaError < .04);
-  assert.deepEqual(options[1].lobeIds, ['small-a', 'small-b']);
-  assert.deepEqual(options[2].lobeIds, ['small-a', 'area-match', 'small-b', 'broad-face']);
+    { id: 'small-a', simple: true, areaM2: .003, windingNumber: 1, sourceSegments: [0,1,2,3,4,5,6,7,8,9] },
+    { id: 'area-match', simple: true, areaM2: .0282, windingNumber: 0, sourceSegments: Array.from({length: 80}, (_,i)=>i+10) },
+    { id: 'small-b', simple: true, areaM2: .004, windingNumber: -1, sourceSegments: [90,91,92,93,94,95,96,97,98,99] },
+    { id: 'broad-face', simple: true, areaM2: .02, windingNumber: 0, sourceSegments: Array.from({length: 55}, (_,i)=>i+100) },
+    { id: 'bad-face', simple: false, areaM2: .0282, windingNumber: 1, sourceSegments: [160] },
+  ], boundaryPointCount: 161, metrics: { maxPlaneDeviationM: .002 } };
+  const options = rankPatchRepairOptions(topology, { areaM2: .0282, diameterM: .5752, normalSpreadDegrees: 178.829 });
+  assert.equal(options[0].id, 'all-simple-faces');
+  assert.deepEqual(options[0].lobeIds, ['small-a','area-match','small-b','broad-face']);
+  assert.ok(options[0].boundaryCoverage > options[1].boundaryCoverage);
+  assert.ok(options[0].closureCoverage > options[1].closureCoverage);
+  assert.equal(options.find(option => option.id === 'area-matched-face').relativeAreaError, 0);
   assert.ok(options.every(option => option.previewOnly && !option.repairApplicable));
+  assert.equal(options[0].actionValue, 'patch-candidate:all-simple-faces');
+  assert.equal(options[0].title, 'Patch — broad (all simple faces) · most likely');
+  assert.equal(parsePatchActionValue(options[0].actionValue).candidateId, 'all-simple-faces');
+  assert.equal(parsePatchActionValue('leave').action, 'leave');
+});
+
+test('Sleeper 0028 regression ranks broad all-simple-faces first despite area-match coincidence', async () => {
+  const regression = JSON.parse(await readFile(new URL('./fixtures/sleeper-0028-boundary-review.json', import.meta.url), 'utf8'));
+  const topology = { boundaryPointCount: 155, metrics: { maxPlaneDeviationM: .01 }, lobes: [
+    { id: 'face-a', simple: true, areaM2: .008, windingNumber: 1, sourceSegments: Array.from({length: 38},(_,i)=>i) },
+    { id: 'face-b', simple: true, areaM2: .0282, windingNumber: 0, sourceSegments: Array.from({length: 44},(_,i)=>i+38) },
+    { id: 'face-c', simple: true, areaM2: .007, windingNumber: -1, sourceSegments: Array.from({length: 35},(_,i)=>i+82) },
+    { id: 'face-d', simple: true, areaM2: .006, windingNumber: 0, sourceSegments: Array.from({length: 38},(_,i)=>i+117) },
+  ] };
+  const options = rankPatchRepairOptions(topology, { areaM2: regression.auditMetrics.areaM2, diameterM: regression.auditMetrics.perimeterM / Math.PI, normalSpreadDegrees: regression.auditMetrics.normalSpreadDegrees });
+  assert.equal(options[0].id, 'all-simple-faces');
+  assert.deepEqual(options[0].lobeIds, ['face-a','face-b','face-c','face-d']);
+  assert.equal(options.find(option => option.id === 'area-matched-face').relativeAreaError, 0);
+  assert.ok(options[0].channelBridgeRisk > 0, 'broad choice exposes its possible channel-bridging cost');
+  assert.ok(options[0].score > options.find(option => option.id === 'area-matched-face').score, 'coverage/sealing evidence outweighs exact aggregate-area agreement');
+  assert.equal(options[0].repairApplicable, false);
+});
+
+test('Action menu owns patch candidates and has no separate patch-preview selector', async () => {
+  const html = await readFile(new URL('../review-ui/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../review-ui/app.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /patchOption(Label|Help)?/);
+  assert.match(html, /<select id="action"/);
+  assert.match(app, /syncPatchActionMenu\(patchOptions\)/);
+  assert.match(app, /updatePreview\(\)/);
+  assert.match(app, /patch-candidate:/);
+  assert.doesNotMatch(app, /syncPatchOptionPicker|\$\('patchOption'\)/);
+  assert.match(app, /Boundary coverage .*channel bridge/);
 });
 
 test('simple 0004-style confident loop still produces curvature patch preview; 0028 stays non-patch until evidence passes', async () => {

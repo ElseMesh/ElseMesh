@@ -109,9 +109,10 @@ test('UI has honest marker semantics, ordinary camera presets, marker controls, 
   assert.match(html, /Marker overview \(approx\)/);
   assert.match(html, /Blender X\/Y\/Z \(Z-up\).*glTF X\/Y\/Z \(Y-up\)/);
   for (const id of ['focusButton', 'resetViewButton', 'autoFocus', 'decisionWarning', 'showApproxExtent', 'markerDisplay', 'markerLabels', 'markerTooltip', 'focusBanner', 'previewBanner', 'previewInfo', 'previewTopologyInfo']) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /id="patchOption"/);
+  assert.doesNotMatch(html, /patchOption/);
   assert.match(app, /rankPatchRepairOptions/);
-  assert.match(app, /PATCH OPTION ·/);
+  assert.match(app, /PATCH CANDIDATE ·/);
+  assert.match(app, /syncPatchActionMenu/);
   assert.match(html, /J \/ → next · K \/ ← previous/);
   assert.match(app, /markerRecords\(state\.holes, state\.selected/);
   assert.match(app, /event\.key==='ArrowRight'/);
