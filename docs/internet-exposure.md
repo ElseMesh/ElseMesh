@@ -437,3 +437,23 @@ unauthenticated request for `/api/world/manifest` returned 401. No invite
 credential or asset was requested. This confirms the live record and manifest
 admission gate for these two paths; it is not an admitted invite/asset test or
 an exhaustive comparison of proxy, host firewall, and router configuration.
+
+## Refreshed gateway and host-listener check (2026-12-28)
+
+Read-only checks against the currently active Funnel returned 200 for health
+and signed node metadata, 401 for an unauthenticated manifest request, and
+403 for provider configuration with an unrelated Origin. Funnel status maps
+only `/` to the loopback `worldd` HTTP listener. The `worldd` HTTP gateway,
+embedded ZeroTier listener, `accountd`, and the dynamic-region provider are
+bound to loopback in the host socket inventory; `accountd` and the region
+provider are not directly exposed by Funnel.
+
+The native `inet filter` input chain currently has a `drop` policy. Its
+`worldd-libzt` allowance is limited to the configured ZeroTier UDP port set on
+the Wi-Fi interface. Socket ownership checks also found host-managed
+ZeroTierOne and Squid listeners outside the ElseMesh service. Their existence
+does not establish public reachability: the native input chain has
+interface/address-specific proxy allowances and drops unmatched new traffic.
+No firewall or service state was changed. This check did not probe every
+listener from an independent public host or inspect upstream router/NAT
+configuration, and it did not test an admitted invite or asset transfer.
