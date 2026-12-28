@@ -83,15 +83,13 @@ try another signed provider after the selected one fails.
 
 This gives an operator-controlled daemon cache path without using a public
 CDN. It does not depend on visitor upload or create a global peer index.
-However, a private browser invite cannot currently use a cache node directly:
-invite claims and content capabilities are local to the owner `worldd`, and
-the cache node has no independently verifiable admission proof from the
-browser. Provider discovery alone does not grant browser access. The owner
-`worldd` can now exchange a current admitted presence capability for a
-short-lived owner-signed peer grant over its gateway. It issues the grant only
-for assets in that visitor's current selection, a browser key proved during
-admission, and a peer authorized by the signed manifest. This gives a cache
-peer independently verifiable admission scope. An admitted browser can ask its owner gateway
+Provider discovery alone does not grant browser access. To support a private
+browser invite, the owner `worldd` can exchange a current admitted presence
+capability for a short-lived owner-signed peer grant over its gateway. It issues
+the grant only for assets in that visitor's current selection, a browser key
+proved during admission, and a peer authorized by the signed manifest. This
+gives a cache peer independently verifiable admission scope. An admitted
+browser can ask its owner gateway
 for a bounded list of currently connected, manifest-authorized cache peer IDs.
 The list is limited to four and scoped to asset IDs in the visitor's current
 selection; it contains no provider inventory or candidate total. The owner
@@ -217,8 +215,6 @@ signaling, proves its browser key, downloads bounded chunks, and verifies the
 assembled SHA-256 before caching. The dynamic-region `LocalRegionConnector`
 uses the same owner transport for manifest-selected immutable assets and keeps
 its normal CDN and authorized-provider paths as fallback. No live browser-to-
-cache transfer has yet been exercised; visitor uploads, revocation under active
-transfer, cache priority, and cold/warm measurements remain open.
-Browser visitors do not yet upload cached bytes for other visitors. The
-browser download path is wired to cache-side WebRTC authorization and the
-bounded chunk endpoint, but no live browser-to-cache transfer has been verified.
+cache transfer has yet been exercised. Browser visitors do not yet upload
+cached bytes for other visitors; revocation under active transfer, cache
+priority, and cold/warm measurements also remain open.
