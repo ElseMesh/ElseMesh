@@ -512,3 +512,14 @@ SSDP replies, and no upstream router configuration was inspected, so this
 does not establish whether manual or upstream NAT mappings exist. Public
 Funnel reachability is verified; direct ZeroTier UDP reachability through the
 upstream router remains unverified.
+
+## Refreshed exposure check (2026-12-28 14:25 UTC)
+
+Read-only checks confirmed the same host boundary: the Tailscale Funnel exposes
+only `/` to the loopback `worldd` HTTP listener; `accountd` and the libp2p TCP
+listener remain loopback-bound; and the active `inet filter` input chain still
+has a `drop` policy with only the configured ZeroTier UDP allowance for the
+libzt transport. No UPnP IGD was discovered. Pi3 again received 200 from the
+signed node record and health endpoint and 401 from the unauthenticated world
+manifest. Upstream/manual router mappings and an admitted Flip7 session remain
+unverified, so this is not a complete Internet-exposure audit.
