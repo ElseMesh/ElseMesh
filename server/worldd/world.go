@@ -52,8 +52,9 @@ type transform struct {
 }
 
 type streamingBounds struct {
-	Center vector3 `json:"center"`
-	Radius float64 `json:"radius"`
+	Center            vector3  `json:"center"`
+	Radius            float64  `json:"radius"`
+	MaxDistanceMeters *float64 `json:"maxDistanceMeters,omitempty"`
 }
 
 type assetRef struct {
@@ -305,8 +306,13 @@ func (component *worldComponent) UnmarshalJSON(data []byte) error {
 	var bounds *streamingBounds
 	if raw, ok := fields["streamingBounds"]; ok {
 		var shape map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &shape); err != nil || shape == nil || len(shape) != 2 || shape["center"] == nil || shape["radius"] == nil {
-			return errors.New("component streamingBounds requires only center and radius")
+		if err := json.Unmarshal(raw, &shape); err != nil || shape == nil || len(shape) < 2 || len(shape) > 3 || shape["center"] == nil || shape["radius"] == nil {
+			return errors.New("component streamingBounds requires center and radius, with optional maxDistanceMeters")
+		}
+		for key := range shape {
+			if key != "center" && key != "radius" && key != "maxDistanceMeters" {
+				return errors.New("component streamingBounds contains an unsupported field")
+			}
 		}
 		var center []json.RawMessage
 		if err := json.Unmarshal(shape["center"], &center); err != nil || len(center) != 3 {
@@ -1039,8 +1045,8 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 			return errors.New("invalid object streaming priority")
 		}
 		if bounds := object.StreamingBounds; bounds != nil {
-			if math.IsNaN(bounds.Radius) || math.IsInf(bounds.Radius, 0) || bounds.Radius <= 0 || bounds.Radius > 10000 {
-				return errors.New("object streaming bounds radius out of bounds")
+			if math.IsNaN(bounds.Radius) || math.IsInf(bounds.Radius, 0) || bounds.Radius <= 0 || bounds.Radius > 10000 || bounds.MaxDistanceMeters != nil && (math.IsNaN(*bounds.MaxDistanceMeters) || math.IsInf(*bounds.MaxDistanceMeters, 0) || *bounds.MaxDistanceMeters <= 0 || *bounds.MaxDistanceMeters > 10000) {
+				return errors.New("object streaming bounds are out of bounds")
 			}
 			for _, coordinate := range bounds.Center {
 				if math.IsNaN(coordinate) || math.IsInf(coordinate, 0) || math.Abs(coordinate) > 10000 {
@@ -1193,7 +1199,7 @@ func validateManifest(manifest worldManifest, localPeerID string, now time.Time)
 			}
 		}
 		if bounds := component.StreamingBounds; bounds != nil {
-			if math.IsNaN(bounds.Radius) || math.IsInf(bounds.Radius, 0) || bounds.Radius <= 0 || bounds.Radius > 10000 || vector3OutOfBounds(vector3(bounds.Center), 10000) {
+			if math.IsNaN(bounds.Radius) || math.IsInf(bounds.Radius, 0) || bounds.Radius <= 0 || bounds.Radius > 10000 || vector3OutOfBounds(vector3(bounds.Center), 10000) || bounds.MaxDistanceMeters != nil && (math.IsNaN(*bounds.MaxDistanceMeters) || math.IsInf(*bounds.MaxDistanceMeters, 0) || *bounds.MaxDistanceMeters <= 0 || *bounds.MaxDistanceMeters > 10000) {
 				return fmt.Errorf("invalid streaming bounds on world component %q", component.ID)
 			}
 		}

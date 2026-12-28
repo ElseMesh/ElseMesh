@@ -589,9 +589,10 @@ func TestWorldComponentsUseGenericExtensibleEnvelope(t *testing.T) {
 	manifest.WorldID = "elsemesh:generic-component"
 	manifest.Rules.RequiredFeatures = []string{"elsemesh.custom-runtime/42"}
 	manifest.Assets = []assetRef{{ID: assetID, Bytes: 12, Kind: "custom/binary-1", Priority: "nearby"}}
+	componentMaxDistance := 180.0
 	manifest.Components = []worldComponent{{
 		ID: "elsemesh-component:custom", Type: "elsemesh.custom-runtime/42", Priority: "nearby",
-		StreamingBounds: &streamingBounds{Center: vector3{1, 2, 3}, Radius: 20},
+		StreamingBounds: &streamingBounds{Center: vector3{1, 2, 3}, Radius: 20, MaxDistanceMeters: &componentMaxDistance},
 		Assets:          []componentAssetReference{{AssetID: assetID, Kind: "custom/binary-1"}}, Data: json.RawMessage(`{"opaque":[1,{"nested":true}]}`),
 	}}
 	if err := validateManifest(manifest, ownerID.String(), time.Now()); err != nil {
@@ -601,8 +602,12 @@ func TestWorldComponentsUseGenericExtensibleEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decodeManifest(document, ownerID.String(), time.Now()); err != nil {
+	decoded, err := decodeManifest(document, ownerID.String(), time.Now())
+	if err != nil {
 		t.Fatalf("generic component envelope failed signed decode: %v", err)
+	}
+	if decoded.Components[0].StreamingBounds.MaxDistanceMeters == nil || *decoded.Components[0].StreamingBounds.MaxDistanceMeters != componentMaxDistance {
+		t.Fatalf("signed component maxDistanceMeters did not round-trip: %+v", decoded.Components[0].StreamingBounds)
 	}
 
 	bad := manifest
@@ -659,6 +664,11 @@ func TestWorldComponentsUseGenericExtensibleEnvelope(t *testing.T) {
 	bad.Components[0].StreamingBounds = &streamingBounds{Radius: 0}
 	if err := validateManifest(bad, ownerID.String(), time.Now()); err == nil {
 		t.Fatal("invalid generic streaming bounds accepted")
+	}
+	invalidDistance := 0.0
+	bad.Components[0].StreamingBounds = &streamingBounds{Radius: 20, MaxDistanceMeters: &invalidDistance}
+	if err := validateManifest(bad, ownerID.String(), time.Now()); err == nil {
+		t.Fatal("non-positive component streaming max distance accepted")
 	}
 
 	for _, raw := range []string{
@@ -858,16 +868,31 @@ func TestWorldManifestValidatesStreamingBounds(t *testing.T) {
 	manifest.WorldID = "elsemesh:streaming-bounds"
 	assetID := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	manifest.Assets = []assetRef{{ID: assetID, Bytes: 1, Kind: "glb", Priority: "background"}}
-	manifest.Objects = []worldObject{{ID: "elsemesh-object:bounded", Kind: "asset-instance", Label: "Bounded", AssetID: assetID, Transform: transform{}, Scale: vector3{1, 1, 1}, Priority: "background", StreamingBounds: &streamingBounds{Center: vector3{1, 2, 3}, Radius: 2}}}
+	maxDistance := 250.0
+	manifest.Objects = []worldObject{{ID: "elsemesh-object:bounded", Kind: "asset-instance", Label: "Bounded", AssetID: assetID, Transform: transform{}, Scale: vector3{1, 1, 1}, Priority: "background", StreamingBounds: &streamingBounds{Center: vector3{1, 2, 3}, Radius: 2, MaxDistanceMeters: &maxDistance}}}
 	manifest.Objects[0].Collision.Shape = "none"
 	if err := validateManifest(manifest, ownerID.String(), time.Now()); err != nil {
 		t.Fatalf("valid streaming bounds rejected: %v", err)
+	}
+	document, err := signDocument(manifestProtocol, manifest, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeManifest(document, ownerID.String(), time.Now())
+	if err != nil || decoded.Objects[0].StreamingBounds.MaxDistanceMeters == nil || *decoded.Objects[0].StreamingBounds.MaxDistanceMeters != maxDistance {
+		t.Fatalf("signed object maxDistanceMeters did not round-trip: decoded=%+v err=%v", decoded.Objects[0].StreamingBounds, err)
 	}
 	manifest.Objects[0].StreamingBounds.Radius = 0
 	if err := validateManifest(manifest, ownerID.String(), time.Now()); err == nil {
 		t.Fatal("zero-radius streaming bounds accepted")
 	}
 	manifest.Objects[0].StreamingBounds.Radius = 2
+	invalidDistance := 0.0
+	manifest.Objects[0].StreamingBounds.MaxDistanceMeters = &invalidDistance
+	if err := validateManifest(manifest, ownerID.String(), time.Now()); err == nil {
+		t.Fatal("non-positive streaming max distance accepted")
+	}
+	manifest.Objects[0].StreamingBounds.MaxDistanceMeters = &maxDistance
 	manifest.Objects[0].Priority = "urgent"
 	if err := validateManifest(manifest, ownerID.String(), time.Now()); err == nil {
 		t.Fatal("unknown object streaming priority accepted")
