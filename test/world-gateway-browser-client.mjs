@@ -23,6 +23,7 @@ function finish( status, value ) {
 	result.textContent = JSON.stringify( value );
 }
 
+let stage = 'validate browser key and invite';
 try {
 	if ( ! /^sha256:[0-9a-f]{64}$/.test( assetId ) || ! Number.isSafeInteger( expectedBytes ) || expectedBytes <= 0 ) throw new Error( 'Test page asset parameters are invalid' );
 	const keyPair = await crypto.subtle.generateKey( { name: 'Ed25519' }, true, [ 'sign', 'verify' ] );
@@ -44,15 +45,19 @@ try {
 		requestLocalNetworkAccess: async () => null,
 	} );
 	try {
+		stage = 'fetch admitted world manifest';
 		const manifest = await connector.getManifest();
 		if ( ! manifest.assets.some( asset => asset.id === assetId && asset.bytes === expectedBytes ) ) throw new Error( 'Owner manifest does not declare the expected asset' );
+		stage = 'join presence and receive worldd asset selection';
 		await connector.updatePresence( {
 			protocol: PLAYER_PRESENCE_PROTOCOL, sequence: 1, position: [ 0, 1.38, 8 ], yaw: 0, pitch: 0,
 			moving: false, mode: 'walk', avatarProfileId: 'elsemesh.avatar.stock-male/1',
 			appearance: { style: 'male', shirt: '#7194aa', trousers: '#27313d', skin: '#c68c67', hair: '#33251c' },
 		}, { spawnCandidates: [ [ 0, 1.38, 8 ], [ 0.6, 1.38, 8 ], [ -0.6, 1.38, 8 ] ] } );
 		if ( ! connector.assetSelection?.assets.some( asset => asset.assetId === assetId ) ) throw new Error( 'worldd did not select the test asset for the visitor' );
+		stage = 'ask worldd for authorized cache candidates';
 		const candidates = await connector.getPeerAssetCandidates( [ assetId ] );
+		stage = 'download asset through candidate cache peer';
 		const bytes = await connector.getAsset( assetId );
 		const diagnostics = connector.getConnectionDiagnostics();
 		const report = {
@@ -73,5 +78,5 @@ try {
 		connector.close();
 	}
 } catch ( error ) {
-	finish( 'failed', { error: error?.stack || String( error ) } );
+	finish( 'failed', { stage, error: error?.stack || String( error ) } );
 }
