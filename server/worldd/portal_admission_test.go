@@ -64,7 +64,11 @@ func TestPortalAdmissionIsOneUseAndDestinationOwnedAfterAcceptance(t *testing.T)
 	}
 
 	request := gatewayMessage{Type: "portal.admit", WorldID: destinationWorldID, PortalGrant: portalGrant.PortalGrant}
-	bindPresenceRequest(&request, destination.host.ID().String(), "destination-presence")
+	destinationSession, err := newPresenceSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindPresenceRequest(&request, destination.host.ID().String(), destinationSession)
 	issueProof := func() {
 		challenge, challengeErr := destination.issueVisitorChallenge(request, now)
 		if challengeErr != nil {
