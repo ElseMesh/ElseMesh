@@ -200,8 +200,25 @@ try {
 	assert.equal( tamperedResult.worlddBytes, assetBytes.byteLength, `asset recovery used the authorized owner fallback; report=${JSON.stringify( tamperedResult )}` );
 	console.log( 'ok   headless Chromium rejected a tampered peer chunk and recovered through the authorized worldd path' );
 
+	const failedPeerInvite = makeInvite( 7, { gateway: secureGateway.url } );
+	const failedPeerInviteURL = new URL( failedPeerInvite );
+	const failedPeerBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	failedPeerBrowserURL.search = failedPeerInviteURL.search;
+	failedPeerBrowserURL.hash = failedPeerInviteURL.hash;
+	failedPeerBrowserURL.searchParams.set( 'assetId', assetID );
+	failedPeerBrowserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	failedPeerBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	failedPeerBrowserURL.searchParams.set( 'failPeerTransport', '1' );
+	const failedPeerResult = await runPeerAssetBrowserClient( failedPeerBrowserURL.href, tempRoot );
+	assert.equal( failedPeerResult.status, 'passed', `browser failed to recover after cache-peer WebRTC negotiation failed: ${failedPeerResult.text}` );
+	assert.deepEqual( failedPeerResult.candidates, [ cachePeerID ], `the transport failure fixture should have an available cache candidate; report=${JSON.stringify( failedPeerResult )}` );
+	assert.ok( failedPeerResult.peerFailures > 0, `the failed peer attempt was recorded; report=${JSON.stringify( failedPeerResult )}` );
+	assert.equal( failedPeerResult.peerBytes, 0, `the failed peer setup delivered no asset bytes; report=${JSON.stringify( failedPeerResult )}` );
+	assert.equal( failedPeerResult.worlddBytes, assetBytes.byteLength, `the authorized owner supplied the full asset after peer setup failed; report=${JSON.stringify( failedPeerResult )}` );
+	console.log( 'ok   headless Chromium recovered through the owner after cache-peer WebRTC negotiation failed' );
+
 	await stopDaemon( cache );
-	const noPeerInvite = makeInvite( 7, { gateway: secureGateway.url } );
+	const noPeerInvite = makeInvite( 8, { gateway: secureGateway.url } );
 	const noPeerInviteURL = new URL( noPeerInvite );
 	const noPeerBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
 	noPeerBrowserURL.search = noPeerInviteURL.search;

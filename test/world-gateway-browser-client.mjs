@@ -8,6 +8,7 @@ const assetId = params.get( 'assetId' ) || '';
 const expectedBytes = Number( params.get( 'expectedBytes' ) );
 const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
 const tamperPeerAsset = params.get( 'tamperPeerAsset' ) === '1';
+const failPeerTransport = params.get( 'failPeerTransport' ) === '1';
 let tamperedPeerChunks = 0;
 let presenceActive = false;
 
@@ -58,6 +59,14 @@ try {
 						return typeof value === 'function' ? value.bind( target ) : value;
 					},
 				} );
+			}
+		};
+	}
+	if ( failPeerTransport ) {
+		const nativePeerConnection = globalThis.RTCPeerConnection;
+		globalThis.RTCPeerConnection = class extends nativePeerConnection {
+			async setRemoteDescription() {
+				throw new DOMException( 'Injected cache-peer WebRTC negotiation failure', 'OperationError' );
 			}
 		};
 	}
