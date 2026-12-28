@@ -1075,3 +1075,21 @@ cache using the current `worldd`-selected importance. The WebRTC gateway
 integration separately verifies a real peer transfer. Together these checks
 cover priority propagation after peer receipt, but not a remote browser's full
 invite flow or ICE failure after connectivity checks begin.
+
+At 2026-12-28 21:05 UTC, Pi3's ElseMesh ZeroTier interface was `UP`, the
+network remained `OK`, and `ip route get 172.22.251.0` selected that interface
+with source `172.22.80.141`. A direct request to the live worldd
+`/healthz` returned 200. This confirms Pi3's current overlay route after the
+earlier interface-down incident; reboot persistence is still unverified.
+
+The same evening, an isolated headless Chromium 92 run opened the active invite
+page from Pi3. The browser attempted the ticket's direct private locator, but
+Chromium reported `mixed-content` for the HTTP request from the HTTPS site.
+It then reached the public Funnel gateway (HTTP 200), opened its WSS signaling
+connection, exchanged four WebSocket frames, and created a WebRTC peer
+connection. Chromium remained at “Starting the graphics backend…” (6%) for the
+75-second probe and did not expose a manifest or rendered world before timing
+out. This is not a successful invite/admission test: Pi3's host-level ZeroTier
+route works, but this old headless browser did not complete graphics startup.
+The browser mixed-content block is separate from the earlier TAP-interface
+state and must not be reported as a ZeroTier membership failure.
