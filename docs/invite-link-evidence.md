@@ -672,3 +672,9 @@ HTTP 200. A separate 24-hour Player 2 test invite was created with the direct
 ZeroTier locator plus that Funnel fallback; its bearer URL is intentionally not
 stored here. Flip7 redemption, selected transport, and rendered gameplay still
 need a live phone check.
+
+At 2026-12-28 00:52 UTC, `https://elsemesh.org/` showed build stamp
+`9cde05c0`, confirming that the retry-helper commit had deployed. The Player 2
+invite was still unexpired through 2026-12-29 00:47 UTC. The Flip7 result has
+not yet been reported, so neither the public fallback nor successful direct
+ZeroTier gameplay is verified on that device.
