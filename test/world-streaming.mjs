@@ -8,6 +8,12 @@ import { mapPortalCamera } from '../src/network/PortalHandoff.js';
 await import( '../worlds/tidewater/register-components.js' );
 
 const connector = new WorldConnector( { worldId: 'elsemesh:stream-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
+const selectionGuardConnector = new WorldConnector( { worldId: 'elsemesh:selection-guard', gateway: 'https://example.test' } );
+const guardedAssetID = `sha256:${'a'.repeat( 64 )}`;
+selectionGuardConnector.manifest = { assets: [ { id: guardedAssetID, bytes: 1 } ] };
+selectionGuardConnector.assetSelection = { assets: [] };
+await assert.rejects( selectionGuardConnector.getAsset( guardedAssetID ), /outside the current worldd selection/, 'the browser does not download assets excluded by worldd selection' );
+selectionGuardConnector.close();
 const invalidInviteError = worldResponseError( { code: 'invite_invalid', error: 'invite_invalid' } );
 assert.equal( invalidInviteError.message, 'This invite is invalid or expired.', 'unknown and expired invite codes get a clear player-facing message' );
 assert.equal( invalidInviteError.code, 'INVITE_INVALID', 'invite errors retain a stable machine-readable code' );

@@ -1007,20 +1007,26 @@ export class App {
 		const selectedObjects = connector.dynamicRegions
 			? selectLocalRegionStartupObjects( connector, connector.manifest, this.camera, spawn )
 			: selectWorldObjectsForView( connector.manifest, this.camera, { nearbyDistance: 0, maxPriority: 'background', maxDistance: 500 } );
-		const initialObjects = connector.dynamicRegions
+		const candidateInitialObjects = connector.dynamicRegions
 			? selectLocalRegionEntryObjects( connector, connector.manifest, selectedObjects, this.camera )
 			: selectedObjects;
+		const packageSelection = connector.assetSelection;
+		const selectedObjectIDs = packageSelection ? new Set( packageSelection.objectIds ) : null;
+		const selectedComponentIDs = packageSelection ? new Set( packageSelection.componentIds ) : null;
+		const selectedAssetIDs = packageSelection ? new Set( packageSelection.assets.map( item => item.assetId ) ) : null;
+		const initialObjects = selectedObjectIDs ? candidateInitialObjects.filter( object => selectedObjectIDs.has( object.id ) ) : candidateInitialObjects;
 		const initialObjectIDs = new Set( initialObjects.map( object => object.id ) );
 		if ( ! connector.dynamicRegions ) for ( const objectID of connector.initialRegionCellObjectIDs || [] ) initialObjectIDs.add( objectID );
 		if ( ! connector.dynamicRegions ) {
 			for ( const objectID of worldSpawnCollisionObjectIDs( connector.manifest, spawn, connector.manifest.rules.spawnRadius, connector.manifest.rules.playerCapsule ) ) initialObjectIDs.add( objectID );
 		}
+		if ( selectedObjectIDs ) for ( const objectID of initialObjectIDs ) if ( ! selectedObjectIDs.has( objectID ) ) initialObjectIDs.delete( objectID );
 		const assetIDs = new Set( connector.manifest.objects.filter( object => initialObjectIDs.has( object.id ) && object.assetId ).map( object => object.assetId ) );
 		const initialComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, {
 			nearbyDistance: 0,
 			maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 			maxPriority: 'background',
-		} );
+		} ).filter( component => ! selectedComponentIDs || selectedComponentIDs.has( component.id ) );
 		const initialComponentIDs = new Set( initialComponents.map( component => component.id ) );
 		const retainAssetIDs = new Set();
 		for ( const component of initialComponents ) {
@@ -1032,6 +1038,10 @@ export class App {
 		for ( const extension of connector.manifest.experience?.extensions || [] ) {
 			assetIDs.add( extension.assetId );
 			retainAssetIDs.add( extension.assetId );
+		}
+		if ( selectedAssetIDs ) {
+			for ( const assetID of assetIDs ) if ( ! selectedAssetIDs.has( assetID ) ) assetIDs.delete( assetID );
+			for ( const assetID of retainAssetIDs ) if ( ! selectedAssetIDs.has( assetID ) ) retainAssetIDs.delete( assetID );
 		}
 		const initialViewPriorityByAsset = worldViewPriorityByAsset( initialObjects, initialComponents, this.camera );
 		if ( connector.dynamicRegions ) {

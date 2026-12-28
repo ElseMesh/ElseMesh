@@ -45,6 +45,7 @@ try {
 	assert.equal( selectedHostedBootstrap, true, 'remote WebGPU launches select the hosted package bootstrap' );
 	assert.equal( app.hostedPackageWorld, undefined, 'the bootstrap is the only method that marks hosted package runtime state' );
 	assert.match( App.prototype.initHostedPackageWorld.toString(), /installDebugViews\( this \)/, 'hosted WebGPU worlds install the shared camera review controls' );
+	assert.match( App.prototype.initHostedPackageWorld.toString(), /candidateInitialObjects[\s\S]*selectedObjectIDs[\s\S]*selectedComponentIDs[\s\S]*selectedAssetIDs/, 'hosted WebGPU startup applies worldd package selection before loading package assets' );
 	assert.match( App.prototype.initHostedPackageWorld.toString(), /new RefractionPass\([\s\S]*sceneRenderer\.onBeforeWater = \(\) => this\.refraction\.render\( G\.seaLevel\.value \)/, 'hosted WebGPU water captures the below-water scene before rendering the surface' );
 	assert.match( App.prototype.initHostedPackageWorld.toString(), /sceneDepthHalf: this\.sceneRenderer\.opaqueDepthHalf\.texture, refraction: this\.refraction/, 'hosted WebGPU water material receives the shared refraction source' );
 	assert.deepEqual( SUN_SHADOW_PROFILE.cascadeDistances, [ 10, 60, 400 ], 'the engine shadow profile defines shared near, mid, and far coverage' );
