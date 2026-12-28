@@ -164,10 +164,12 @@ fall back to grant expiry. The revocation state is in memory, so a cache restart
 also falls back to the remaining grant lifetime. Visitor upload grants have a
 two-minute maximum lifetime and are shortened to the admission and cache
 authorization expiry.
-The current portal-admission model has no cross-world revocation notification,
-so an already-issued upload grant from a portal admission remains valid at the
-cache until its short expiry. Publicly published hybrid/public assets follow
-their explicit distribution policy and do not depend on private grants.
+An accepted portal handoff becomes a destination-local admission. Disabling
+the source portal blocks future handoffs but does not revoke a destination
+session that already accepted one. Destination-local revocation can stop new
+upload grants and notify cache daemons; an already-issued grant still has the
+offline/restart expiry boundary above. Publicly published hybrid/public assets
+follow their explicit distribution policy and do not depend on private grants.
 
 ## Resource and privacy limits
 
@@ -230,7 +232,8 @@ their explicit distribution policy and do not depend on private grants.
    Headless Chromium verifies default-off behavior and a successful opted-in
    browser-to-cache upload. Unit and libp2p integration tests verify bearer
    claim revocation, active-session closure, and replay rejection. Remaining:
-   portal-admission revocation propagation, which has no current protocol.
+   cross-world ejection after a handoff, which would need a separate explicit
+   revocation protocol and is outside the current portal model.
 6. **75% done:** the headless Chromium fixture measures source and payload
    bytes for a cold browser with a warm cache peer, a tampered peer response,
    an advertised peer whose WebRTC negotiation fails, and no online cache

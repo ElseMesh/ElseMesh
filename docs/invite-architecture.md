@@ -77,6 +77,23 @@ configured rendezvous service; neither one carries WebRTC asset bytes. The
 resolver is a discovery mechanism, not a transport, and is contacted only
 when the invite's explicit routes cannot provide the world.
 
+## Portal handoff and local admission
+
+The source `worldd` signs a one-use portal grant that expires after 90 seconds.
+It names both WorldIDs and portal sides, the configured route and scale, a
+fresh nonce, and the visitor's browser-key fingerprint. The destination
+`worldd` verifies the source owner signature and its own reverse portal route,
+consumes the nonce once, then challenges the browser key before issuing a
+destination-local content capability. Provider tokens and account sessions are
+not copied between worlds.
+
+After the destination accepts the handoff, its own player/admission state
+controls that session. Disabling the source portal prevents future grants; it
+does not eject a visitor who already entered the destination. The destination
+capability can last up to 24 hours, with active presence still required. A
+cross-world ejection or logout feature would need an explicit revocation
+protocol; it is not part of the current portal handoff.
+
 ## Data and identity boundaries
 
 - `worldd` is authoritative for player admission, asset selection, live state,
