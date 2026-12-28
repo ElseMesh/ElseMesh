@@ -338,3 +338,9 @@ hosting machine and returned 200; its body was not printed. These checks
 confirm the external HTTPS path and selected admission gates from Pi3, not
 invite redemption, asset delivery after admission, exhaustive endpoint
 coverage, or the Pi3 ZeroTier egress route.
+
+At 2026-12-28 02:17 UTC, handshake-only WebSocket probes from Pi3 through the
+same Funnel returned 403 for `Origin: https://untrusted.example` and 101 for
+the configured `https://elsemesh.org` origin. Neither probe sent an
+application frame or invite credential, so this verifies Origin admission
+only, not world access.
