@@ -782,6 +782,15 @@ deployment for the same source revision completed successfully. A fresh
 fallback was prepared; its bearer URL is omitted here. Flip7 has not yet
 redeemed it, and its Modest Henry route through Pi3 has not been verified.
 
+On 2026-12-28, source revision `22276f0e` made dynamic OPFS cache entries
+promote their persisted importance when their selected assets move to a
+higher-priority tier. From the external build tree,
+`node test/local-region-connector.mjs` and
+`node test/local-region-disk-cache.mjs` passed. The connector regression also
+confirmed promotion of an already cached progressive range and its parent
+asset's disk-cache priority update request. This does not verify a live moving
+visitor or browser-managed shared-CDN CacheStorage eviction.
+
 On 2026-12-28, source revision `bcd4a789` added importance-aware eviction to
 the dynamic provider's in-memory progressive byte-range cache. A focused test
 confirmed that a visible range can displace nearby data, background data is
