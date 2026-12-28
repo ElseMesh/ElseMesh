@@ -200,6 +200,22 @@ try {
 	assert.equal( tamperedResult.worlddBytes, assetBytes.byteLength, `asset recovery used the authorized owner fallback; report=${JSON.stringify( tamperedResult )}` );
 	console.log( 'ok   headless Chromium rejected a tampered peer chunk and recovered through the authorized worldd path' );
 
+	await stopDaemon( cache );
+	const noPeerInvite = makeInvite( 7, { gateway: secureGateway.url } );
+	const noPeerInviteURL = new URL( noPeerInvite );
+	const noPeerBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	noPeerBrowserURL.search = noPeerInviteURL.search;
+	noPeerBrowserURL.hash = noPeerInviteURL.hash;
+	noPeerBrowserURL.searchParams.set( 'assetId', assetID );
+	noPeerBrowserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	noPeerBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	const noPeerResult = await runPeerAssetBrowserClient( noPeerBrowserURL.href, tempRoot );
+	assert.equal( noPeerResult.status, 'passed', `browser failed to fall back when no cache peer was online: ${noPeerResult.text}` );
+	assert.deepEqual( noPeerResult.candidates, [], `worldd returned a cache candidate after its only cache peer stopped; report=${JSON.stringify( noPeerResult )}` );
+	assert.equal( noPeerResult.peerBytes, 0, `browser did not receive any asset bytes from an offline peer; report=${JSON.stringify( noPeerResult )}` );
+	assert.equal( noPeerResult.worlddBytes, assetBytes.byteLength, `browser recovered the missing-peer asset through its authorized owner; report=${JSON.stringify( noPeerResult )}` );
+	console.log( 'ok   headless Chromium fell back to the authorized owner when no cache peer was online' );
+
 	let resolverServer;
 	try {
 		const nodeResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/.well-known/elsemesh/node` );
