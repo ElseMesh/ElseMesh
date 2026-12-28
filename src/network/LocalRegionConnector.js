@@ -249,6 +249,8 @@ export class LocalRegionConnector {
 		this.regionSelectionByID = new Map();
 		this.regionSelectionVersion = 0;
 		this.regionSelectionUpdateQueue = Promise.resolve();
+		this.regionSelectionUpdateController = null;
+		this.latestRegionSelectionVersion = 0;
 		this.regionCatalogURL = null;
 		this.assetPriorityRanks = new Map();
 		this.regionAssetsByCell = new Map();
@@ -479,8 +481,23 @@ export class LocalRegionConnector {
 	}
 
 	updateRegionSelection( selection, { position, signal } = {} ) {
+		if ( ! Number.isSafeInteger( selection?.version ) || selection.version <= 0 ) return Promise.reject( new Error( 'World sent an invalid region selection version' ) );
+		if ( selection.version <= this.latestRegionSelectionVersion ) return Promise.resolve();
+		const controller = new AbortController();
+		const abortForSession = () => controller.abort( signal.reason || new DOMException( 'World region selection session ended', 'AbortError' ) );
+		if ( signal?.aborted ) abortForSession();
+		else signal?.addEventListener( 'abort', abortForSession, { once: true } );
+		this.regionSelectionUpdateController?.abort( new DOMException( 'World region selection was superseded', 'AbortError' ) );
+		this.regionSelectionUpdateController = controller;
+		this.latestRegionSelectionVersion = selection.version;
 		const previous = this.regionSelectionUpdateQueue;
-		const update = previous.then( () => this.#applyRegionSelection( selection, { position, signal } ) );
+		const update = previous.then( () => this.#applyRegionSelection( selection, { position, signal: controller.signal } ) ).catch( error => {
+			if ( controller.signal.aborted && error?.name === 'AbortError' ) return;
+			throw error;
+		} ).finally( () => {
+			signal?.removeEventListener( 'abort', abortForSession );
+			if ( this.regionSelectionUpdateController === controller ) this.regionSelectionUpdateController = null;
+		} );
 		this.regionSelectionUpdateQueue = update.catch( () => {} );
 		return update;
 	}
@@ -514,6 +531,7 @@ export class LocalRegionConnector {
 			const catalogURL = new URL( this.regionCatalogURL );
 			catalogURL.search = new URLSearchParams( ids.map( id => [ 'id', id ] ) ).toString();
 			const catalog = await fetchJSON( catalogURL, signal, this.#contentHeaders(), this.#providerFetch.bind( this ) );
+			abortIfNeeded( signal );
 			const requested = new Set( ids );
 			requireValue( Array.isArray( catalog.regions ) && catalog.regions.length === ids.length && catalog.regions.every( item => item && requested.delete( item.id ) && typeof item.label === 'string' && typeof item.asset === 'string' ), 'World returned an invalid selected-region catalog' );
 			requireValue( requested.size === 0, 'World omitted a selected region from its catalog' );
@@ -523,6 +541,7 @@ export class LocalRegionConnector {
 				additions.set( item.id, item );
 			}
 		}
+		abortIfNeeded( signal );
 		for ( const [ id, item ] of additions ) this.regionCatalogByID.set( id, item );
 		const nextRegions = [ ...nextImportance ].map( ( [ id, importance ] ) => {
 			const region = this.regionCatalogByID.get( id );
@@ -1574,6 +1593,8 @@ export class LocalRegionConnector {
 
 	close() {
 		this.closed = true;
+		this.regionSelectionUpdateController?.abort( new DOMException( 'Local region connector closed', 'AbortError' ) );
+		this.regionSelectionUpdateController = null;
 		this.contentCapability = '';
 		this.contentCapabilityExpiresAt = 0;
 		this.assets.clear();

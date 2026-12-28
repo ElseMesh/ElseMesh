@@ -34,7 +34,7 @@ assert.deepEqual(rendezvousOptions.providers, [ rendezvousProvider ], 'presence 
 assert.equal(rendezvousOptions.directory, rendezvousRegion.directory, 'presence preserves the Worker rendezvous directory');
 assert.doesNotThrow(() => new WorldConnector(rendezvousOptions), 'the owner presence route remains a valid gateway-less Worker rendezvous');
 rendezvousSession.dispose();
-const admissionTicket = { worldId: 'elsemesh:0123456789abcdef', privateIPv4: '', port: 0, playerNumber: 42, ownerPeerIdHash: 'AAAAAAAAAAAAAAAAAAAAAA', secret: 'AAAAAAAAAAAAAAAAAAAAAA' };
+const admissionTicket = { worldId: 'elsemesh:0123456789abcdef', privateIPv4: '172.22.1.1', port: 43127, playerNumber: 42, ownerPeerIdHash: 'AAAAAAAAAAAAAAAAAAAAAA', secret: 'AAAAAAAAAAAAAAAAAAAAAA' };
 admissionTicket.ticketCode = encodeWorldInviteTicket( admissionTicket );
 let invitePresenceOptions;
 const inviteRouteSession = new WorldPresenceSession({ connector: { ...rendezvousRegion, inviteTicket: admissionTicket, accountSessionToken: 'account-session', inviteIdentityBindingPending: true }, parent: { add() {} },

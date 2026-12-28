@@ -139,6 +139,9 @@ let abortNextCellFetch = false;
 let abortableFetchStarted;
 let createdRegionLeaseQuery = null;
 let requestedRegionMeshLodQuery = null;
+let gatedRegionCatalogID = '';
+let gatedRegionCatalogStarted;
+let gatedRegionCatalogAborts = 0;
 
 async function waitForDiskWriteQueue( connector ) {
 	const deadline = Date.now() + 5000;
@@ -204,6 +207,13 @@ globalThis.fetch = async ( input, options = {} ) => {
 	if ( url.pathname === '/v1/regions' ) {
 		const requestedIDs = url.searchParams.getAll( 'id' );
 		regionCatalogRequests.push( requestedIDs );
+		if ( gatedRegionCatalogID && requestedIDs.includes( gatedRegionCatalogID ) ) {
+			gatedRegionCatalogStarted?.();
+			return new Promise( ( _resolve, reject ) => options.signal.addEventListener( 'abort', () => {
+				gatedRegionCatalogAborts ++;
+				reject( options.signal.reason || new DOMException( 'Region catalog request aborted', 'AbortError' ) );
+			}, { once: true } ) );
+		}
 		const regions = [ { id: 'region-one', label: 'Region One', asset: '/v1/regions/region-one' }, ...descriptorPreviewLayers.map( label => ( { id: label, label, asset: `/v1/regions/${label}` } ) ) ];
 		return Response.json( { regions: requestedIDs.map( id => regions.find( item => item.id === id ) || { id, label: id, asset: `/v1/regions/${id}` } ) } );
 	}
@@ -565,6 +575,22 @@ try {
 	] } );
 	assert.deepEqual( hostedRegionConnector.sourceRegions.map( region => [ region.id, region.importance ] ), [ [ 'region-one', 'visible' ], [ 'region-next', 'nearby' ] ], 'server selection adds only the newly selected region and carries its importance' );
 	assert.deepEqual( regionCatalogRequests.slice( catalogRequestsBeforeExpansion ), [ [ 'region-next' ] ], 'browser fetches metadata only for the newly selected region' );
+	let slowSelectionStarted;
+	const slowSelectionRequest = new Promise( resolve => { slowSelectionStarted = resolve; } );
+	gatedRegionCatalogID = 'region-slow';
+	gatedRegionCatalogStarted = slowSelectionStarted;
+	const staleRegionSelection = hostedRegionConnector.updateRegionSelection( { version: 2, regions: [
+		{ id: 'region-one', importance: 'visible' }, { id: 'region-slow', importance: 'background' },
+	] } );
+	await slowSelectionRequest;
+	gatedRegionCatalogID = '';
+	await hostedRegionConnector.updateRegionSelection( { version: 3, regions: [
+		{ id: 'region-one', importance: 'visible' }, { id: 'region-fast', importance: 'visible' },
+	] } );
+	await staleRegionSelection;
+	assert.equal( gatedRegionCatalogAborts, 1, 'a newer server selection aborts the older pending region-catalog fetch' );
+	assert.deepEqual( hostedRegionConnector.sourceRegions.map( region => region.id ), [ 'region-one', 'region-fast' ], 'a superseded region selection cannot replace the newer selected region set' );
+	gatedRegionCatalogStarted = null;
 	hostedRegionConnector.close();
 	const mismatchedSignedContract = { ...signedEntryContract, spawn: { ...signedEntryContract.spawn, position: [ 2, 8.62, 9 ] } };
 	const mismatchedRegionConnector = new LocalRegionConnector( { ...link, worldId: descriptorWorldId, gateway: 'http://127.0.0.1:4190', createWorldConnector: () => ( { getManifest: async () => mismatchedSignedContract, close() {} } ) } );
