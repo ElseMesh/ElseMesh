@@ -28,9 +28,11 @@ peer delivery too:
 
 - **Private:** both peers need current authorization for this WorldID. The
   serving peer may offer only the asset IDs selected for the requesting
-  visitor. New grants stop when the visitor's admission is revoked. A grant
-  already issued to an independent cache can remain valid until its short
-  expiry because cross-daemon revocation propagation is not yet implemented.
+  visitor. New grants stop when the visitor's admission is revoked. For a
+  bearer invite claim linked to an identity, the owner sends revocation IDs to
+  each cache that holds a grant; the cache rejects grant replay and closes a
+  matching active transfer. A disconnected cache can keep an already-issued
+  grant until its short expiry.
 - **Hybrid:** assets explicitly marked for public distribution may be served
   without an admission grant. All other assets use the private rule.
 - **Public:** static assets may be served to any requester. Manifests, player
@@ -153,16 +155,19 @@ aborts an upload when the asset leaves the current selection, a selected
 asset download takes priority, or the page becomes hidden.
 
 Keep grants short enough to bound revocation delay and never outlive the
-underlying invite, portal, or identity authorization. When `worldd` revokes a
-claim or a portal grant, stop issuing new peer grants and notify active peers
-to close matching transfers. An already issued offline grant cannot be
-revoked instantaneously; expiry bounds that residual window. Visitor upload
-grants currently have a two-minute maximum lifetime and are shortened to the
-admission and cache authorization expiry. Immediate cross-daemon cancellation
-after revocation remains an implementation gate; until then, an already-issued
-grant can be accepted by a cache until its short expiry. Publicly published
-hybrid/public assets follow their explicit distribution policy and do not
-depend on private grants.
+underlying invite, portal, or identity authorization. When an unlinked bearer
+claim is linked to an identity, the owner groups its active upload grant IDs by
+cache and sends authenticated revocation messages over libp2p. The cache stores
+bounded revocation tombstones, rejects those grants on new sessions, and closes
+matching active WebRTC uploads. Failed delivery is logged; disconnected caches
+fall back to grant expiry. The revocation state is in memory, so a cache restart
+also falls back to the remaining grant lifetime. Visitor upload grants have a
+two-minute maximum lifetime and are shortened to the admission and cache
+authorization expiry.
+The current portal-admission model has no cross-world revocation notification,
+so an already-issued upload grant from a portal admission remains valid at the
+cache until its short expiry. Publicly published hybrid/public assets follow
+their explicit distribution policy and do not depend on private grants.
 
 ## Resource and privacy limits
 
@@ -177,6 +182,10 @@ depend on private grants.
 - Bound cache-side replay accounting to 4,096 live grant records. Once the
   table is full, reject a new unique grant until expired records are pruned;
   already-accounted grants retain their remaining byte and request budgets.
+- Bound cache-side upload-revocation tombstones to 4,096 IDs and retain each
+  only slightly beyond the maximum grant lifetime. If the table fills, fail
+  closed by invalidating all upload grants issued through the current time and
+  closing their active sessions; this briefly pauses otherwise valid uploads.
 - Share only verified cached bytes. Never expose local files, cookies,
   account tokens, invite tickets, browser storage, arbitrary URLs, or an
   unrestricted cache index to another peer.
@@ -211,7 +220,7 @@ depend on private grants.
    browser opens that session, consumes chunks, and verifies complete assets
    before inserting them into its cache; stale requests abort with the active
    asset download.
-5. **95% done:** test wrong-world/manifest, wrong-key, unselected-asset,
+5. **98% done:** test wrong-world/manifest, wrong-key, unselected-asset,
    expired-grant, cache-authorization, aggregate byte/request budget, replay
    table capacity, expired-record pruning, and a successful browser-key-bound
    cache transfer. Headless Chromium also rejects one altered cache-peer chunk
@@ -219,8 +228,9 @@ depend on private grants.
    direction-bound grants, operator/browser opt-ins, byte/asset/target/concurrency
    limits, visible-page and selection cancellation, and verified cache import.
    Headless Chromium verifies default-off behavior and a successful opted-in
-   browser-to-cache upload. Remaining: immediate active-revocation propagation
-   between owner and cache daemons.
+   browser-to-cache upload. Unit and libp2p integration tests verify bearer
+   claim revocation, active-session closure, and replay rejection. Remaining:
+   portal-admission revocation propagation, which has no current protocol.
 6. **75% done:** the headless Chromium fixture measures source and payload
    bytes for a cold browser with a warm cache peer, a tampered peer response,
    an advertised peer whose WebRTC negotiation fails, and no online cache
@@ -247,7 +257,7 @@ the asset hash check, and recovers the full asset through the authorized owner
 with zero accepted peer bytes. This is an isolated same-host integration
 fixture, not an independent Internet or Flip7 run.
 
-Implementation is **90% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **92% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -275,6 +285,8 @@ authorized owner supplies the full asset. Visitor uploads now use a separate
 direction-bound owner grant and a cache-side staging/import path. Focused Go
 tests cover grant bounds, admission/selection checks, upload hash verification,
 per-presence byte/asset/target budgets, and crash-left staging-file cleanup.
-The browser e2e verifies opted-in WebRTC seeding and default-off behavior.
-Immediate cross-daemon revocation remains open, alongside cache priority, ICE
-connection failure, and measurements across independent networks.
+The browser e2e verifies opted-in WebRTC seeding and default-off behavior. A
+libp2p integration verifies that linking a bearer claim notifies its cache,
+closes a matching active upload, and blocks replay. Portal-admission revocation
+propagation remains open, alongside cache priority, ICE connection failure,
+and measurements across independent networks.
