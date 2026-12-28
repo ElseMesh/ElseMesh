@@ -37,7 +37,7 @@ const SANDBOX_DOCUMENT = `<!doctype html>
 				worker.onerror = ( error ) => {
 					if ( workerURL ) URL.revokeObjectURL( workerURL );
 					workerURL = null;
-					relay( 'error', { message: error.message || error.type || 'sandbox worker error at ' + ( error.filename || 'unknown' ) + ':' + ( error.lineno || 0 ) } );
+						relay( 'error', { message: error.message || 'sandbox worker error at ' + ( error.filename || 'unknown' ) + ':' + ( error.lineno || 0 ) + ':' + ( error.colno || 0 ) } );
 				};
 				worker.onmessageerror = () => relay( 'messageerror', {} );
 			}
