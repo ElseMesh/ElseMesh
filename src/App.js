@@ -1986,6 +1986,9 @@ export class App {
 			if ( releaseObjectIDs.size ) unloadWorldPackageObjects( root, connector, this.hostedColliders, releaseObjectIDs );
 		}
 		const installedComponentIDs = root.userData.installedWorldComponentIDs || new Set();
+		const serverSelection = connector.assetSelection;
+		const selectedObjectIDs = serverSelection ? new Set( serverSelection.objectIds ) : null;
+		const selectedComponentIDs = serverSelection ? new Set( serverSelection.componentIds ) : null;
 		const releaseComponentIDs = new Set();
 		for ( const component of connector.manifest.components || [] ) {
 			if ( ! installedComponentIDs.has( component.id ) || ! component.streamingBounds ) continue;
@@ -1998,7 +2001,7 @@ export class App {
 		const objects = ( connector.dynamicRegions
 			? selectLocalRegionStreamingObjects( connector, connector.manifest, this.camera )
 			: selectWorldObjectsForView( connector.manifest, this.camera, { maxDistance: 500 } )
-		).filter( ( object ) => ! loaded.has( object.id ) );
+		).filter( ( object ) => ! loaded.has( object.id ) && ( ! selectedObjectIDs || selectedObjectIDs.has( object.id ) ) );
 		if ( connector.dynamicRegions && connector.collisionObjectIDsAlongPath ) {
 			const flying = this.freeCam;
 			const position = flying ? this.camera.position.clone().setY( this.camera.position.y - 1.62 ) : this.player.position.clone();
@@ -2028,12 +2031,12 @@ export class App {
 			const objectByID = new Map( connector.manifest.objects.map( object => [ object.id, object ] ) );
 			for ( const objectID of connector.collisionObjectIDsAlongPath( position, destination ) ) {
 				const object = objectByID.get( objectID );
-				if ( object && ! loaded.has( objectID ) && ! objects.some( selected => selected.id === objectID ) ) objects.push( object );
+				if ( object && ! loaded.has( objectID ) && ( ! selectedObjectIDs || selectedObjectIDs.has( objectID ) ) && ! objects.some( selected => selected.id === objectID ) ) objects.push( object );
 			}
 		}
 		const wantedObjectIDs = new Set( objects.map( ( object ) => object.id ) );
 		const installedComponents = root.userData.installedWorldComponentIDs || new Set();
-		const components = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera ).filter( ( component ) => ( this.vegetationEnabled || ! isVegetationWorldComponent( component ) ) && ! installedComponents.has( component.id ) );
+		const components = selectWorldComponentsForConnectorView( connector, connector.manifest, this.camera ).filter( ( component ) => ( this.vegetationEnabled || ! isVegetationWorldComponent( component ) ) && ! installedComponents.has( component.id ) && ( ! selectedComponentIDs || selectedComponentIDs.has( component.id ) ) );
 		const wantedComponentIDs = new Set( components.map( ( component ) => component.id ) );
 		this.updateWorldCoarseCoverage( connector, root, state );
 		const assetPriorities = new Map( connector.manifest.assets.map( ( asset ) => [ asset.id, asset.priority ] ) );

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,46 @@ type inviteContentToken struct {
 	VisitorKeyFingerprint string
 	VisitorSubject        string
 	ExpiresAt             time.Time
+	AssetSelection        *worldAssetSelectionSnapshot
+}
+
+func (d *daemon) inviteContentAssetSelection(token, presenceKey, assetID string) (bool, bool) {
+	if len(token) != 64 || assetID == "" {
+		return false, false
+	}
+	digest := sha256.Sum256([]byte(token))
+	hash := hex.EncodeToString(digest[:])
+	d.presenceMu.Lock()
+	defer d.presenceMu.Unlock()
+	grant, ok := d.inviteContentTokens[hash]
+	if !ok || presenceKey != "" && grant.PresenceKey != presenceKey || grant.AssetSelection == nil {
+		return false, false
+	}
+	index := sort.Search(len(grant.AssetSelection.Assets), func(index int) bool {
+		return grant.AssetSelection.Assets[index].AssetID >= assetID
+	})
+	return true, index < len(grant.AssetSelection.Assets) && grant.AssetSelection.Assets[index].AssetID == assetID
+}
+
+// updateInviteContentAssetSelectionLocked binds the current server-selected
+// package set to the same capability that gates browser content requests.
+// The caller must hold presenceMu.
+func (d *daemon) updateInviteContentAssetSelectionLocked(token, presenceKey string, selection worldAssetSelectionSnapshot) {
+	if len(token) != 64 || presenceKey == "" {
+		return
+	}
+	digest := sha256.Sum256([]byte(token))
+	hash := hex.EncodeToString(digest[:])
+	grant, ok := d.inviteContentTokens[hash]
+	if !ok || grant.PresenceKey != presenceKey {
+		return
+	}
+	copy := selection
+	copy.Assets = append([]worldAssetSelectionItem(nil), selection.Assets...)
+	copy.ObjectIDs = append([]string(nil), selection.ObjectIDs...)
+	copy.ComponentIDs = append([]string(nil), selection.ComponentIDs...)
+	grant.AssetSelection = &copy
+	d.inviteContentTokens[hash] = grant
 }
 
 func (d *daemon) revokeInviteBearerCapabilities(claimKey string) {

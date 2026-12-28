@@ -260,6 +260,49 @@ func TestPresencePublishesPerVisitorRegionSelectionOnlyWhenItChanges(t *testing.
 	}
 }
 
+func TestPresencePublishesVersionedWorldAssetSelectionOnlyWhenItChanges(t *testing.T) {
+	d := presenceTestDaemon(t)
+	assetID := "sha256:" + strings.Repeat("a", 64)
+	d.world.Assets = []assetRef{{ID: assetID, Bytes: 1}}
+	d.world.Objects = []worldObject{{ID: "elsemesh-object:starter", AssetID: assetID, Transform: transform{Position: vector3{0, 0, 0}}, Scale: vector3{1, 1, 1}}}
+	now := time.Now()
+	pose := presenceTestPose()
+	pose.Position = []float64{0, 1.38, 8}
+	session, err := newPresenceSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := gatewayMessage{Type: "presence.update", WorldID: d.world.WorldID, Pose: pose, SpawnCandidates: [][]float64{{0, 1.38, 8}}}
+	bindPresenceRequest(&join, d.host.ID().String(), session)
+	presenceTestAuthorizeRequest(t, d, &join, d.host.ID().String(), now)
+	first, err := d.presenceRequest(join, now)
+	if err != nil {
+		t.Fatalf("initial admitted presence: %v", err)
+	}
+	if first.AssetSelection == nil || first.AssetSelection.Version != 1 || first.AssetSelection.Manifest != d.world.Version || len(first.AssetSelection.Assets) != 1 || first.AssetSelection.Assets[0] != (worldAssetSelectionItem{AssetID: assetID, Importance: "visible"}) || len(first.AssetSelection.ObjectIDs) != 1 || first.AssetSelection.ObjectIDs[0] != "elsemesh-object:starter" {
+		t.Fatalf("initial static package selection = %+v", first.AssetSelection)
+	}
+	selectionJSON, err := json.Marshal(first.AssetSelection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(selectionJSON), "candidateCount") || strings.Contains(string(selectionJSON), "total") {
+		t.Fatalf("asset selection exposed package totals: %s", selectionJSON)
+	}
+
+	pose.Sequence++
+	unchanged := gatewayMessage{Type: "presence.update", WorldID: d.world.WorldID, Pose: pose, AssetSelectionVersion: first.AssetSelection.Version}
+	bindPresenceRequest(&unchanged, d.host.ID().String(), session)
+	presenceTestAuthorizeRequest(t, d, &unchanged, d.host.ID().String(), now.Add(100*time.Millisecond))
+	second, err := d.presenceRequest(unchanged, now.Add(100*time.Millisecond))
+	if err != nil {
+		t.Fatalf("steady presence: %v", err)
+	}
+	if second.AssetSelection != nil {
+		t.Fatalf("unchanged package selection was resent: %+v", second.AssetSelection)
+	}
+}
+
 func TestPresenceBindsValidInviteToAdmittedSession(t *testing.T) {
 	d := presenceTestDaemon(t)
 	now := time.Now()

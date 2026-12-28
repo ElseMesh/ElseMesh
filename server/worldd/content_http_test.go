@@ -34,7 +34,7 @@ func TestHTTPManifestAndAssetRequireValidInviteCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.inviteContentTokens = map[string]inviteContentToken{
-		capabilityHash: {PresenceKey: "invite-session", ExpiresAt: now.Add(time.Hour)},
+		capabilityHash: {PresenceKey: "invite-session", ExpiresAt: now.Add(time.Hour), AssetSelection: &worldAssetSelectionSnapshot{Assets: []worldAssetSelectionItem{}}},
 		expiredHash:    {PresenceKey: "expired-session", ExpiresAt: now.Add(-time.Second)},
 	}
 
@@ -61,6 +61,17 @@ func TestHTTPManifestAndAssetRequireValidInviteCapability(t *testing.T) {
 			if test.name == "asset" {
 				recorder := httptest.NewRecorder()
 				request := httptest.NewRequest(http.MethodGet, test.path, nil)
+				request.Header.Set("Authorization", "Bearer "+capability)
+				test.handler(recorder, request)
+				if recorder.Code != http.StatusForbidden {
+					t.Fatalf("valid capability outside its asset selection returned status %d; want 403", recorder.Code)
+				}
+				d.inviteContentTokens[capabilityHash] = inviteContentToken{
+					PresenceKey: "invite-session", ExpiresAt: now.Add(time.Hour),
+					AssetSelection: &worldAssetSelectionSnapshot{Assets: []worldAssetSelectionItem{{AssetID: assetID, Importance: "visible"}}},
+				}
+				recorder = httptest.NewRecorder()
+				request = httptest.NewRequest(http.MethodGet, test.path, nil)
 				request.Header.Set("Authorization", "Bearer "+capability)
 				test.handler(recorder, request)
 				if recorder.Code != http.StatusOK || !bytes.Equal(recorder.Body.Bytes(), assetBytes) {

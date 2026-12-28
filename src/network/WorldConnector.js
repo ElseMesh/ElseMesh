@@ -290,6 +290,8 @@ export class WorldConnector {
 		this.loadWorldProviders = loadWorldProviders;
 		this.connectionDiagnostics = new ConnectionDiagnostics();
 		this.manifest = null;
+		this.assetSelectionVersion = 0;
+		this.assetSelection = null;
 		this.contentCapability = contentCapability;
 		this.contentCapabilityExpiresAt = contentCapabilityExpiresAt;
 		this.regionSelectionVersion = 0;
@@ -468,10 +470,14 @@ export class WorldConnector {
 		validatePresencePose( pose );
 		if ( spawnCandidates !== undefined && ( ! Array.isArray( spawnCandidates ) || spawnCandidates.length < 1 || spawnCandidates.length > 1024 || spawnCandidates.some( ( position ) => ! Array.isArray( position ) || position.length !== 3 || ! position.every( ( value ) => Number.isFinite( value ) && Math.abs( value ) <= 100000 ) ) ) ) throw new Error( 'Invalid world spawn candidates' );
 		await this.#ensureInviteAuthorization( signal );
-		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ), ...( this.regionSelectionVersion ? { regionSelectionVersion: this.regionSelectionVersion } : {} ) }, { signal } );
+		const reply = await this.#request( { type: 'presence.update', pose, ...( spawnCandidates ? { spawnCandidates } : {} ), ...( this.regionSelectionVersion ? { regionSelectionVersion: this.regionSelectionVersion } : {} ), ...( this.assetSelectionVersion ? { assetSelectionVersion: this.assetSelectionVersion } : {} ) }, { signal } );
 		invariant( reply.type === 'presence' && reply.worldId === this.worldId && typeof reply.playerId === 'string' && Array.isArray( reply.players ), 'Invalid player presence response' );
 		if ( reply.regionSelection !== undefined ) {
 			invariant( reply.regionSelection && Number.isSafeInteger( reply.regionSelection.version ) && reply.regionSelection.version > 0 && Array.isArray( reply.regionSelection.regions ), 'Invalid world region selection snapshot' );
+		}
+		if ( reply.assetSelection !== undefined ) {
+			this.assetSelection = validateWorldAssetSelectionSnapshot( reply.assetSelection, this.manifest, this.assetSelectionVersion );
+			this.assetSelectionVersion = this.assetSelection.version;
 		}
 		this.pendingInviteTicket = '';
 		this.inviteIdentityBindingPending = false;
@@ -749,6 +755,7 @@ export class WorldConnector {
 		invariant( asset && /^sha256:[0-9a-f]{64}$/.test( asset.id ), 'Asset is not declared by this world' );
 		invariant( Number.isSafeInteger( asset.bytes ) && asset.bytes >= 0 && asset.bytes <= MAX_ASSET_BYTES, 'Asset size is outside the supported range' );
 		if ( this.assets.has( assetId ) ) return this.assets.get( assetId );
+		if ( this.assetSelection && ! this.assetSelection.assets.some( item => item.assetId === assetId ) ) throw new Error( 'World asset is outside the current worldd selection' );
 		let pending = this.assetDownloads.get( assetId );
 		if ( ! pending || pending.controller.signal.aborted ) {
 			pending = { controller: new AbortController(), waiters: 0, settled: false };
@@ -1792,6 +1799,38 @@ export function validateWorldAssets( assets, contentDelivery = 'private' ) {
 		invariant( contentDelivery !== 'public' || asset.cdnURL !== undefined, 'Public world content requires a CDN URL for every asset' );
 	}
 	return assets;
+}
+
+function validateWorldAssetSelectionSnapshot( snapshot, manifest, currentVersion = 0 ) {
+	invariant( snapshot && typeof snapshot === 'object' && ! Array.isArray( snapshot )
+		&& Number.isSafeInteger( snapshot.version ) && snapshot.version > currentVersion
+		&& snapshot.manifestVersion === manifest?.version
+		&& Array.isArray( snapshot.assets ) && snapshot.assets.length <= 10000
+		&& Array.isArray( snapshot.objectIds ) && snapshot.objectIds.length <= 10000
+		&& Array.isArray( snapshot.componentIds ) && snapshot.componentIds.length <= 128,
+	'Worldd returned an invalid static asset selection snapshot' );
+	const assetIDs = new Set( ( manifest.assets || [] ).map( asset => asset.id ) );
+	const objectIDs = new Set( ( manifest.objects || [] ).map( object => object.id ) );
+	const componentIDs = new Set( ( manifest.components || [] ).map( component => component.id ) );
+	const seenAssets = new Set();
+	let previousAssetID = '';
+	for ( const item of snapshot.assets ) {
+		invariant( item && typeof item === 'object' && Object.keys( item ).every( key => [ 'assetId', 'importance' ].includes( key ) )
+			&& assetIDs.has( item.assetId ) && ! seenAssets.has( item.assetId ) && item.assetId > previousAssetID
+			&& [ 'visible', 'nearby', 'background' ].includes( item.importance ), 'Worldd returned an invalid selected asset reference' );
+		seenAssets.add( item.assetId );
+		previousAssetID = item.assetId;
+	}
+	const checkIDs = ( values, known, label ) => {
+		let previous = '';
+		for ( const id of values ) {
+			invariant( typeof id === 'string' && known.has( id ) && id > previous, `Worldd returned an invalid selected ${label} ID` );
+			previous = id;
+		}
+	};
+	checkIDs( snapshot.objectIds, objectIDs, 'object' );
+	checkIDs( snapshot.componentIds, componentIDs, 'component' );
+	return snapshot;
 }
 
 function decodeBase64( value ) {

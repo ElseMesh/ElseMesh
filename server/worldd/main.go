@@ -1883,6 +1883,10 @@ func (d *daemon) handleAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if selectionConfigured, selected := d.inviteContentAssetSelection(strings.TrimPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer "), "", id); selectionConfigured && !selected {
+		http.Error(w, "asset is outside the visitor's current world selection", http.StatusForbidden)
+		return
+	}
 	f, err := d.openVerifiedAsset(asset)
 	if err != nil {
 		http.NotFound(w, r)
@@ -2023,45 +2027,47 @@ type gatewayMessage struct {
 	RegionQuery                 string                   `json:"regionQuery,omitempty"`
 	RegionHeaders               map[string]string        `json:"regionHeaders,omitempty"`
 	RegionSelectionVersion      uint64                   `json:"regionSelectionVersion,omitempty"`
+	AssetSelectionVersion       uint64                   `json:"assetSelectionVersion,omitempty"`
 	CancelRequestID             string                   `json:"cancelRequestId,omitempty"`
 	requestContext              context.Context
 	authenticatedZeroTierNodeID uint64
 }
 
 type peerResponse struct {
-	PlayerID                   string                   `json:"playerId,omitempty"`
-	NodeID                     string                   `json:"nodeId,omitempty"`
-	TargetPeerID               string                   `json:"targetPeerId,omitempty"`
-	ManifestProtocol           string                   `json:"manifestProtocol,omitempty"`
-	Players                    []playerPresence         `json:"players,omitempty"`
-	DoorStates                 []worldDoorState         `json:"doorStates,omitempty"`
-	RegionSelection            *regionSelectionSnapshot `json:"regionSelection,omitempty"`
-	Type                       string                   `json:"type"`
-	WorldID                    string                   `json:"worldId,omitempty"`
-	RequestID                  string                   `json:"requestId,omitempty"`
-	Document                   *signedDocument          `json:"document,omitempty"`
-	RoleRevocations            *signedDocument          `json:"roleRevocations,omitempty"`
-	AuthorityLease             *signedDocument          `json:"authorityLease,omitempty"`
-	AssetID                    string                   `json:"assetId,omitempty"`
-	Offset                     int64                    `json:"offset"`
-	Total                      int64                    `json:"total,omitempty"`
-	Chunk                      string                   `json:"chunk,omitempty"`
-	Error                      string                   `json:"error,omitempty"`
-	SDP                        string                   `json:"sdp,omitempty"`
-	ContentCapability          string                   `json:"contentCapability,omitempty"`
-	ContentCapabilityExpiresAt int64                    `json:"contentCapabilityExpiresAt,omitempty"`
-	VisitorChallengeID         string                   `json:"visitorChallengeId,omitempty"`
-	VisitorNonce               string                   `json:"visitorNonce,omitempty"`
-	IdentityAuthenticated      bool                     `json:"identityAuthenticated"`
-	PortalGrant                *signedDocument          `json:"portalGrant,omitempty"`
-	RegionStatus               int                      `json:"regionStatus,omitempty"`
-	RegionHeaders              map[string]string        `json:"regionHeaders,omitempty"`
-	RegionBody                 string                   `json:"regionBody"`
-	RegionBodyLength           int                      `json:"regionBodyLength,omitempty"`
-	RegionBodyChunks           int                      `json:"regionBodyChunks,omitempty"`
-	RegionBodyChunkSize        int                      `json:"regionBodyChunkSize,omitempty"`
-	RegionChunkIndex           *int                     `json:"regionChunkIndex,omitempty"`
-	RegionBodyChunk            string                   `json:"regionBodyChunk,omitempty"`
+	PlayerID                   string                       `json:"playerId,omitempty"`
+	NodeID                     string                       `json:"nodeId,omitempty"`
+	TargetPeerID               string                       `json:"targetPeerId,omitempty"`
+	ManifestProtocol           string                       `json:"manifestProtocol,omitempty"`
+	Players                    []playerPresence             `json:"players,omitempty"`
+	DoorStates                 []worldDoorState             `json:"doorStates,omitempty"`
+	RegionSelection            *regionSelectionSnapshot     `json:"regionSelection,omitempty"`
+	AssetSelection             *worldAssetSelectionSnapshot `json:"assetSelection,omitempty"`
+	Type                       string                       `json:"type"`
+	WorldID                    string                       `json:"worldId,omitempty"`
+	RequestID                  string                       `json:"requestId,omitempty"`
+	Document                   *signedDocument              `json:"document,omitempty"`
+	RoleRevocations            *signedDocument              `json:"roleRevocations,omitempty"`
+	AuthorityLease             *signedDocument              `json:"authorityLease,omitempty"`
+	AssetID                    string                       `json:"assetId,omitempty"`
+	Offset                     int64                        `json:"offset"`
+	Total                      int64                        `json:"total,omitempty"`
+	Chunk                      string                       `json:"chunk,omitempty"`
+	Error                      string                       `json:"error,omitempty"`
+	SDP                        string                       `json:"sdp,omitempty"`
+	ContentCapability          string                       `json:"contentCapability,omitempty"`
+	ContentCapabilityExpiresAt int64                        `json:"contentCapabilityExpiresAt,omitempty"`
+	VisitorChallengeID         string                       `json:"visitorChallengeId,omitempty"`
+	VisitorNonce               string                       `json:"visitorNonce,omitempty"`
+	IdentityAuthenticated      bool                         `json:"identityAuthenticated"`
+	PortalGrant                *signedDocument              `json:"portalGrant,omitempty"`
+	RegionStatus               int                          `json:"regionStatus,omitempty"`
+	RegionHeaders              map[string]string            `json:"regionHeaders,omitempty"`
+	RegionBody                 string                       `json:"regionBody"`
+	RegionBodyLength           int                          `json:"regionBodyLength,omitempty"`
+	RegionBodyChunks           int                          `json:"regionBodyChunks,omitempty"`
+	RegionBodyChunkSize        int                          `json:"regionBodyChunkSize,omitempty"`
+	RegionChunkIndex           *int                         `json:"regionChunkIndex,omitempty"`
+	RegionBodyChunk            string                       `json:"regionBodyChunk,omitempty"`
 }
 
 func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
@@ -2307,6 +2313,11 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 	case "asset.get":
 		if !d.contentRequestAuthorized(request, time.Now()) {
 			return peerResponse{}, errors.New("invite_auth_required")
+		}
+		if request.presenceKey != "" {
+			if selectionConfigured, selected := d.inviteContentAssetSelection(request.ContentCapability, request.presenceKey, request.AssetID); selectionConfigured && !selected {
+				return peerResponse{}, errors.New("asset_not_selected")
+			}
 		}
 		if !d.canServeAssets(time.Now()) {
 			return peerResponse{}, errors.New("content_cache_not_authorized")

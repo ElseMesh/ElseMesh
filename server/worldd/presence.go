@@ -69,11 +69,12 @@ type playerPresence struct {
 	contentCapabilityExpiresAt time.Time `json:"-"`
 	inviteClaimKey             string    `json:"-"`
 	invitePlayerNumber         *uint16
-	visitorKeyFingerprint      string            `json:"-"`
-	visitorSubject             string            `json:"-"`
-	identityAuthenticated      bool              `json:"-"`
-	regionSelection            map[string]string `json:"-"`
-	regionSelectionVersion     uint64            `json:"-"`
+	visitorKeyFingerprint      string                      `json:"-"`
+	visitorSubject             string                      `json:"-"`
+	identityAuthenticated      bool                        `json:"-"`
+	regionSelection            map[string]string           `json:"-"`
+	regionSelectionVersion     uint64                      `json:"-"`
+	assetSelection             worldAssetSelectionSnapshot `json:"-"`
 }
 
 func newContentCapability() (string, string, error) {
@@ -416,6 +417,8 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 	}
 	presenceIdentityAuthenticated := false
 	var contentCapabilityExpiresAt time.Time
+	var packageSelection worldAssetSelectionSnapshot
+	var selectionLookahead float64
 	if request.Type == "presence.update" {
 		if d.inviteProtectionEnabled() {
 			var authorized bool
@@ -447,6 +450,15 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		}
 		if err := d.validatePresenceAdmission(request.Pose); err != nil {
 			return peerResponse{}, err
+		}
+		maxSpeed, err := d.presenceHorizontalSpeedLimit(request.Pose)
+		if err != nil {
+			return peerResponse{}, errors.New("asset_selection_unavailable")
+		}
+		selectionLookahead = maxSpeed * 2
+		packageSelection, err = selectWorldPackageContent(d.world, *request.Pose, selectionLookahead)
+		if err != nil {
+			return peerResponse{}, fmt.Errorf("asset_selection_unavailable: %w", err)
 		}
 	}
 	if request.Type == "presence.update" && request.InviteTicket != "" {
@@ -570,11 +582,8 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		selectedRegions := map[string]string(nil)
 		regionSelectionVersion := uint64(0)
 		if d.regionProvider != nil {
-			maxSpeed, err := d.presenceHorizontalSpeedLimit(request.Pose)
-			if err != nil {
-				return peerResponse{}, errors.New("region_selection_unavailable")
-			}
-			selectedRegions, err = d.regionProvider.selectRegions(request.Pose.Position, old.regionSelection, maxSpeed*2)
+			var err error
+			selectedRegions, err = d.regionProvider.selectRegions(request.Pose.Position, old.regionSelection, selectionLookahead)
 			if err != nil {
 				return peerResponse{}, fmt.Errorf("region_selection_unavailable: %w", err)
 			}
@@ -586,6 +595,15 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 				if regionSelectionVersion == 0 {
 					return peerResponse{}, errors.New("region_selection_version_exhausted")
 				}
+			}
+		}
+		if exists {
+			packageSelection.Version = old.assetSelection.Version
+		}
+		if !exists || !sameWorldAssetSelection(old.assetSelection, packageSelection) {
+			packageSelection.Version++
+			if packageSelection.Version == 0 {
+				return peerResponse{}, errors.New("asset_selection_version_exhausted")
 			}
 		}
 		if exists && now.Sub(old.updated) < 50*time.Millisecond {
@@ -631,7 +649,10 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 				contentCapabilityExpiresAt = old.contentCapabilityExpiresAt
 			}
 		}
-		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, contentCapabilityExpiresAt: contentCapabilityExpiresAt, inviteClaimKey: inviteClaimKey, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated, regionSelection: selectedRegions, regionSelectionVersion: regionSelectionVersion}
+		d.players[request.presenceKey] = playerPresence{ID: request.presenceKey, playerPose: *request.Pose, UpdatedAt: now.UnixMilli(), updated: now, movementCredit: movementCredit, contentCapabilityHash: contentCapabilityHash, contentCapabilityExpiresAt: contentCapabilityExpiresAt, inviteClaimKey: inviteClaimKey, invitePlayerNumber: invitePlayerNumber, visitorKeyFingerprint: visitorKeyFingerprint, visitorSubject: visitorSubject, identityAuthenticated: presenceIdentityAuthenticated, regionSelection: selectedRegions, regionSelectionVersion: regionSelectionVersion, assetSelection: packageSelection}
+		if request.ContentCapability != "" {
+			d.updateInviteContentAssetSelectionLocked(request.ContentCapability, request.presenceKey, packageSelection)
+		}
 	}
 	players := make([]playerPresence, 0, len(d.players))
 	for _, p := range d.players {
@@ -648,6 +669,13 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		own := d.players[request.presenceKey]
 		if request.RegionSelectionVersion != own.regionSelectionVersion {
 			response.RegionSelection = regionSelectionSnapshotFor(own.regionSelectionVersion, own.regionSelection)
+		}
+	}
+	if request.Type == "presence.update" {
+		own := d.players[request.presenceKey]
+		if request.AssetSelectionVersion != own.assetSelection.Version {
+			selection := own.assetSelection
+			response.AssetSelection = &selection
 		}
 	}
 	return response, nil
