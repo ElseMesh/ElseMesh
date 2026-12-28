@@ -175,10 +175,10 @@ func TestAuthorizedNeighborFetchesSignedManifestAndAssetOverLibp2p(t *testing.T)
 	cache.webrtcSessions = map[string]*worldRTCSession{activeUpload.id: activeUpload}
 	owner.revokeInviteBearerCapabilities(claimKey)
 	revocationDeadline := time.Now().Add(5 * time.Second)
-	for !cache.peerAssetUploadGrantRevoked(grantID, time.Now()) && time.Now().Before(revocationDeadline) {
+	for !cache.peerAssetUploadGrantRevoked(grantID, uploadAuthorization.IssuedAt, time.Now()) && time.Now().Before(revocationDeadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !cache.peerAssetUploadGrantRevoked(grantID, time.Now()) {
+	if !cache.peerAssetUploadGrantRevoked(grantID, uploadAuthorization.IssuedAt, time.Now()) {
 		t.Fatal("owner bearer-claim revocation did not reach the authorized cache over libp2p")
 	}
 	cache.webrtcMu.Lock()

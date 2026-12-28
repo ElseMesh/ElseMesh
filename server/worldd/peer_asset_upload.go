@@ -102,12 +102,15 @@ func (d *daemon) registerPeerAssetUploadGrant(token, presenceKey string, documen
 	return nil
 }
 
-func (d *daemon) peerAssetUploadGrantRevoked(grantID string, now time.Time) bool {
+func (d *daemon) peerAssetUploadGrantRevoked(grantID string, issuedAt int64, now time.Time) bool {
 	if !peerAssetGrantIDPattern.MatchString(grantID) {
 		return false
 	}
 	d.peerAssetUploadMu.Lock()
 	defer d.peerAssetUploadMu.Unlock()
+	if !d.peerAssetUploadRevokedBefore.IsZero() && issuedAt <= d.peerAssetUploadRevokedBefore.Unix() {
+		return true
+	}
 	for id, expiresAt := range d.peerAssetUploadRevoked {
 		if !expiresAt.After(now) {
 			delete(d.peerAssetUploadRevoked, id)
@@ -147,12 +150,17 @@ func (d *daemon) revokePeerAssetUploadGrants(request gatewayMessage, now time.Ti
 		}
 	}
 	if len(d.peerAssetUploadRevoked)+newIDs > peerAssetUploadMaxRevokedRecords {
-		d.peerAssetUploadMu.Unlock()
-		return peerResponse{}, errors.New("peer_asset_upload_revocation_table_full")
+		// Fail closed if precise tombstones are full: invalidate every upload
+		// grant issued through this instant, clear the now-redundant IDs, and
+		// rely on the short signed-grant lifetime to restore upload service.
+		d.peerAssetUploadRevokedBefore = now
+		d.peerAssetUploadRevoked = make(map[string]time.Time)
+	} else {
+		for grantID := range seen {
+			d.peerAssetUploadRevoked[grantID] = now.Add(peerAssetGrantMaxLifetime + peerAssetGrantClockSkew)
+		}
 	}
-	for grantID := range seen {
-		d.peerAssetUploadRevoked[grantID] = now.Add(peerAssetGrantMaxLifetime + peerAssetGrantClockSkew)
-	}
+	revokedBefore := d.peerAssetUploadRevokedBefore
 	d.peerAssetUploadMu.Unlock()
 
 	d.webrtcMu.Lock()
@@ -164,12 +172,14 @@ func (d *daemon) revokePeerAssetUploadGrants(request gatewayMessage, now time.Ti
 	for _, session := range active {
 		session.requestMu.Lock()
 		grantID := ""
-		if session.peerAssetAuthorization != nil {
-			grantID = session.peerAssetAuthorization.GrantID
+		revokeSession := false
+		if authorization := session.peerAssetAuthorization; authorization != nil && authorization.Grant.Direction == peerAssetTransferUpload {
+			grantID = authorization.GrantID
+			revokeSession = authorization.Grant.IssuedAt <= revokedBefore.Unix()
 		}
 		_, revoked := seen[grantID]
 		session.requestMu.Unlock()
-		if revoked {
+		if revokeSession || revoked {
 			d.closeWebRTCSession(session)
 		}
 	}
@@ -338,7 +348,7 @@ func (d *daemon) storePeerAssetSessionRequest(session *worldRTCSession, request 
 	session.requestMu.Lock()
 	defer session.requestMu.Unlock()
 	authorization := session.peerAssetAuthorization
-	if authorization == nil || authorization.Grant.Direction != peerAssetTransferUpload || authorization.Grant.ExpiresAt <= now.Unix() || authorization.Grant.WorldID != session.worldID || authorization.Grant.ServingPeerID != d.host.ID().String() || d.peerAssetUploadGrantRevoked(authorization.GrantID, now) {
+	if authorization == nil || authorization.Grant.Direction != peerAssetTransferUpload || authorization.Grant.ExpiresAt <= now.Unix() || authorization.Grant.WorldID != session.worldID || authorization.Grant.ServingPeerID != d.host.ID().String() || d.peerAssetUploadGrantRevoked(authorization.GrantID, authorization.Grant.IssuedAt, now) {
 		return peerResponse{}, errors.New("peer_asset_upload_grant_expired")
 	}
 	grant := authorization.Grant

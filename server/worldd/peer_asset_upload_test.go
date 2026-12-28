@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -304,5 +305,40 @@ func TestBearerClaimRevocationCollectsItsVisitorUploadGrants(t *testing.T) {
 	}
 	if _, exists := d.inviteContentTokens[tokenHash]; exists {
 		t.Fatal("bearer claim revocation retained the content capability")
+	}
+}
+
+func TestVisitorPeerAssetRevocationTablePressureFailsClosed(t *testing.T) {
+	ownerKey := testKey(t)
+	ownerID := peerIDForTest(t, ownerKey.GetPublic())
+	now := time.Now().Truncate(time.Second)
+	d := presenceTestDaemon(t)
+	d.world.WorldID = "elsemesh:peer-asset-revocation-capacity"
+	d.world.OwnerPeerID = ownerID
+	d.peerAssetUploadRevoked = make(map[string]time.Time, peerAssetUploadMaxRevokedRecords)
+	for index := 0; index < peerAssetUploadMaxRevokedRecords; index++ {
+		d.peerAssetUploadRevoked[fmt.Sprintf("%064x", index+1)] = now.Add(time.Minute)
+	}
+	grantID := fmt.Sprintf("%064x", peerAssetUploadMaxRevokedRecords+1)
+	issuedAt := now.Add(-time.Second).Unix()
+	active := &worldRTCSession{
+		id: "capacity-upload", worldID: d.world.WorldID,
+		peerAssetAuthorization: &peerAssetSessionAuthorization{Grant: peerAssetGrant{
+			Direction: peerAssetTransferUpload, IssuedAt: issuedAt,
+		}, GrantID: grantID},
+	}
+	d.webrtcSessions = map[string]*worldRTCSession{active.id: active}
+	response, err := d.revokePeerAssetUploadGrants(gatewayMessage{
+		Type: "peer-assets.grants.revoke", WorldID: d.world.WorldID,
+		PeerAssetGrantIDs: []string{grantID}, gatewayPeerID: ownerID, fromPeerStream: true,
+	}, now)
+	if err != nil || response.Type != "peer-assets.grants.revoked" {
+		t.Fatalf("full-table revocation did not fail closed: response=%+v err=%v", response, err)
+	}
+	if !d.peerAssetUploadGrantRevoked(grantID, issuedAt, now) {
+		t.Fatal("full-table revocation did not invalidate the grant using its issue-time cutoff")
+	}
+	if active.peerAssetUploadSlot || active.peerAssetUpload != nil {
+		t.Fatalf("full-table fail-closed revocation left an upload active: slot=%v state=%v", active.peerAssetUploadSlot, active.peerAssetUpload)
 	}
 }

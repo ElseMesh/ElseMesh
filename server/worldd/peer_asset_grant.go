@@ -482,7 +482,7 @@ func (d *daemon) authorizePeerAssetSession(session *worldRTCSession, request gat
 		return peerResponse{}, errors.New("peer_asset_grant_invalid")
 	}
 	grantID, err := peerAssetGrantDocumentID(*request.PeerAssetGrant)
-	if err != nil || grant.Direction == peerAssetTransferUpload && d.peerAssetUploadGrantRevoked(grantID, now) {
+	if err != nil || grant.Direction == peerAssetTransferUpload && d.peerAssetUploadGrantRevoked(grantID, grant.IssuedAt, now) {
 		return peerResponse{}, errors.New("peer_asset_grant_revoked")
 	}
 	message := peerAssetProofMessage(grant, challenge.ID, challenge.Nonce)
