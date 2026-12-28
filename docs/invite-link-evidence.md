@@ -880,3 +880,15 @@ without the invite selection binding. The fixture is isolated on one host and
 uses a localhost Vite origin plus a local world gateway. It does not prove an
 independent Internet route, public gateway behavior, Flip7 behavior, or
 peer-cache transfer across ZeroTier and non-ZeroTier networks.
+
+## Friend-invite worldd deployment, 2026-12-28
+
+Built the ZeroTier-enabled `worldd` from source revision `397f9397` using the
+ElseMesh libzt fork and installed it at the service's stable binary path. The
+bundled build's `libzt.so` SHA-256 matched the installed library; the service
+was stopped before replacing `worldd` and restarted at 13:18 UTC. The running
+binary reports revision `397f9397`. Post-restart checks returned HTTP 200 from
+`/healthz` and HTTP 401 from unauthenticated `/api/world/manifest`. The
+existing Player 5 invite remains active and unclaimed. These checks verify
+deployment and admission gating, not a browser invite redemption or rendered
+world.
