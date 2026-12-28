@@ -179,9 +179,9 @@ admission expiry or the serving peer's `content-cache` grant expiry. Focused
 tests cover the grant bindings and the gateway's admission, current-selection,
 browser-key, and cache-peer checks. The full Go server-module suite also
 passes when run with host network permissions for libp2p/WebRTC tests. The
-browser request method has not yet been exercised against a live gateway, no
-peer has consumed its grant, and the browser has not proved possession of the
-bound key to a cache peer.
+grant and candidate request methods have not yet been exercised against a live
+gateway, no peer has consumed a grant, and the browser has not proved
+possession of the bound key to a cache peer.
 
 Implementation is **45% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
