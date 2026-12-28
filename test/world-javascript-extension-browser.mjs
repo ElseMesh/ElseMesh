@@ -123,11 +123,11 @@ try {
 	const result = await inspectPage( browser.page, url );
 	assert.equal( result.status, 'passed', `actual browser Worker passes: ${result.text}` );
 	assert.equal( extensionExfilRequests, 0, 'sandbox CSP blocks the same-origin browser network probe' );
-	assert.match( result.text, /owner-signed package, App activation event, and actual module Worker/, 'the browser verifies the owner-signed package and exercises App activation dispatch' );
+	assert.match( result.text, /owner-signed package, App activation event, opaque-origin worker, and blocked network\/storage access/, 'the browser verifies the owner-signed package, App dispatch, and extension isolation boundary' );
 	assert.match( result.text, /"calls":1.*"isWorker":true/, 'the extension executes in a Worker global scope and retains module state' );
 	assert.match( result.text, /"calls":2.*"isWorker":true/, 'the same dedicated Worker handles sequential calls' );
 	assert.match( result.text, /"calls":3,"eventType":"elsemesh\.world\.activated\/1".*"isWorker":true/, 'App dispatches the subscribed activation event to the same Worker' );
-	console.log( 'World JavaScript extension: owner-signed manifest, loaded world package, and isolated Chromium module Worker passed' );
+	console.log( 'World JavaScript extension: owner-signed manifest, App dispatch, and opaque-origin worker isolation passed' );
 } finally {
 	if ( browserProcess ) await stopBrowser( browserProcess );
 	await vite.close();
