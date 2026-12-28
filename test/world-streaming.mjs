@@ -232,6 +232,7 @@ try {
 	const retainedAssetID = `sha256:${'b'.repeat( 64 )}`;
 	const selectionConnector = new WorldConnector( { worldId: selectionWorldID, gateway: 'https://example.test' } );
 	selectionConnector.manifest = { version: 1, assets: [ { id: staleAssetID, bytes: 1 }, { id: retainedAssetID, bytes: 1 } ], objects: [], components: [] };
+	selectionConnector.webTransportFailed = true;
 	selectionConnector.socket = new FakeWebSocket();
 	const staleDownload = new AbortController();
 	const retainedDownload = new AbortController();
