@@ -457,3 +457,16 @@ interface/address-specific proxy allowances and drops unmatched new traffic.
 No firewall or service state was changed. This check did not probe every
 listener from an independent public host or inspect upstream router/NAT
 configuration, and it did not test an admitted invite or asset transfer.
+
+## Current public-route admission spot check (2026-12-28 10:45 UTC)
+
+From Pi3, the public Funnel returned 200 for the signed node record and
+provider configuration, 401 for unauthenticated manifest and asset requests,
+and 403 for `/api/challenge` with `Origin: https://untrusted.example`. The
+provider-config response body was discarded. This is a selected-route check,
+not an exhaustive route or load audit. Pi3's route to the public Funnel used
+A route lookup for a resolved Funnel address selected Pi3's WLAN interface;
+that lookup does not prove which address curl used. Pi3's direct request to
+the invite's private ZeroTier locator timed out because the ElseMesh ZeroTier
+interface was down and no active `172.22.0.0/16` route was installed. Neither
+check verifies Flip7's Modest Henry egress or an admitted invite session.

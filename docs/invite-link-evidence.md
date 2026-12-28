@@ -828,11 +828,11 @@ not recorded here. At 10:28 UTC, Pi3 fetched the Funnel's signed node-record
 endpoint and received HTTP 200. No `tailscale` CLI was found on Pi3's PATH,
 and Pi3 was still joined to the ElseMesh ZeroTier network, so membership alone
 does not establish the request path. A route lookup for the public Funnel
-hostname selected Pi3's `wlan0` interface and local source address, showing
-that the HTTP request used Pi3's ordinary network interface rather than its
-ZeroTier interface. This verifies public node-record reachability from Pi3,
-not invite admission, asset delivery, gameplay, or Flip7's Modest Henry egress
-route; Flip7 has not yet redeemed this invite.
+hostname's resolved address selected Pi3's `wlan0` interface and local source
+address. This is the kernel route for that address at check time; it does not
+prove which resolved address the HTTP client used. Pi3 reached the public node
+record, but this does not verify invite admission, asset delivery, gameplay,
+or Flip7's Modest Henry egress route; Flip7 has not yet redeemed this invite.
 
 At 10:37 UTC, Pi3 attempted the invite's direct private locator. Its route
 lookup selected the WLAN default gateway and the node-record request timed out.
