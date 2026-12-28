@@ -1,0 +1,72 @@
+import { WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
+import { createPeerAssetProofMessage, createWorldVisitorProofMessage } from '../src/network/AccountClient.js';
+import { PLAYER_PRESENCE_PROTOCOL } from '../src/network/PlayerPresence.js';
+
+const result = document.querySelector( '#result' );
+const params = new URLSearchParams( location.search );
+const assetId = params.get( 'assetId' ) || '';
+const expectedBytes = Number( params.get( 'expectedBytes' ) );
+
+function encodeBase64URL( bytes ) {
+	let binary = '';
+	for ( const byte of bytes ) binary += String.fromCharCode( byte );
+	return btoa( binary ).replace( /\+/g, '-' ).replace( /\//g, '_' ).replace( /=+$/, '' );
+}
+
+function hex( bytes ) {
+	return [ ...bytes ].map( byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' );
+}
+
+function finish( status, value ) {
+	result.dataset.status = status;
+	result.textContent = JSON.stringify( value );
+}
+
+try {
+	if ( ! /^sha256:[0-9a-f]{64}$/.test( assetId ) || ! Number.isSafeInteger( expectedBytes ) || expectedBytes <= 0 ) throw new Error( 'Test page asset parameters are invalid' );
+	const keyPair = await crypto.subtle.generateKey( { name: 'Ed25519' }, true, [ 'sign', 'verify' ] );
+	const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
+	const fingerprint = `sha256:${hex( new Uint8Array( await crypto.subtle.digest( 'SHA-256', publicKey ) ) )}`;
+	const visitorIdentity = {
+		async getWorldVisitorKeyFingerprint() { return fingerprint; },
+		async createWorldVisitorProof( worldId, challenge ) {
+			const signature = new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, createWorldVisitorProofMessage( worldId, challenge ) ) );
+			return { visitorChallengeId: challenge.visitorChallengeId, visitorPublicKey: encodeBase64URL( publicKey ), visitorProof: encodeBase64URL( signature ) };
+		},
+		async createPeerAssetProof( worldId, grant, challenge ) {
+			const signature = new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, createPeerAssetProofMessage( worldId, grant, challenge ) ) );
+			return { peerAssetChallengeId: challenge.peerAssetChallengeId, visitorPublicKey: encodeBase64URL( publicKey ), visitorProof: encodeBase64URL( signature ) };
+		},
+	};
+	const connector = new WorldConnector( {
+		...worldLinkFromLocation(), visitorIdentity,
+		requestLocalNetworkAccess: async () => null,
+	} );
+	try {
+		const manifest = await connector.getManifest();
+		if ( ! manifest.assets.some( asset => asset.id === assetId && asset.bytes === expectedBytes ) ) throw new Error( 'Owner manifest does not declare the expected asset' );
+		await connector.updatePresence( {
+			protocol: PLAYER_PRESENCE_PROTOCOL, sequence: 1, position: [ 0, 1.38, 8 ], yaw: 0, pitch: 0,
+			moving: false, mode: 'walk', avatarProfileId: 'elsemesh.avatar.stock-male/1',
+			appearance: { style: 'male', shirt: '#7194aa', trousers: '#27313d', skin: '#c68c67', hair: '#33251c' },
+		}, { spawnCandidates: [ [ 0, 1.38, 8 ], [ 0.6, 1.38, 8 ], [ -0.6, 1.38, 8 ] ] } );
+		if ( ! connector.assetSelection?.assets.some( asset => asset.assetId === assetId ) ) throw new Error( 'worldd did not select the test asset for the visitor' );
+		const bytes = await connector.getAsset( assetId );
+		const diagnostics = connector.getConnectionDiagnostics();
+		const report = {
+			worldId: connector.worldId,
+			provider: connector.nodeId,
+			assetBytes: bytes.byteLength,
+			peerBytes: diagnostics.transfers.payloadBytes.peer || 0,
+			worlddBytes: diagnostics.transfers.payloadBytes.worldd,
+			peerFailures: diagnostics.transfers.failures.peer || 0,
+			selectedTransport: diagnostics.selected?.transport,
+		};
+		if ( report.assetBytes !== expectedBytes ) throw new Error( 'Browser received an incomplete asset' );
+		finish( 'passed', report );
+	} finally {
+		connector.close();
+	}
+} catch ( error ) {
+	finish( 'failed', { error: error?.stack || String( error ) } );
+}

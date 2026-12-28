@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { fork, spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createServer as createViteServer } from 'vite';
 import { goBuildEnvironment } from './go-build-env.mjs';
 import { validZeroTierGateway } from '../src/network/WorldConnector.js';
 
@@ -18,6 +20,8 @@ const processes = [];
 globalThis.crypto ||= webcrypto;
 let workerGateway;
 let secureGateway;
+let vite;
+let browserProcess;
 const liveDirectoryURL = process.env.ELSEMESH_TEST_DIRECTORY_URL || '';
 const livePublicGateway = process.env.ELSEMESH_TEST_PUBLIC_GATEWAY || '';
 const liveHTTPPort = Number( process.env.ELSEMESH_TEST_HTTP_PORT || 0 );
@@ -28,6 +32,15 @@ assert.equal( Boolean( liveDirectoryURL ), Boolean( livePublicGateway ), 'live W
 assert.equal( Boolean( liveDirectoryURL ), liveHTTPPort > 0 && liveHTTPPort <= 65535, 'live Worker checks require a valid fixed local HTTP port for the gateway tunnel' );
 
 try {
+	vite = await createViteServer( {
+		configFile: false, root: projectRoot, appType: 'mpa',
+		server: { host: '127.0.0.1', port: 0, strictPort: true },
+	} );
+	await vite.listen();
+	const viteAddress = vite.httpServer.address();
+	assert.ok( viteAddress && typeof viteAddress === 'object' && viteAddress.port > 0, 'Vite test page listens on an ephemeral localhost port' );
+	const browserOrigin = `http://127.0.0.1:${viteAddress.port}`;
+
 	const configuredBinary = process.env.ELSEMESH_TEST_WORLDD_BINARY;
 	const binary = configuredBinary ? path.resolve( configuredBinary ) : path.join( tempRoot, 'worldd' );
 	if ( configuredBinary ) {
@@ -93,7 +106,7 @@ try {
 	const ownerArgs = [
 		'--data', ownerData, '--zerotier-data', ownerZeroTierData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ),
 		'--http', `127.0.0.1:${ownerHTTPPort}`, '--dht-mode', 'server', '--public-gateway', secureGateway.url,
-		'--public-gateway-data-policy', 'world-data', '--allow-browser-origin', 'https://elsemesh.org',
+		'--public-gateway-data-policy', 'world-data', '--allow-browser-origin', 'https://elsemesh.org', '--allow-browser-origin', browserOrigin,
 	];
 	if ( liveDirectoryURL ) ownerArgs.push( '--directory-url', liveDirectoryURL );
 	if ( zeroTierRemoteHost ) ownerArgs.push( '--zerotier-path-diagnostics' );
@@ -157,6 +170,17 @@ try {
 	assert.ok( result.ok, `secure connector client failed: ${result.error || 'unknown error'}` );
 	assert.ok( secureGateway.upgrades >= 3, `expected WSS sessions for three distinct invite tickets, saw ${secureGateway.upgrades} upgrades` );
 
+	const peerInvite = makeInvite( 4, { gateway: secureGateway.url } );
+	const browserURL = new URL( peerInvite );
+	browserURL.pathname = '/test/world-gateway-browser-client.html';
+	browserURL.searchParams.set( 'assetId', assetID );
+	browserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	const peerResult = await runPeerAssetBrowserClient( browserURL.href, tempRoot );
+	assert.equal( peerResult.status, 'passed', `browser peer-cache transfer failed: ${peerResult.text}` );
+	assert.equal( peerResult.peerBytes, assetBytes.byteLength, 'headless browser retrieved the full asset from the authorized cache peer' );
+	assert.equal( peerResult.worlddBytes, 0, 'headless browser did not fall back to owner worldd for asset bytes' );
+	console.log( 'ok   headless Chromium proved browser-key-authorized WebRTC asset delivery from a cache worldd' );
+
 	let resolverServer;
 	try {
 		const nodeResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/.well-known/elsemesh/node` );
@@ -217,10 +241,90 @@ try {
 
 	console.log( 'ok   live WSS invite admission, signed resolver lookup, and asset delivery' );
 } finally {
+	if ( browserProcess ) await stopBrowser( browserProcess );
 	for ( const child of processes.reverse() ) await stopDaemon( child );
 	if ( secureGateway?.server?.listening ) await new Promise( resolve => secureGateway.server.close( resolve ) );
 	if ( workerGateway?.server.listening ) await new Promise( resolve => workerGateway.server.close( resolve ) );
+	if ( vite ) await vite.close();
 	await rm( tempRoot, { recursive: true, force: true } );
+}
+
+function chromiumPath() {
+	if ( process.env.ELSEMESH_TEST_CHROMIUM ) return process.env.ELSEMESH_TEST_CHROMIUM;
+	for ( const executable of [ 'chromium', 'chromium-browser', 'google-chrome' ] ) {
+		for ( const directory of ( process.env.PATH || '' ).split( ':' ) ) {
+			const candidate = path.join( directory, executable );
+			try { accessSync( candidate, constants.X_OK ); return candidate; } catch {}
+		}
+	}
+	throw new Error( 'Chromium is required; set ELSEMESH_TEST_CHROMIUM to its executable path' );
+}
+
+async function runPeerAssetBrowserClient( url, profileRoot ) {
+	const profile = path.join( profileRoot, 'peer-browser-profile' );
+	browserProcess = spawn( chromiumPath(), [
+		'--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-extensions',
+		'--disable-background-networking', '--disable-sync', '--no-proxy-server', '--ignore-certificate-errors',
+		'--no-first-run', '--no-default-browser-check', '--remote-debugging-address=127.0.0.1',
+		'--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, 'about:blank',
+	], { detached: true, stdio: 'ignore' } );
+	const activePort = path.join( profile, 'DevToolsActivePort' );
+	const launchDeadline = Date.now() + 10000;
+	while ( ! existsSync( activePort ) && Date.now() < launchDeadline ) {
+		if ( browserProcess.exitCode !== null ) throw new Error( `Chromium exited before DevTools started (${browserProcess.exitCode})` );
+		await new Promise( resolve => setTimeout( resolve, 50 ) );
+	}
+	assert.ok( existsSync( activePort ), 'isolated Chromium starts with its dedicated profile' );
+	const [ port ] = readFileSync( activePort, 'utf8' ).trim().split( /\r?\n/ );
+	const targets = await fetch( `http://127.0.0.1:${port}/json/list` );
+	assert.equal( targets.ok, true, 'isolated Chromium exposes a DevTools page target' );
+	const page = ( await targets.json() ).find( target => target.type === 'page' && target.webSocketDebuggerUrl );
+	assert.ok( page, 'isolated Chromium exposes its page WebSocket' );
+	const socket = new WebSocket( page.webSocketDebuggerUrl );
+	await new Promise( ( resolve, reject ) => {
+		socket.addEventListener( 'open', resolve, { once: true } );
+		socket.addEventListener( 'error', reject, { once: true } );
+	} );
+	let nextID = 0;
+	const pending = new Map();
+	socket.addEventListener( 'message', ( { data } ) => {
+		const message = JSON.parse( data );
+		if ( message.id === undefined ) return;
+		const request = pending.get( message.id );
+		if ( ! request ) return;
+		pending.delete( message.id );
+		if ( message.error ) request.reject( new Error( message.error.message ) );
+		else request.resolve( message.result );
+	} );
+	const command = ( method, params = {} ) => new Promise( ( resolve, reject ) => {
+		const id = ++nextID;
+		pending.set( id, { resolve, reject } );
+		socket.send( JSON.stringify( { id, method, params } ) );
+	} );
+	try {
+		await command( 'Page.enable' );
+		await command( 'Runtime.enable' );
+		await command( 'Page.navigate', { url } );
+		const deadline = Date.now() + 90000;
+		while ( Date.now() < deadline ) {
+			const state = await command( 'Runtime.evaluate', {
+				expression: '({status: document.querySelector("#result")?.dataset.status, text: document.querySelector("#result")?.textContent})',
+				returnByValue: true,
+			} );
+			const value = state.result?.value;
+			if ( value?.status === 'passed' || value?.status === 'failed' ) return { status: value.status, text: value.text, ...JSON.parse( value.text ) };
+			await new Promise( resolve => setTimeout( resolve, 100 ) );
+		}
+		throw new Error( 'browser peer-asset transfer did not complete within 90 seconds' );
+	} finally {
+		socket.close();
+	}
+}
+
+async function stopBrowser( child ) {
+	try { process.kill( -child.pid, 'SIGTERM' ); } catch {}
+	await Promise.race( [ new Promise( resolve => child.once( 'close', resolve ) ), new Promise( resolve => setTimeout( resolve, 1500 ) ) ] );
+	if ( child.exitCode === null && child.signalCode === null ) try { process.kill( -child.pid, 'SIGKILL' ); } catch {}
 }
 
 async function runConnectorClient( { worldID, ownerPeerID, cachePeerID, gateway, inviteURLs, assetID, assetSource, certPath } ) {
