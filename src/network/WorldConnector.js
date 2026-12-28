@@ -492,6 +492,38 @@ export class WorldConnector {
 		return reply;
 	}
 
+	async requestPeerAssetGrant( servingPeerId, assetIDs, { signal } = {} ) {
+		await this.#ensureInviteAuthorization( signal );
+		invariant( this.manifest && this.manifest.ownerPeerId && this.contentCapability && this.contentCapabilityExpiresAt > Date.now(), 'Peer asset grants require current world admission' );
+		invariant( typeof servingPeerId === 'string' && /^[A-Za-z0-9]{20,256}$/.test( servingPeerId ), 'Peer asset grant requires a valid serving peer' );
+		invariant( Array.isArray( assetIDs ) && assetIDs.length > 0 && assetIDs.length <= 256 && assetIDs.every( assetID => typeof assetID === 'string' && /^sha256:[0-9a-f]{64}$/.test( assetID ) ), 'Peer asset grant requires a bounded asset list' );
+		const servingPeer = servingPeerId === this.manifest.ownerPeerId
+			? null
+			: this.manifest.hosts?.find( host => host.peerId === servingPeerId && host.scopes?.includes( 'content-cache' ) );
+		invariant( servingPeerId === this.manifest.ownerPeerId || servingPeer && servingPeer.expiresAt > Date.now() / 1000, 'Peer is not currently authorized to serve this world cache' );
+		invariant( this.assetSelection?.assets && assetIDs.every( assetID => this.assetSelection.assets.some( item => item.assetId === assetID ) ), 'Peer asset grant may request only the current worldd selection' );
+		const requesterKeyFingerprint = await this.visitorIdentity?.getWorldVisitorKeyFingerprint?.();
+		invariant( typeof requesterKeyFingerprint === 'string' && /^sha256:[0-9a-f]{64}$/.test( requesterKeyFingerprint ), 'Peer asset grant requires the admitted browser key' );
+		const requestedAssetIDs = [ ...new Set( assetIDs ) ].sort();
+		invariant( requestedAssetIDs.length === assetIDs.length, 'Peer asset grant asset list contains duplicates' );
+		const reply = await this.#request( { type: 'peer-assets.grant.get', servingPeerId, assetIds: requestedAssetIDs }, { signal } );
+		invariant( reply.type === 'peer-assets.granted' && reply.worldId === this.worldId && reply.peerAssetGrant, 'World gateway returned no peer asset grant' );
+		const document = reply.peerAssetGrant;
+		await verifySignedDocument( document, 'elsemesh.peer-asset-grant/1' );
+		const grant = document.payload;
+		const now = Date.now() / 1000;
+		const admittedUntil = Math.floor( this.contentCapabilityExpiresAt / 1000 );
+		const servingPeerUntil = servingPeer ? servingPeer.expiresAt : Number.MAX_SAFE_INTEGER;
+		const expectedAssets = this.manifest.assets.filter( asset => requestedAssetIDs.includes( asset.id ) );
+		const expectedBytes = expectedAssets.reduce( ( total, asset ) => total + asset.bytes, 0 );
+		const expectedRequests = expectedAssets.reduce( ( total, asset ) => total + Math.ceil( asset.bytes / ( 192 * 1024 ) ), 0 );
+		invariant( document.signer === this.manifest.ownerPeerId && grant?.protocol === 'elsemesh.peer-asset-grant/1' && grant.worldId === this.worldId && /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) && grant.requesterKeyFingerprint === requesterKeyFingerprint && grant.servingPeerId === servingPeerId, 'Peer asset grant owner, world, manifest, requester, or serving peer does not match' );
+		invariant( Array.isArray( grant.assetIds ) && grant.assetIds.length === requestedAssetIDs.length && grant.assetIds.every( ( assetID, index ) => assetID === requestedAssetIDs[ index ] ), 'Peer asset grant does not match the requested asset scope' );
+		invariant( Number.isSafeInteger( grant.issuedAt ) && Number.isSafeInteger( grant.expiresAt ) && grant.issuedAt > 0 && grant.issuedAt <= now + 30 && grant.expiresAt > now && grant.expiresAt <= grant.issuedAt + 120 && grant.expiresAt <= admittedUntil && grant.expiresAt <= servingPeerUntil, 'Peer asset grant is expired or outlives its admission or serving-peer authorization' );
+		invariant( Number.isSafeInteger( grant.maxBytes ) && grant.maxBytes === expectedBytes && Number.isSafeInteger( grant.maxRequests ) && grant.maxRequests === expectedRequests && grant.maxBytes > 0 && grant.maxBytes <= MAX_ASSET_BYTES, 'Peer asset grant transfer limits do not match its asset scope' );
+		return document;
+	}
+
 	acknowledgeRegionSelection( version ) {
 		invariant( Number.isSafeInteger( version ) && version >= 0, 'Invalid acknowledged region selection version' );
 		if ( version <= this.regionSelectionVersion ) return;
@@ -1136,7 +1168,7 @@ export class WorldConnector {
 
 	async #request( message, { signal, directOnly = false } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
-		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
+		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );

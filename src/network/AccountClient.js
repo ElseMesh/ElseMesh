@@ -172,6 +172,14 @@ export class AccountClient {
 		return { visitorChallengeId: challenge.visitorChallengeId, visitorPublicKey: encodeBase64URL( publicKey ), visitorProof: encodeBase64URL( signature ) };
 	}
 
+	async getWorldVisitorKeyFingerprint() {
+		if ( ! globalThis.isSecureContext || ! globalThis.crypto?.subtle || ! globalThis.indexedDB ) throw new Error( 'Secure context, WebCrypto, and IndexedDB are required' );
+		const keyPair = await this.#keyPair();
+		const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
+		const digest = new Uint8Array( await crypto.subtle.digest( 'SHA-256', publicKey ) );
+		return `sha256:${[ ...digest ].map( byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' )}`;
+	}
+
 	async getWorldIdentity( worldId ) {
 		if ( ! isWorldID( worldId ) ) throw new Error( 'A valid world ID is required' );
 		const identity = await this.#request( `/api/world-identity?worldId=${ encodeURIComponent( worldId ) }`, { authenticated: true } );
