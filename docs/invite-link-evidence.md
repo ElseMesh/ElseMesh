@@ -932,3 +932,11 @@ Google signature, audience, issuer, and nonce validation; Facebook
 OIDC state, PKCE, token signature/claims, and state-replay rejection. These
 provider simulations do not establish successful sign-in with the live Google,
 Facebook, or Telegram applications.
+
+At 2026-12-28 14:48 UTC, after syncing the current source, focused `worldd`
+selection tests passed for accepted-pose, bounds, importance, and nearby-portal
+selection; versioned region and static-asset selections; expansion as the
+visitor approaches a region; suppression of unchanged snapshots; and omission
+of package-total counts from the browser response. These tests do not exercise
+live movement, cache eviction under real browser quota, or rendered portal
+approach.
