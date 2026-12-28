@@ -80,9 +80,10 @@ now return versioned per-visitor selections based on admitted presence,
 bounded movement lookahead, and world-authored portal-proximity zones. Static
 package selection is bound to the visitor capability, private asset requests
 outside it are rejected, and WebGL/WebGPU startup applies its initial
-selection before package preload. The browser validates snapshots and filters
-later object/component streaming. Cache-capacity-aware selection and
-cancellation of stale predicted transfers remain incomplete.
+selection before package preload. The browser validates snapshots, filters
+later object/component streaming, and aborts a view batch when its content is
+no longer wanted. Cache-capacity-aware selection and a moving-visitor test of
+selection-driven cancellation remain incomplete.
 
 The target protocol applies to every world type and provider. After admission,
 `worldd` chooses the current and predicted-nearby content from the accepted
@@ -110,9 +111,9 @@ Higher-importance cached content must not be evicted to make room for
 predicted-next-location data. A small world may select all required content
 when the priority/cache budget allows it; a large world streams progressively.
 When a visitor moves, worldd replaces the selection snapshot and the browser
-uses it for later requests. The browser must cancel stale predicted transfers
-while preserving useful cached data; that behavior remains to be implemented
-and verified.
+uses it for later requests. Its view loader aborts stale batches while
+preserving useful cached data; selection-change cancellation and cache
+priority still need moving-visitor verification.
 
 ## Owner-signed browser behavior events
 
