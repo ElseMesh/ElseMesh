@@ -44,6 +44,18 @@ request timed out. A separate `/healthz` request from Pi3 through the public
 Quick Tunnel returned 200. This verifies the public fallback from Pi3 only,
 not the Flip7 egress route or direct private path.
 
+On 2026-12-28, Pi3 was still joined to the shared ElseMesh ZeroTier network
+and ZeroTier reported the network `OK` with its assigned `172.22.0.0/16`
+address, but the Linux TAP interface was administratively down. That left no
+overlay route, so the private gateway address was sent toward Wi-Fi. Bringing
+the existing TAP interface up restored the connected overlay route. From Pi3,
+the route lookup then selected that interface and direct HTTP requests to the
+private `worldd` gateway returned 200 for `/healthz` and
+`/.well-known/elsemesh/node`. The ZeroTier service remained active throughout;
+this was an interface-state issue, not a missing network authorization or
+resolver failure. This confirms Pi3's direct private route is working now;
+recheck after a reboot before treating interface recovery as persistent.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
