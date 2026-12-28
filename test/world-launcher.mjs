@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, getHomeWorld, homeWorldStorageKey, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
-import { createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
+import { createWorldInviteRetryURL, createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
 
 class MemoryStorage {
@@ -64,6 +64,14 @@ assert.equal( binaryTicketURL.searchParams.has( 'directory' ), false );
 assert.equal( parseWorldInviteURL( binaryTicketURL.href, pageURL ), binaryTicketURL.href, 'ticket paste preserves the opaque invite code on the current app path' );
 assert.deepEqual( worldLinkFromLocation( { search: binaryTicketURL.search, hash: binaryTicketURL.hash, origin: binaryTicketURL.origin } ).inviteTicket, { ...ticketFields, ticketCode } );
 assert.equal( worldLinkFromLocation( { search: binaryTicketURL.search, hash: binaryTicketURL.hash, origin: binaryTicketURL.origin } ).zeroTierNodeId, '' );
+const sanitizedInvitePage = new URL( binaryTicketURL );
+sanitizedInvitePage.hash = '';
+const retryInviteURL = new URL( createWorldInviteRetryURL( { pageURL: sanitizedInvitePage.href, ticketCode } ) );
+assert.equal( retryInviteURL.searchParams.has( 'invite' ), false, 'retry never puts the bearer ticket in the website request query' );
+assert.equal( new URLSearchParams( retryInviteURL.hash.slice( 1 ) ).get( 'invite' ), ticketCode, 'retry restores the original bearer ticket in the fragment' );
+const retriedInvite = worldLinkFromLocation( retryInviteURL );
+assert.equal( retriedInvite.inviteTicket.ticketCode, ticketCode, 'retry parses back to the same invite ticket' );
+assert.equal( retriedInvite.zeroTierGateway, 'http://172.22.18.42:43127', 'retry retains the ticket-embedded ZeroTier locator' );
 assert.equal( binaryTicketURL.href.includes( 'e3918db4832a3056' ), false, 'bearer ticket text never serializes a ZeroTier network ID' );
 const accountInviteURL = new URL( createWorldInviteURL( {
 	pageURL, worldId: 'elsemesh:cave', privateGateway: 'http://172.22.18.42:43127', directory: 'https://resolver.example', identityRequired: true, ownerNodeId: peerId,

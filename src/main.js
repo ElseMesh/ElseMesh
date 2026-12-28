@@ -3,7 +3,7 @@ import { App } from './App.js';
 import { UI } from './ui/UI.js';
 import { AppUI } from './ui/AppUI.js';
 import { defaultHomeWorldURL } from './network/WorldLauncher.js';
-import { worldLinkFromLocation } from './network/WorldConnector.js';
+import { createWorldInviteRetryURL, worldLinkFromLocation } from './network/WorldConnector.js';
 import { AccountClient, accountConfiguration } from './network/AccountClient.js';
 import { connectionHelpForError } from './network/ConnectionHelp.js';
 import { loadWorldProviders } from 'virtual:elsemesh-world-providers';
@@ -116,9 +116,7 @@ if ( inviteLink?.inviteTicket ) {
 	cleanURL.hash = '';
 	history.replaceState( history.state, '', cleanURL.href );
 	ui.setConnectionRetryHandler( () => {
-		const retryURL = new URL( location.href );
-		retryURL.hash = new URLSearchParams( [ [ 'invite', inviteLink.inviteTicket.ticketCode ] ] ).toString();
-		location.replace( retryURL.href );
+		location.replace( createWorldInviteRetryURL( { pageURL: location.href, ticketCode: inviteLink.inviteTicket.ticketCode } ) );
 	} );
 }
 const app = new App( {

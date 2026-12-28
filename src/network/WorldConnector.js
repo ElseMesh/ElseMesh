@@ -240,6 +240,15 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 	return url.href;
 }
 
+export function createWorldInviteRetryURL( { pageURL = globalThis.location?.href, ticketCode } = {} ) {
+	invariant( typeof ticketCode === 'string' && isWorldInviteTicketCode( ticketCode ), 'Retry requires the original bearer invite ticket' );
+	const url = new URL( pageURL );
+	url.searchParams.delete( 'invite' );
+	url.hash = new URLSearchParams( [ [ 'invite', ticketCode ] ] ).toString();
+	invariant( url.href.length <= 4096, 'Invite retry URL is too long' );
+	return url.href;
+}
+
 export class WorldConnector {
 	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, gatewayDataPolicy = 'control-only', providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
