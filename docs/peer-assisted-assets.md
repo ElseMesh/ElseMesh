@@ -138,7 +138,7 @@ do not depend on private grants.
 
 ## Implementation gates
 
-1. Define and test signed peer-grant encoding, scope, expiry, and key binding.
+1. **Done:** define and test signed peer-grant encoding, scope, expiry, and key binding.
 2. Add bounded cache advertisements and candidate selection to the existing
    per-world admission/presence path; do not introduce a global peer index.
 3. Add a direct browser-to-browser WebRTC data-channel protocol with request
@@ -150,7 +150,17 @@ do not depend on private grants.
 6. Verify cache-priority behavior and the complete invite flow on browsers
    both on and off the shared ElseMesh ZeroTier network.
 
-Implementation is **25% done**. The daemon-to-daemon `content-cache` path,
+The `elsemesh.peer-asset-grant/1` document is signed by the world owner and
+binds the signed manifest payload digest, requester browser-key fingerprint,
+authorized serving peer, and a sorted bounded list of selected SHA-256 asset
+IDs. It declares the selected bytes and 192 KiB chunk-request limits. Its
+two-minute maximum lifetime is shortened further by either the visitor's
+admission expiry or the serving peer's `content-cache` grant expiry. Focused
+and full `worldd` package tests cover these bindings and bounds. This grant
+format is not yet issued or consumed by a live transfer path, and the browser
+has not yet proved possession of the bound key to a cache peer.
+
+Implementation is **30% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. Because invite
