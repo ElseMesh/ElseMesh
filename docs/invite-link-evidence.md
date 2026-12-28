@@ -87,6 +87,12 @@ The browser did not reach world rendering. This separates a working Flip7
 host-level ZeroTier route from the still-blocked browser permission path; it is
 not a graphics result and did not route through Pi3.
 
+At the same check, HTTPS probes from the host to the invite's public Tailscale
+Funnel returned HTTP 200 for `/healthz` and the signed node-record endpoint.
+This verifies that the public fallback was reachable from the host at that
+time; it does not prove Flip7 reached that fallback, completed invite
+admission, or rendered the world.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
