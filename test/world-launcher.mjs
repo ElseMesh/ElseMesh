@@ -72,6 +72,16 @@ assert.equal( new URLSearchParams( retryInviteURL.hash.slice( 1 ) ).get( 'invite
 const retriedInvite = worldLinkFromLocation( retryInviteURL );
 assert.equal( retriedInvite.inviteTicket.ticketCode, ticketCode, 'retry parses back to the same invite ticket' );
 assert.equal( retriedInvite.zeroTierGateway, 'http://172.22.18.42:43127', 'retry retains the ticket-embedded ZeroTier locator' );
+const gatewayInviteURL = new URL( createWorldInviteURL( {
+	pageURL, inviteTicket: ticketFields, inviteGateway: 'https://world-gateway.example',
+} ) );
+const gatewayRetryURL = new URL( createWorldInviteRetryURL( {
+	pageURL: `${gatewayInviteURL.origin}${gatewayInviteURL.pathname}${gatewayInviteURL.search}`, ticketCode,
+} ) );
+const gatewayRetriedInvite = worldLinkFromLocation( gatewayRetryURL );
+assert.equal( gatewayRetriedInvite.inviteTicket.ticketCode, ticketCode, 'retry keeps the same bearer ticket when a public fallback gateway is present' );
+assert.equal( gatewayRetriedInvite.zeroTierGateway, 'http://172.22.18.42:43127', 'retry still tries the embedded ZeroTier locator first' );
+assert.equal( gatewayRetriedInvite.inviteGateway, 'https://world-gateway.example', 'retry preserves the public gateway for fallback after ZeroTier fails' );
 assert.equal( binaryTicketURL.href.includes( 'e3918db4832a3056' ), false, 'bearer ticket text never serializes a ZeroTier network ID' );
 const accountInviteURL = new URL( createWorldInviteURL( {
 	pageURL, worldId: 'elsemesh:cave', privateGateway: 'http://172.22.18.42:43127', directory: 'https://resolver.example', identityRequired: true, ownerNodeId: peerId,
