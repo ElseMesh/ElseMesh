@@ -1,6 +1,9 @@
-**0% done — Browser peer-assisted asset delivery:** explore sharing immutable,
-content-addressed assets between consenting visitors to reduce `worldd` and
-gateway load. Verify each received asset by SHA-256 before use. Respect the
-world's admission policy and copyright cache window (default one month, minimum
-24 hours); do not publish copyright-sensitive content to a permanent public
-cache.
+**85% done — Peer-assisted asset delivery:** the browser can obtain
+worldd-selected immutable assets from owner-authorized cache peers over direct
+WebRTC, verify SHA-256 before caching, and fall back to an authorized owner
+provider when the peer is unavailable or returns invalid data. Delivery follows
+the world's private, hybrid, or public asset policy; world operators consent to
+distribution of their supplied content, and copyright-sensitive derived
+content is out of scope. Remaining: visitor cache upload opt-in, active
+revocation behavior, ICE-failure and source-choice coverage, and independent-
+network/Flip7 measurements. See [peer-assisted assets](docs/peer-assisted-assets.md).

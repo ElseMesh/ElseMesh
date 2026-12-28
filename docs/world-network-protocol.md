@@ -945,19 +945,19 @@ from the configured HTTPS host and verify the declared size and SHA-256. A CDN
 reduces repeated asset-byte transfers through `worldd`; it does not select the
 world, authorize a provider, replace the signed manifest, or carry live state.
 If the CDN object is absent or invalid, the browser falls back to an authorized
-world provider. Long-lived immutable CDN caching is suitable only for content
-the world owner is entitled to publish that way.
+world provider. World operators consent to treating published assets as
+public-domain content for distribution; copyright-sensitive derived content is
+out of scope.
 
 Keep the ElseMesh engine and other reusable static application files on an
 ordinary web host such as GitHub Pages. World content follows its configured
-private, hybrid, or public static asset policy; published immutable content
-can remain cached permanently under its SHA-256 URL. The browser's
-origin-private region cache
-defaults to a fixed 30-day expiry. App-driven quota trimming retains each entry
-for at least 24 hours and at most one month. Browser storage pressure or
-visitor-cleared site data can remove entries sooner. `worldd` and its provider
-choose or expose the authorized content available to the browser, while the
-browser fetches the particular visible or nearby assets it needs.
+private, hybrid, or public static asset policy. Verified immutable content is
+cached by SHA-256 identity and retained according to importance and browser
+storage capacity; content updates produce new IDs. Private delivery gates new
+downloads but cannot revoke bytes already delivered to a browser. Public
+immutable assets may remain cached permanently. `worldd` and its provider
+choose or expose the content available to the browser, while the browser
+fetches the particular visible or nearby assets it needs.
 Changing presence, doors, vehicles, and other shared simulation state continue
 over the world data connection to the authoritative `worldd`.
 
