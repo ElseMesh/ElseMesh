@@ -21,7 +21,6 @@ globalThis.crypto ||= webcrypto;
 let workerGateway;
 let secureGateway;
 let vite;
-let browserProcess;
 const liveDirectoryURL = process.env.ELSEMESH_TEST_DIRECTORY_URL || '';
 const livePublicGateway = process.env.ELSEMESH_TEST_PUBLIC_GATEWAY || '';
 const liveHTTPPort = Number( process.env.ELSEMESH_TEST_HTTP_PORT || 0 );
@@ -261,7 +260,6 @@ try {
 
 	console.log( 'ok   live WSS invite admission, signed resolver lookup, and asset delivery' );
 } finally {
-	if ( browserProcess ) await stopBrowser( browserProcess );
 	for ( const child of processes.reverse() ) await stopDaemon( child );
 	if ( secureGateway?.server?.listening ) await new Promise( resolve => secureGateway.server.close( resolve ) );
 	if ( workerGateway?.server.listening ) await new Promise( resolve => workerGateway.server.close( resolve ) );
@@ -281,51 +279,52 @@ function chromiumPath() {
 }
 
 async function runPeerAssetBrowserClient( url, profileRoot ) {
-	const profile = path.join( profileRoot, 'peer-browser-profile' );
-	browserProcess = spawn( chromiumPath(), [
+	const profile = await mkdtemp( path.join( profileRoot, 'peer-browser-profile-' ) );
+	const browserProcess = spawn( chromiumPath(), [
 		'--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-extensions',
 		'--disable-background-networking', '--disable-sync', '--no-proxy-server', '--ignore-certificate-errors',
 		'--no-first-run', '--no-default-browser-check', '--remote-debugging-address=127.0.0.1',
 		'--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, 'about:blank',
 	], { detached: true, stdio: 'ignore' } );
-	const activePort = path.join( profile, 'DevToolsActivePort' );
-	const launchDeadline = Date.now() + 10000;
-	while ( ! existsSync( activePort ) && Date.now() < launchDeadline ) {
-		if ( browserProcess.exitCode !== null ) throw new Error( `Chromium exited before DevTools started (${browserProcess.exitCode})` );
-		await new Promise( resolve => setTimeout( resolve, 50 ) );
-	}
-	assert.ok( existsSync( activePort ), 'isolated Chromium starts with its dedicated profile' );
-	const [ port ] = readFileSync( activePort, 'utf8' ).trim().split( /\r?\n/ );
-	const targets = await fetch( `http://127.0.0.1:${port}/json/list` );
-	assert.equal( targets.ok, true, 'isolated Chromium exposes a DevTools page target' );
-	const page = ( await targets.json() ).find( target => target.type === 'page' && target.webSocketDebuggerUrl );
-	assert.ok( page, 'isolated Chromium exposes its page WebSocket' );
-	const socket = new WebSocket( page.webSocketDebuggerUrl );
-	await new Promise( ( resolve, reject ) => {
-		socket.addEventListener( 'open', resolve, { once: true } );
-		socket.addEventListener( 'error', reject, { once: true } );
-	} );
-	let nextID = 0;
-	const pending = new Map();
-	const browserLogs = [];
-	socket.addEventListener( 'message', ( { data } ) => {
-		const message = JSON.parse( data );
-		if ( message.method === 'Runtime.exceptionThrown' ) browserLogs.push( `exception: ${message.params.exceptionDetails.text} ${message.params.exceptionDetails.exception?.description || ''}` );
-		if ( message.method === 'Runtime.consoleAPICalled' ) browserLogs.push( `console.${message.params.type}: ${message.params.args.map( value => value.value || value.description || '' ).join( ' ' )}` );
-		if ( message.method === 'Log.entryAdded' ) browserLogs.push( `browser log: ${message.params.entry.text}` );
-		if ( message.id === undefined ) return;
-		const request = pending.get( message.id );
-		if ( ! request ) return;
-		pending.delete( message.id );
-		if ( message.error ) request.reject( new Error( message.error.message ) );
-		else request.resolve( message.result );
-	} );
-	const command = ( method, params = {} ) => new Promise( ( resolve, reject ) => {
-		const id = ++nextID;
-		pending.set( id, { resolve, reject } );
-		socket.send( JSON.stringify( { id, method, params } ) );
-	} );
+	let socket;
 	try {
+		const activePort = path.join( profile, 'DevToolsActivePort' );
+		const launchDeadline = Date.now() + 10000;
+		while ( ! existsSync( activePort ) && Date.now() < launchDeadline ) {
+			if ( browserProcess.exitCode !== null ) throw new Error( `Chromium exited before DevTools started (${browserProcess.exitCode})` );
+			await new Promise( resolve => setTimeout( resolve, 50 ) );
+		}
+		assert.ok( existsSync( activePort ), 'isolated Chromium starts with its dedicated profile' );
+		const [ port ] = readFileSync( activePort, 'utf8' ).trim().split( /\r?\n/ );
+		const targets = await fetch( `http://127.0.0.1:${port}/json/list` );
+		assert.equal( targets.ok, true, 'isolated Chromium exposes a DevTools page target' );
+		const page = ( await targets.json() ).find( target => target.type === 'page' && target.webSocketDebuggerUrl );
+		assert.ok( page, 'isolated Chromium exposes its page WebSocket' );
+		socket = new WebSocket( page.webSocketDebuggerUrl );
+		await new Promise( ( resolve, reject ) => {
+			socket.addEventListener( 'open', resolve, { once: true } );
+			socket.addEventListener( 'error', reject, { once: true } );
+		} );
+		let nextID = 0;
+		const pending = new Map();
+		const browserLogs = [];
+		socket.addEventListener( 'message', ( { data } ) => {
+			const message = JSON.parse( data );
+			if ( message.method === 'Runtime.exceptionThrown' ) browserLogs.push( `exception: ${message.params.exceptionDetails.text} ${message.params.exceptionDetails.exception?.description || ''}` );
+			if ( message.method === 'Runtime.consoleAPICalled' ) browserLogs.push( `console.${message.params.type}: ${message.params.args.map( value => value.value || value.description || '' ).join( ' ' )}` );
+			if ( message.method === 'Log.entryAdded' ) browserLogs.push( `browser log: ${message.params.entry.text}` );
+			if ( message.id === undefined ) return;
+			const request = pending.get( message.id );
+			if ( ! request ) return;
+			pending.delete( message.id );
+			if ( message.error ) request.reject( new Error( message.error.message ) );
+			else request.resolve( message.result );
+		} );
+		const command = ( method, params = {} ) => new Promise( ( resolve, reject ) => {
+			const id = ++nextID;
+			pending.set( id, { resolve, reject } );
+			socket.send( JSON.stringify( { id, method, params } ) );
+		} );
 		await command( 'Page.enable' );
 		await command( 'Runtime.enable' );
 		await command( 'Log.enable' );
@@ -346,14 +345,31 @@ async function runPeerAssetBrowserClient( url, profileRoot ) {
 		} );
 		throw new Error( `browser peer-asset transfer did not complete within 90 seconds: ${JSON.stringify( finalState.result?.value )}\n${browserLogs.join( '\n' )}` );
 	} finally {
-		socket.close();
+		socket?.close();
+		await stopBrowser( browserProcess );
+		await rm( profile, { recursive: true, force: true } );
 	}
 }
 
 async function stopBrowser( child ) {
+	if ( child.exitCode !== null || child.signalCode !== null ) return;
 	try { process.kill( -child.pid, 'SIGTERM' ); } catch {}
-	await Promise.race( [ new Promise( resolve => child.once( 'close', resolve ) ), new Promise( resolve => setTimeout( resolve, 1500 ) ) ] );
-	if ( child.exitCode === null && child.signalCode === null ) try { process.kill( -child.pid, 'SIGKILL' ); } catch {}
+	if ( await waitForChildExit( child, 1500 ) ) return;
+	try { process.kill( -child.pid, 'SIGKILL' ); } catch {}
+	try { child.kill( 'SIGKILL' ); } catch {}
+	if ( ! await waitForChildExit( child, 3000 ) ) throw new Error( 'isolated Chromium did not stop after SIGKILL' );
+}
+
+async function waitForChildExit( child, timeoutMs ) {
+	if ( child.exitCode !== null || child.signalCode !== null ) return true;
+	return new Promise( resolve => {
+		const onClose = () => { clearTimeout( timer ); resolve( true ); };
+		const timer = setTimeout( () => {
+			child.removeListener( 'close', onClose );
+			resolve( false );
+		}, timeoutMs );
+		child.once( 'close', onClose );
+	} );
 }
 
 async function runConnectorClient( { worldID, ownerPeerID, cachePeerID, gateway, inviteURLs, assetID, assetSource, certPath } ) {
