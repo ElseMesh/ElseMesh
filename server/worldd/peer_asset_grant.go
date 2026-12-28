@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -269,6 +272,18 @@ func createPeerAssetGrant(manifestDocument signedDocument, ownerKey crypto.PrivK
 // and both admission and cache-grant expiry. The caller must still verify the
 // browser's fresh proof of possession before accepting a peer connection.
 func validatePeerAssetGrant(document, manifestDocument signedDocument, requesterFingerprint, servingPeerID, assetID string, admissionExpiresAt, now time.Time) (peerAssetGrant, error) {
+	grant, err := validatePeerAssetGrantDocument(document, manifestDocument, requesterFingerprint, servingPeerID, admissionExpiresAt, now)
+	if err != nil {
+		return peerAssetGrant{}, err
+	}
+	selected := sort.SearchStrings(grant.AssetIDs, assetID)
+	if !assetIDPattern.MatchString(assetID) || selected >= len(grant.AssetIDs) || grant.AssetIDs[selected] != assetID {
+		return peerAssetGrant{}, errors.New("asset is outside the peer grant scope")
+	}
+	return grant, nil
+}
+
+func validatePeerAssetGrantDocument(document, manifestDocument signedDocument, requesterFingerprint, servingPeerID string, admissionExpiresAt, now time.Time) (peerAssetGrant, error) {
 	var grant peerAssetGrant
 	if err := verifyDocument(document, peerAssetGrantProtocol); err != nil {
 		return grant, err
@@ -300,11 +315,120 @@ func validatePeerAssetGrant(document, manifestDocument signedDocument, requester
 	if grant.MaxBytes != totalBytes || grant.MaxRequests != maxRequests || grant.MaxBytes <= 0 || grant.MaxBytes > peerAssetGrantMaxBytes {
 		return grant, errors.New("peer asset grant transfer limits do not match its asset scope")
 	}
-	selected := sort.SearchStrings(grant.AssetIDs, assetID)
-	if !assetIDPattern.MatchString(assetID) || selected >= len(grant.AssetIDs) || grant.AssetIDs[selected] != assetID {
-		return grant, errors.New("asset is outside the peer grant scope")
-	}
 	return grant, nil
+}
+
+type peerAssetChallenge struct {
+	ID        string
+	Nonce     string
+	ExpiresAt time.Time
+}
+
+type peerAssetSessionAuthorization struct {
+	Grant                peerAssetGrant
+	RequesterFingerprint string
+	BytesServed          int64
+	RequestsServed       uint32
+}
+
+func (d *daemon) issuePeerAssetChallenge(session *worldRTCSession, request gatewayMessage, now time.Time) (peerResponse, error) {
+	if session == nil || session.worldID != d.world.WorldID || session.gatewayPeerID != d.world.OwnerPeerID {
+		return peerResponse{}, errors.New("peer_asset_challenge_denied")
+	}
+	var idBytes [16]byte
+	var nonceBytes [32]byte
+	if _, err := rand.Read(idBytes[:]); err != nil {
+		return peerResponse{}, err
+	}
+	if _, err := rand.Read(nonceBytes[:]); err != nil {
+		return peerResponse{}, err
+	}
+	challenge := peerAssetChallenge{
+		ID:        hex.EncodeToString(idBytes[:]),
+		Nonce:     base64.RawURLEncoding.EncodeToString(nonceBytes[:]),
+		ExpiresAt: now.Add(60 * time.Second),
+	}
+	session.requestMu.Lock()
+	session.peerAssetChallenge = &challenge
+	session.requestMu.Unlock()
+	return peerResponse{
+		Type: "peer-assets.challenge", WorldID: d.world.WorldID, RequestID: request.RequestID,
+		PeerAssetChallengeID: challenge.ID, PeerAssetNonce: challenge.Nonce,
+	}, nil
+}
+
+func (d *daemon) authorizePeerAssetSession(session *worldRTCSession, request gatewayMessage, now time.Time) (peerResponse, error) {
+	if session == nil || session.worldID != d.world.WorldID || session.gatewayPeerID != d.world.OwnerPeerID || request.PeerAssetGrant == nil || len(request.VisitorPublicKey) > 64 || len(request.VisitorProof) > 128 {
+		return peerResponse{}, errors.New("peer_asset_authorization_invalid")
+	}
+	publicKey, err := base64.RawURLEncoding.Strict().DecodeString(request.VisitorPublicKey)
+	if err != nil || len(publicKey) != ed25519.PublicKeySize || base64.RawURLEncoding.EncodeToString(publicKey) != request.VisitorPublicKey {
+		return peerResponse{}, errors.New("peer_asset_authorization_invalid")
+	}
+	signature, err := base64.RawURLEncoding.Strict().DecodeString(request.VisitorProof)
+	if err != nil || len(signature) != ed25519.SignatureSize || base64.RawURLEncoding.EncodeToString(signature) != request.VisitorProof {
+		return peerResponse{}, errors.New("peer_asset_authorization_invalid")
+	}
+	session.requestMu.Lock()
+	challenge := session.peerAssetChallenge
+	session.peerAssetChallenge = nil
+	session.requestMu.Unlock()
+	if challenge == nil || challenge.ID != request.PeerAssetChallengeID || !challenge.ExpiresAt.After(now) {
+		return peerResponse{}, errors.New("peer_asset_challenge_expired")
+	}
+	digest := sha256.Sum256(publicKey)
+	requesterFingerprint := "sha256:" + hex.EncodeToString(digest[:])
+	var untrusted peerAssetGrant
+	if err := decodeStrictPayload(request.PeerAssetGrant.Payload, &untrusted); err != nil || untrusted.ExpiresAt <= 0 {
+		return peerResponse{}, errors.New("peer_asset_grant_invalid")
+	}
+	grant, err := validatePeerAssetGrantDocument(*request.PeerAssetGrant, d.manifest, requesterFingerprint, d.host.ID().String(), time.Unix(untrusted.ExpiresAt, 0), now)
+	if err != nil || grant.WorldID != session.worldID {
+		return peerResponse{}, errors.New("peer_asset_grant_invalid")
+	}
+	message := peerAssetProofMessage(grant, challenge.ID, challenge.Nonce)
+	if !ed25519.Verify(ed25519.PublicKey(publicKey), message, signature) {
+		return peerResponse{}, errors.New("peer_asset_proof_invalid")
+	}
+	session.requestMu.Lock()
+	if session.peerAssetAuthorization != nil {
+		session.requestMu.Unlock()
+		return peerResponse{}, errors.New("peer_asset_session_already_authorized")
+	}
+	session.peerAssetAuthorization = &peerAssetSessionAuthorization{Grant: grant, RequesterFingerprint: requesterFingerprint}
+	session.requestMu.Unlock()
+	return peerResponse{Type: "peer-assets.authorized", WorldID: d.world.WorldID, RequestID: request.RequestID}, nil
+}
+
+func peerAssetProofMessage(grant peerAssetGrant, challengeID, nonce string) []byte {
+	return []byte(fmt.Sprintf("elsemesh.peer-asset-proof/1\n%s\n%s\n%s\n%d\n%d\n%s\n%s\n%s", grant.WorldID, grant.ManifestDigest, grant.ServingPeerID, grant.IssuedAt, grant.ExpiresAt, grant.RequesterKeyFingerprint, challengeID, nonce))
+}
+
+func (d *daemon) servePeerAssetSessionRequest(session *worldRTCSession, request gatewayMessage, now time.Time) (peerResponse, error) {
+	if session == nil || request.Type != "peer-assets.asset.get" || request.Offset < 0 || request.Length < 1 || request.Length > peerAssetGrantChunkBytes {
+		return peerResponse{}, errors.New("peer_asset_request_invalid")
+	}
+	session.requestMu.Lock()
+	authorization := session.peerAssetAuthorization
+	if authorization == nil || authorization.Grant.ExpiresAt <= now.Unix() || authorization.Grant.WorldID != session.worldID || authorization.Grant.ServingPeerID != d.host.ID().String() {
+		session.requestMu.Unlock()
+		return peerResponse{}, errors.New("peer_asset_grant_expired")
+	}
+	grant := authorization.Grant
+	index := sort.SearchStrings(grant.AssetIDs, request.AssetID)
+	if !assetIDPattern.MatchString(request.AssetID) || index >= len(grant.AssetIDs) || grant.AssetIDs[index] != request.AssetID || authorization.RequestsServed >= grant.MaxRequests || request.Length > grant.MaxBytes-authorization.BytesServed {
+		session.requestMu.Unlock()
+		return peerResponse{}, errors.New("peer_asset_grant_scope_exceeded")
+	}
+	asset, ok := d.assetRef(request.AssetID)
+	if !ok || request.Offset > asset.Bytes || request.Length > asset.Bytes-request.Offset {
+		session.requestMu.Unlock()
+		return peerResponse{}, errors.New("peer_asset_range_invalid")
+	}
+	authorization.RequestsServed++
+	authorization.BytesServed += request.Length
+	session.requestMu.Unlock()
+	return d.assetChunk(request)
 }
 
 func peerAssetServingPeerExpiry(manifest worldManifest, servingPeerID string, now time.Time) (time.Time, bool) {

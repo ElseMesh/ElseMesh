@@ -28,23 +28,25 @@ const (
 )
 
 type worldRTCSession struct {
-	id                   string
-	worldID              string
-	signalSessionID      string
-	gatewayPeerID        string
-	presenceSession      string
-	peer                 *webrtc.PeerConnection
-	requests             chan struct{}
-	requestMu            sync.Mutex
-	requestIDs           map[string]struct{}
-	activeRegionRequests map[string]context.CancelFunc
-	remoteCandidateCount int
-	writeMu              sync.Mutex
-	idleMu               sync.Mutex
-	idleTimer            *time.Timer
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	closeOnce            sync.Once
+	id                     string
+	worldID                string
+	signalSessionID        string
+	gatewayPeerID          string
+	presenceSession        string
+	peer                   *webrtc.PeerConnection
+	requests               chan struct{}
+	requestMu              sync.Mutex
+	requestIDs             map[string]struct{}
+	activeRegionRequests   map[string]context.CancelFunc
+	peerAssetChallenge     *peerAssetChallenge
+	peerAssetAuthorization *peerAssetSessionAuthorization
+	remoteCandidateCount   int
+	writeMu                sync.Mutex
+	idleMu                 sync.Mutex
+	idleTimer              *time.Timer
+	ctx                    context.Context
+	cancel                 context.CancelFunc
+	closeOnce              sync.Once
 }
 
 func validateSTUNServerURLs(values []string) error {
@@ -470,13 +472,24 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 		}
 		session.idleMu.Unlock()
 		switch request.Type {
-		case "manifest.get", "role-revocations.get", "asset.get", "region.get", "visitor.challenge", "invite.admit", "portal.issue", "portal.admit", "presence.update", "presence.leave", "world.door.set":
+		case "manifest.get", "role-revocations.get", "asset.get", "region.get", "visitor.challenge", "invite.admit", "portal.issue", "portal.admit", "presence.update", "presence.leave", "world.door.set", "peer-assets.challenge.get", "peer-assets.authorize", "peer-assets.asset.get":
 		default:
 			_ = channel.Close()
 			return
 		}
 		bindPresenceRequest(&request, session.gatewayPeerID, session.presenceSession)
-		response, err := d.localRequest(request)
+		var response peerResponse
+		var err error
+		switch request.Type {
+		case "peer-assets.challenge.get":
+			response, err = d.issuePeerAssetChallenge(session, request, time.Now())
+		case "peer-assets.authorize":
+			response, err = d.authorizePeerAssetSession(session, request, time.Now())
+		case "peer-assets.asset.get":
+			response, err = d.servePeerAssetSessionRequest(session, request, time.Now())
+		default:
+			response, err = d.localRequest(request)
+		}
 		if err != nil {
 			response = peerResponse{Type: "error", WorldID: session.worldID, RequestID: request.RequestID, Error: err.Error()}
 		}

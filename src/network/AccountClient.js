@@ -52,6 +52,11 @@ export function createWorldVisitorProofMessage( worldId, challenge ) {
 	return new TextEncoder().encode( `elsemesh.world-visitor-proof/1\n${ worldId }\n${ challenge.visitorChallengeId }\n${ challenge.visitorNonce }` );
 }
 
+export function createPeerAssetProofMessage( worldId, grant, challenge ) {
+	if ( ! isWorldID( worldId ) || grant?.protocol !== 'elsemesh.peer-asset-grant/1' || grant.worldId !== worldId || ! /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) || ! /^[A-Za-z0-9]{20,256}$/.test( grant.servingPeerId || '' ) || ! Number.isSafeInteger( grant.issuedAt ) || ! Number.isSafeInteger( grant.expiresAt ) || ! /^sha256:[0-9a-f]{64}$/.test( grant.requesterKeyFingerprint || '' ) || ! /^[0-9a-f]{32}$/.test( challenge?.peerAssetChallengeId || '' ) || typeof challenge?.peerAssetNonce !== 'string' || ! /^[A-Za-z0-9_-]{40,64}$/.test( challenge.peerAssetNonce ) ) throw new Error( 'Invalid peer asset proof inputs' );
+	return new TextEncoder().encode( `elsemesh.peer-asset-proof/1\n${ worldId }\n${ grant.manifestDigest }\n${ grant.servingPeerId }\n${ grant.issuedAt }\n${ grant.expiresAt }\n${ grant.requesterKeyFingerprint }\n${ challenge.peerAssetChallengeId }\n${ challenge.peerAssetNonce }` );
+}
+
 export async function createWorldProposalSubmission( proposal, grant, keyPair ) {
 	if ( ! keyPair?.privateKey || ! keyPair?.publicKey || proposal?.protocol !== 'elsemesh.world-proposal/1' || ! isWorldID( proposal.worldId ) || grant?.protocol !== 'elsemesh.world-role/1' ) throw new Error( 'Invalid world proposal submission inputs' );
 	const accountPublicKey = encodeBase64URL( new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) ) );
@@ -178,6 +183,14 @@ export class AccountClient {
 		const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
 		const digest = new Uint8Array( await crypto.subtle.digest( 'SHA-256', publicKey ) );
 		return `sha256:${[ ...digest ].map( byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' )}`;
+	}
+
+	async createPeerAssetProof( worldId, grant, challenge ) {
+		if ( ! globalThis.isSecureContext || ! globalThis.crypto?.subtle || ! globalThis.indexedDB ) throw new Error( 'Secure context, WebCrypto, and IndexedDB are required' );
+		const keyPair = await this.#keyPair();
+		const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
+		const signature = new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, createPeerAssetProofMessage( worldId, grant, challenge ) ) );
+		return { peerAssetChallengeId: challenge.peerAssetChallengeId, visitorPublicKey: encodeBase64URL( publicKey ), visitorProof: encodeBase64URL( signature ) };
 	}
 
 	async getWorldIdentity( worldId ) {

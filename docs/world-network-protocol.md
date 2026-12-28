@@ -812,7 +812,14 @@ at most four currently connected cache PeerIDs that have an active signed
 The owner probes at most sixteen connected caches with a short timeout. The
 reply omits a total-candidate count. Availability is not reserved, so a peer
 may still go offline before transfer; the request sends no asset bytes, and
-browser-to-cache transfer is not yet implemented.
+browser-to-cache transfer is not yet wired into the browser loader. On a direct
+WebRTC session targeted to a cache peer, the cache exposes
+`peer-assets.challenge.get`, `peer-assets.authorize`, and
+`peer-assets.asset.get`. Authorization consumes a fresh session challenge,
+checks the owner's signed grant against the cache's local manifest, verifies
+the bound browser-key signature, and then enforces the grant's asset, request,
+byte, and expiry limits on each chunk. The owner gateway carries setup
+signaling only; asset chunks travel on the direct data channel.
 
 Portal adjacency is never a hosting grant. A neighbouring world/worldd may
 replicate, cache or serve destination content only when that destination

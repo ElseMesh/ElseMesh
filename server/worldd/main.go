@@ -2004,6 +2004,8 @@ type gatewayMessage struct {
 	VisitorChallengeID          string          `json:"visitorChallengeId,omitempty"`
 	VisitorPublicKey            string          `json:"visitorPublicKey,omitempty"`
 	VisitorProof                string          `json:"visitorProof,omitempty"`
+	PeerAssetGrant              *signedDocument `json:"peerAssetGrant,omitempty"`
+	PeerAssetChallengeID        string          `json:"peerAssetChallengeId,omitempty"`
 	PortalID                    string          `json:"portalId,omitempty"`
 	PortalSide                  string          `json:"portalSide,omitempty"`
 	PortalGrant                 *signedDocument `json:"portalGrant,omitempty"`
@@ -2052,6 +2054,8 @@ type peerResponse struct {
 	PeerAssetGrant             *signedDocument              `json:"peerAssetGrant,omitempty"`
 	PeerAssetCandidates        []string                     `json:"peerAssetCandidates,omitempty"`
 	AvailableAssetIDs          []string                     `json:"availableAssetIds,omitempty"`
+	PeerAssetChallengeID       string                       `json:"peerAssetChallengeId,omitempty"`
+	PeerAssetNonce             string                       `json:"peerAssetNonce,omitempty"`
 	RoleRevocations            *signedDocument              `json:"roleRevocations,omitempty"`
 	AuthorityLease             *signedDocument              `json:"authorityLease,omitempty"`
 	AssetID                    string                       `json:"assetId,omitempty"`
