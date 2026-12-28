@@ -11,7 +11,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const maxRendezvousFrameBytes = 128 << 10
+const (
+	maxRendezvousFrameBytes = 128 << 10
+	rendezvousWriteTimeout  = 5 * time.Second
+)
 
 type rendezvousMessage struct {
 	Type         string          `json:"type"`
@@ -84,7 +87,7 @@ func (d *daemon) runRendezvousSession() error {
 	if err != nil {
 		return fmt.Errorf("sign rendezvous node record: %w", err)
 	}
-	if err := conn.WriteJSON(rendezvousMessage{Type: "host.open", Node: &node}); err != nil {
+	if err := writeRendezvousJSON(conn, rendezvousMessage{Type: "host.open", Node: &node}); err != nil {
 		return fmt.Errorf("send rendezvous node record: %w", err)
 	}
 	var challenge rendezvousMessage
@@ -105,7 +108,7 @@ func (d *daemon) runRendezvousSession() error {
 	if err != nil {
 		return fmt.Errorf("sign rendezvous challenge: %w", err)
 	}
-	if err := conn.WriteJSON(rendezvousMessage{Type: "host.proof", Document: &proof}); err != nil {
+	if err := writeRendezvousJSON(conn, rendezvousMessage{Type: "host.proof", Document: &proof}); err != nil {
 		return fmt.Errorf("send rendezvous proof: %w", err)
 	}
 	var accepted rendezvousMessage
@@ -161,6 +164,13 @@ func (d *daemon) runRendezvousSession() error {
 		}
 	}
 	return d.ctx.Err()
+}
+
+func writeRendezvousJSON(conn *websocket.Conn, message rendezvousMessage) error {
+	if err := conn.SetWriteDeadline(time.Now().Add(rendezvousWriteTimeout)); err != nil {
+		return err
+	}
+	return conn.WriteJSON(message)
 }
 
 func (d *daemon) handleRendezvousRequest(conn *websocket.Conn, writeMu, sessionsMu *sync.Mutex, sessions map[string]string, frame rendezvousMessage) {
@@ -228,7 +238,7 @@ func (d *daemon) handleRendezvousRequest(conn *websocket.Conn, writeMu, sessions
 	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
-	if err := conn.WriteJSON(rendezvousMessage{Type: "host.response", SessionID: frame.SessionID, Response: &response}); err != nil {
+	if err := writeRendezvousJSON(conn, rendezvousMessage{Type: "host.response", SessionID: frame.SessionID, Response: &response}); err != nil {
 		log.Printf("rendezvous response failed: %v", err)
 	}
 }

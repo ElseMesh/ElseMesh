@@ -21,6 +21,7 @@ const (
 	browserHostConnectWindow = 15 * time.Second
 	browserHostIdleWindow    = 45 * time.Second
 	browserHostRequestWindow = 20 * time.Second
+	browserHostWriteTimeout  = 5 * time.Second
 	maxBrowserHostMessage    = 2 << 20
 	maxBrowserHostSessions   = 128
 	maxBrowserHostsPerWorld  = 4
@@ -106,11 +107,11 @@ func (d *daemon) handleBrowserHost(w http.ResponseWriter, r *http.Request) {
 	_ = conn.SetReadDeadline(time.Now().Add(browserHostConnectWindow))
 	var nonceBytes [32]byte
 	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		_ = conn.WriteJSON(browserHostFrame{Type: "error", Error: "challenge_unavailable"})
+		_ = writeBrowserHostJSON(conn, browserHostFrame{Type: "error", Error: "challenge_unavailable"})
 		return
 	}
 	nonce := base64.RawURLEncoding.EncodeToString(nonceBytes[:])
-	if err := conn.WriteJSON(browserHostFrame{Type: "host.challenge", Nonce: nonce}); err != nil {
+	if err := writeBrowserHostJSON(conn, browserHostFrame{Type: "host.challenge", Nonce: nonce}); err != nil {
 		return
 	}
 	var registration browserHostFrame
@@ -119,18 +120,18 @@ func (d *daemon) handleBrowserHost(w http.ResponseWriter, r *http.Request) {
 	}
 	world, err := verifyBrowserHostRegistration(registration, nonce, time.Now())
 	if err != nil {
-		_ = conn.WriteJSON(browserHostFrame{Type: "error", Error: err.Error()})
+		_ = writeBrowserHostJSON(conn, browserHostFrame{Type: "error", Error: err.Error()})
 		return
 	}
 	session := &browserHostSession{world: world, document: *registration.Document, conn: conn, pending: make(map[string]browserHostPending), closed: make(chan struct{})}
 	session.writeMu.Lock()
 	if err := d.installBrowserHost(session); err != nil {
 		session.writeMu.Unlock()
-		_ = conn.WriteJSON(browserHostFrame{Type: "error", Error: err.Error()})
+		_ = writeBrowserHostJSON(conn, browserHostFrame{Type: "error", Error: err.Error()})
 		return
 	}
 	defer d.removeBrowserHost(session)
-	err = conn.WriteJSON(browserHostFrame{Type: "host.registered", WorldID: world.WorldID})
+	err = writeBrowserHostJSON(conn, browserHostFrame{Type: "host.registered", WorldID: world.WorldID})
 	session.writeMu.Unlock()
 	if err != nil {
 		return
@@ -292,8 +293,14 @@ func (s *browserHostSession) request(ctx context.Context, request gatewayMessage
 func (s *browserHostSession) write(frame browserHostFrame) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	return s.conn.WriteJSON(frame)
+	return writeBrowserHostJSON(s.conn, frame)
+}
+
+func writeBrowserHostJSON(conn *websocket.Conn, frame browserHostFrame) error {
+	if err := conn.SetWriteDeadline(time.Now().Add(browserHostWriteTimeout)); err != nil {
+		return err
+	}
+	return conn.WriteJSON(frame)
 }
 
 func (s *browserHostSession) deliver(requestID string, response peerResponse) {
