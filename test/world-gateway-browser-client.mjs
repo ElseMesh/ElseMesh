@@ -9,6 +9,7 @@ const expectedBytes = Number( params.get( 'expectedBytes' ) );
 const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
 const tamperPeerAsset = params.get( 'tamperPeerAsset' ) === '1';
 let tamperedPeerChunks = 0;
+let presenceActive = false;
 
 function encodeBase64URL( bytes ) {
 	let binary = '';
@@ -88,6 +89,7 @@ try {
 			moving: false, mode: 'walk', avatarProfileId: 'elsemesh.avatar.stock-male/1',
 			appearance: { style: 'male', shirt: '#7194aa', trousers: '#27313d', skin: '#c68c67', hair: '#33251c' },
 		}, { spawnCandidates: [ [ 0, 1.38, 8 ], [ 0.6, 1.38, 8 ], [ -0.6, 1.38, 8 ] ] } );
+		presenceActive = true;
 		if ( ! connector.assetSelection?.assets.some( asset => asset.assetId === assetId ) ) throw new Error( 'worldd did not select the test asset for the visitor' );
 		stage = 'ask worldd for authorized cache candidates';
 		const candidates = await connector.getPeerAssetCandidates( [ assetId ] );
@@ -110,6 +112,9 @@ try {
 		if ( report.assetBytes !== expectedBytes ) throw new Error( 'Browser received an incomplete asset' );
 		finish( 'passed', report );
 	} finally {
+		if ( presenceActive ) {
+			try { await connector.leavePresence(); } catch {}
+		}
 		connector.close();
 	}
 } catch ( error ) {
