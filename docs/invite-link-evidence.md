@@ -76,6 +76,17 @@ Its bearer URL was provided directly to the user and is not recorded here.
 This is for the Flip7 Modest Henry public-fallback test; it does not exercise
 direct access from the shared ElseMesh ZeroTier network.
 
+On 2026-12-28, Flip7 was switched from Modest Henry to the shared ElseMesh
+ZeroTier network while retaining its separate SSH management network. ZeroTier
+reported ElseMesh `OK` with an assigned private IPv4 address. A host-level
+request from Flip7 to the private worldd gateway's `/healthz` returned HTTP
+200, confirming that the direct overlay route works from the device. Chrome
+opened the existing invite on a fresh isolated virtual display, but stopped at
+7% and reported that Local Network access was turned off in Android settings.
+The browser did not reach world rendering. This separates a working Flip7
+host-level ZeroTier route from the still-blocked browser permission path; it is
+not a graphics result and did not route through Pi3.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
