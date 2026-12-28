@@ -291,3 +291,22 @@ submitted session token. Provider configuration exposes public client
 identifiers only. The full `go test ./accountd -count=1` suite passed in the
 external build tree. This is a source and unit-test review; the current live
 listener address and a live sign-in flow were not checked in this pass.
+
+## World resolver source review (2026-12-28)
+
+The Worker exposes health, signed provider announcements, exact-WorldID route
+lookup, an explicitly public ZeroTier-node lookup, and the optional signaling
+WebSocket. Announcement bodies are capped at 2 MiB and accepted only after
+signed node, manifest, and optional authority documents are verified. The
+configured rate-limit binding covers announcements, lookups, and signaling;
+provider records and indexes expire after 30 days. WorldID lookup returns
+signed provider routes without manifests or asset inventories. ZeroTier-node
+lookup includes only records whose signed world policy permits discovery.
+
+The signaling Durable Object verifies an active registered rendezvous host,
+requires a fresh host proof, caps each room at 32 visitors, bounds signaling
+frames and SDP/candidates, and expires pending or idle sockets. It forwards
+connection setup only; world data remains on the direct peer path or a
+worldd-advertised gateway. `npm test` passed from the external build tree.
+This verifies the checked-in Worker behavior, not the current deployed Worker
+configuration, Cloudflare service limits, or resistance to distributed load.
