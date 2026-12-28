@@ -524,6 +524,25 @@ export class WorldConnector {
 		return document;
 	}
 
+	async getPeerAssetCandidates( assetIDs, { signal } = {} ) {
+		await this.#ensureInviteAuthorization( signal );
+		invariant( this.manifest && this.manifest.ownerPeerId && this.contentCapability && this.contentCapabilityExpiresAt > Date.now(), 'Peer asset candidates require current world admission' );
+		invariant( Array.isArray( assetIDs ) && assetIDs.length > 0 && assetIDs.length <= 256 && assetIDs.every( assetID => typeof assetID === 'string' && /^sha256:[0-9a-f]{64}$/.test( assetID ) ), 'Peer asset candidate request requires a bounded asset list' );
+		invariant( this.assetSelection?.assets && assetIDs.every( assetID => this.assetSelection.assets.some( item => item.assetId === assetID ) ), 'Peer asset candidates may be requested only for the current worldd selection' );
+		const requestedAssetIDs = [ ...new Set( assetIDs ) ].sort();
+		invariant( requestedAssetIDs.length === assetIDs.length, 'Peer asset candidate request contains duplicate assets' );
+		const reply = await this.#request( { type: 'peer-assets.candidates.get', assetIds: requestedAssetIDs }, { signal } );
+		invariant( reply.type === 'peer-assets.candidates' && reply.worldId === this.worldId && Array.isArray( reply.peerAssetCandidates ) && reply.peerAssetCandidates.length <= 4, 'World gateway returned an invalid peer asset candidate list' );
+		const seen = new Set();
+		for ( const peerId of reply.peerAssetCandidates ) {
+			const host = this.manifest.hosts?.find( value => value.peerId === peerId && value.scopes?.includes( 'content-cache' ) );
+			invariant( typeof peerId === 'string' && /^[A-Za-z0-9]{20,256}$/.test( peerId ) && peerId !== this.manifest.ownerPeerId && ! seen.has( peerId ) && host && host.expiresAt > Date.now() / 1000, 'World gateway returned an unauthorized, duplicate, or expired cache peer' );
+			seen.add( peerId );
+		}
+		invariant( reply.peerAssetCandidates.every( ( peerId, index ) => index === 0 || reply.peerAssetCandidates[ index - 1 ] < peerId ), 'World gateway returned candidates in a non-canonical order' );
+		return reply.peerAssetCandidates.slice();
+	}
+
 	acknowledgeRegionSelection( version ) {
 		invariant( Number.isSafeInteger( version ) && version >= 0, 'Invalid acknowledged region selection version' );
 		if ( version <= this.regionSelectionVersion ) return;
@@ -1168,7 +1187,7 @@ export class WorldConnector {
 
 	async #request( message, { signal, directOnly = false } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
-		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
+		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get', 'peer-assets.candidates.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );

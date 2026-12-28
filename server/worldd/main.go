@@ -2049,6 +2049,7 @@ type peerResponse struct {
 	RequestID                  string                       `json:"requestId,omitempty"`
 	Document                   *signedDocument              `json:"document,omitempty"`
 	PeerAssetGrant             *signedDocument              `json:"peerAssetGrant,omitempty"`
+	PeerAssetCandidates        []string                     `json:"peerAssetCandidates"`
 	RoleRevocations            *signedDocument              `json:"roleRevocations,omitempty"`
 	AuthorityLease             *signedDocument              `json:"authorityLease,omitempty"`
 	AssetID                    string                       `json:"assetId,omitempty"`
@@ -2328,6 +2329,8 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		return d.assetChunk(request)
 	case "peer-assets.grant.get":
 		return d.issuePeerAssetGrant(request, time.Now())
+	case "peer-assets.candidates.get":
+		return d.peerAssetCandidates(request, time.Now())
 	case "region.get":
 		if !d.contentRequestAuthorized(request, time.Now()) {
 			return peerResponse{}, errors.New("invite_auth_required")

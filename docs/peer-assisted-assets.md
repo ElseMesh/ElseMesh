@@ -92,7 +92,12 @@ short-lived owner-signed peer grant over its gateway. It issues the grant only
 for assets in that visitor's current selection, a browser key proved during
 admission, and a peer authorized by the signed manifest. This gives a cache
 peer independently verifiable admission scope, but no browser-to-cache
-transfer consumes the grant yet. The browser connector now has a request path
+transfer consumes the grant yet. An admitted browser can ask its owner gateway
+for a bounded list of currently connected, manifest-authorized cache peer IDs.
+The list is limited to four and scoped to asset IDs in the visitor's current
+selection; it contains no provider inventory or candidate total. This is a
+reachability hint, not proof that each peer currently holds each requested
+asset. The browser connector has a request path
 that requires current admission and selected assets, then verifies the owner
 signature, WorldID, requester-key fingerprint, serving-peer authorization,
 asset scope, byte/request bounds, and expiry before returning the grant to a
@@ -150,8 +155,11 @@ do not depend on private grants.
 2. **100% done:** let an admitted browser request a grant for selected assets
    and validate the owner signature, requester key, serving peer, scope, and
    transfer bounds before handing it to a peer-transfer implementation.
-3. **0% done:** add bounded cache advertisements and candidate selection to the
-   per-world admission/presence path; do not introduce a global peer index.
+3. **50% done:** return up to four currently connected, manifest-authorized
+   cache peer IDs for requested selected assets through the per-world
+   admission path. Add bounded per-asset availability advertisements and
+   filter candidate results by actual asset availability; do not introduce a
+   global peer index.
 4. **0% done:** add a direct browser-to-browser WebRTC data-channel protocol
    with request IDs, bounded ranges, cancellation, and no server byte relay.
 5. **0% done:** add integrity, wrong-world, wrong-key, unselected-asset,
@@ -175,7 +183,7 @@ browser request method has not yet been exercised against a live gateway, no
 peer has consumed its grant, and the browser has not proved possession of the
 bound key to a cache peer.
 
-Implementation is **40% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **45% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -183,7 +191,9 @@ also issues a two-minute maximum grant through the admitted gateway, scoped to
 selected assets and an authorized serving peer. The browser can request and
 validate that grant against its current admission, browser key, world, peer,
 and selected assets. Browser-to-cache WebRTC and cache-side grant verification
-still need implementation and end-to-end tests.
+still need implementation and end-to-end tests. Candidate discovery currently
+uses the owner daemon's active libp2p connections and signed cache-host grants;
+it does not yet advertise or verify per-asset cache availability.
 Browser visitors also do not yet exchange cached bytes directly. The browser
 cache, content-hash checks, worldd-selected asset queue, and direct WebRTC
 channel remain reusable foundations.

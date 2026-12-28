@@ -805,8 +805,13 @@ session and content capability. `worldd` accepts it only when the browser key
 was proved during admission, all requested assets remain in the visitor's
 current worldd selection, and the serving PeerID has an active owner-signed
 `content-cache` grant. The `peer-assets.granted` reply carries the short-lived
-owner-signed grant. Cache discovery and browser-to-cache transfer are not yet
-implemented; the message does not send asset bytes or grant access by itself.
+owner-signed grant. The browser may also request `peer-assets.candidates.get`
+for the same bounded list of currently selected asset IDs. The reply returns
+at most four currently connected cache PeerIDs that have an active signed
+`content-cache` grant; it omits a total-candidate count and does not claim each
+peer has every requested asset. Candidate discovery is a reachability hint,
+not an authorization result. The request sends no asset bytes, and browser-to-
+cache transfer is not yet implemented.
 
 Portal adjacency is never a hosting grant. A neighbouring world/worldd may
 replicate, cache or serve destination content only when that destination

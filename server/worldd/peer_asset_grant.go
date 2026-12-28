@@ -17,8 +17,58 @@ const (
 	peerAssetGrantClockSkew   = 30 * time.Second
 	peerAssetGrantChunkBytes  = 192 << 10
 	peerAssetGrantMaxAssets   = 256
+	peerAssetCandidateLimit   = 4
 	peerAssetGrantMaxBytes    = maxAssetBytes
 )
+
+// peerAssetCandidates returns a bounded snapshot of currently connected,
+// owner-authorized cache peers for assets in this visitor's active selection.
+// A candidate is only a possible source; the browser still requires an owner
+// grant and verifies every downloaded asset by its content hash.
+func (d *daemon) peerAssetCandidates(request gatewayMessage, now time.Time) (peerResponse, error) {
+	if request.presenceKey == "" || !d.contentRequestAuthorized(request, now) {
+		return peerResponse{}, errors.New("invite_auth_required")
+	}
+	requesterFingerprint, _, _ := d.inviteAdmissionIdentity(request.ContentCapability, request.presenceKey, now)
+	if !validVisitorFingerprint(requesterFingerprint) || len(request.AssetIDs) == 0 || len(request.AssetIDs) > peerAssetGrantMaxAssets {
+		return peerResponse{}, errors.New("peer_asset_candidate_request_invalid")
+	}
+	selected := append([]string(nil), request.AssetIDs...)
+	sort.Strings(selected)
+	if _, _, err := validatePeerAssetGrantSelection(d.world, selected); err != nil {
+		return peerResponse{}, errors.New("peer_asset_candidate_request_invalid")
+	}
+	for index, assetID := range selected {
+		if index > 0 && selected[index-1] == assetID {
+			return peerResponse{}, errors.New("peer_asset_candidate_request_invalid")
+		}
+		selectionConfigured, authorized := d.inviteContentAssetSelection(request.ContentCapability, request.presenceKey, assetID)
+		if !selectionConfigured || !authorized {
+			return peerResponse{}, errors.New("peer_asset_not_selected")
+		}
+	}
+	connected := make(map[string]struct{})
+	for _, peerID := range d.host.Network().Peers() {
+		connected[peerID.String()] = struct{}{}
+	}
+	candidates := make([]string, 0, len(d.world.Hosts))
+	for _, host := range d.world.Hosts {
+		if host.PeerID == d.world.OwnerPeerID {
+			continue
+		}
+		if _, ok := connected[host.PeerID]; !ok {
+			continue
+		}
+		if _, authorized := peerAssetServingPeerExpiry(d.world, host.PeerID, now); authorized {
+			candidates = append(candidates, host.PeerID)
+		}
+	}
+	sort.Strings(candidates)
+	if len(candidates) > peerAssetCandidateLimit {
+		candidates = candidates[:peerAssetCandidateLimit]
+	}
+	return peerResponse{Type: "peer-assets.candidates", WorldID: d.world.WorldID, RequestID: request.RequestID, PeerAssetCandidates: candidates}, nil
+}
 
 type peerAssetGrant struct {
 	Protocol                string   `json:"protocol"`
