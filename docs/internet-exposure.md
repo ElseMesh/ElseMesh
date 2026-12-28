@@ -310,3 +310,14 @@ connection setup only; world data remains on the direct peer path or a
 worldd-advertised gateway. `npm test` passed from the external build tree.
 This verifies the checked-in Worker behavior, not the current deployed Worker
 configuration, Cloudflare service limits, or resistance to distributed load.
+
+## Optional ZeroTier path diagnostics (2026-12-28)
+
+When `--zero-tier-path-diagnostics` is enabled, `worldd` mounts the path
+diagnostic handler on its HTTP mux. The handler rejects requests unless both
+the socket peer and request Host are loopback, and it rejects forwarding
+headers before querying libzt. It returns fresh physical peer path strings
+with `Cache-Control: no-store`; non-loopback, forwarded, and public-host
+requests are denied before the path query. The full `worldd` package test run
+includes checks for those denials. This remains available to other local
+processes and is not an authenticated user-facing API.
