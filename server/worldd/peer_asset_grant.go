@@ -255,6 +255,9 @@ func (d *daemon) issuePeerAssetUploadGrant(request gatewayMessage, now time.Time
 	if err := d.reservePeerAssetUploadBudget(request.presenceKey, request.ServingPeerID, request.AssetIDs, admissionExpiresAt, now); err != nil {
 		return peerResponse{}, err
 	}
+	if err := d.registerPeerAssetUploadGrant(request.ContentCapability, request.presenceKey, document, now); err != nil {
+		return peerResponse{}, err
+	}
 	return peerResponse{Type: "peer-assets.granted", WorldID: d.world.WorldID, RequestID: request.RequestID, PeerAssetGrant: &document}, nil
 }
 
@@ -413,7 +416,8 @@ type peerAssetChallenge struct {
 }
 
 type peerAssetSessionAuthorization struct {
-	Grant peerAssetGrant
+	Grant   peerAssetGrant
+	GrantID string
 }
 
 type peerAssetGrantUsage struct {
@@ -477,6 +481,10 @@ func (d *daemon) authorizePeerAssetSession(session *worldRTCSession, request gat
 	if err != nil || grant.WorldID != session.worldID {
 		return peerResponse{}, errors.New("peer_asset_grant_invalid")
 	}
+	grantID, err := peerAssetGrantDocumentID(*request.PeerAssetGrant)
+	if err != nil || grant.Direction == peerAssetTransferUpload && d.peerAssetUploadGrantRevoked(grantID, now) {
+		return peerResponse{}, errors.New("peer_asset_grant_revoked")
+	}
 	message := peerAssetProofMessage(grant, challenge.ID, challenge.Nonce)
 	if !ed25519.Verify(ed25519.PublicKey(publicKey), message, signature) {
 		return peerResponse{}, errors.New("peer_asset_proof_invalid")
@@ -486,7 +494,7 @@ func (d *daemon) authorizePeerAssetSession(session *worldRTCSession, request gat
 		session.requestMu.Unlock()
 		return peerResponse{}, errors.New("peer_asset_session_already_authorized")
 	}
-	session.peerAssetAuthorization = &peerAssetSessionAuthorization{Grant: grant}
+	session.peerAssetAuthorization = &peerAssetSessionAuthorization{Grant: grant, GrantID: grantID}
 	session.requestMu.Unlock()
 	return peerResponse{Type: "peer-assets.authorized", WorldID: d.world.WorldID, RequestID: request.RequestID}, nil
 }

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -175,5 +177,132 @@ func TestRemoveStalePeerAssetUploadsOnlyRemovesRegularUploadFiles(t *testing.T) 
 		if _, err := os.Lstat(path); err != nil {
 			t.Fatalf("cleanup changed unrelated entry %q: %v", path, err)
 		}
+	}
+}
+
+func TestVisitorPeerAssetUploadGrantRevocationClosesActiveUploadSession(t *testing.T) {
+	cache := presenceTestDaemon(t)
+	ownerKey := testKey(t)
+	ownerID := peerIDForTest(t, ownerKey.GetPublic())
+	now := time.Now().Truncate(time.Second)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requesterDigest := sha256.Sum256(publicKey)
+	requesterFingerprint := "sha256:" + hex.EncodeToString(requesterDigest[:])
+	content := bytes.Repeat([]byte{0x31, 0x7f}, peerAssetGrantChunkBytes)
+	digest := sha256.Sum256(content)
+	assetID := "sha256:" + hex.EncodeToString(digest[:])
+	cache.world = newStarterManifest("Visitor upload revocation", ownerID)
+	cache.world.WorldID = "elsemesh:peer-asset-upload-revocation"
+	cache.world.Assets = []assetRef{{ID: assetID, Bytes: int64(len(content)), Kind: "glb", Priority: "visible"}}
+	cache.world.Hosts = []hostingGrant{{PeerID: cache.host.ID().String(), Scopes: []string{"content-cache"}, ExpiresAt: now.Add(time.Hour).Unix(), Epoch: 1}}
+	cache.manifest, _ = signDocument(manifestProtocol, cache.world, ownerKey)
+	cache.assetsDir = t.TempDir()
+	grant, err := createPeerAssetUploadGrant(cache.manifest, ownerKey, requesterFingerprint, cache.host.ID().String(), []string{assetID}, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatalf("create visitor upload grant: %v", err)
+	}
+	grantID, err := peerAssetGrantDocumentID(grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var authorization peerAssetGrant
+	if err := decodeStrictPayload(grant.Payload, &authorization); err != nil {
+		t.Fatal(err)
+	}
+	session := &worldRTCSession{
+		id: "active-upload", worldID: cache.world.WorldID,
+		peerAssetAuthorization: &peerAssetSessionAuthorization{Grant: authorization, GrantID: grantID},
+	}
+	cache.webrtcSessions = map[string]*worldRTCSession{session.id: session}
+	firstLength := int64(peerAssetGrantChunkBytes)
+	if _, err := cache.storePeerAssetSessionRequest(session, gatewayMessage{
+		Type: "peer-assets.asset.put", WorldID: cache.world.WorldID, RequestID: "upload-before-revoke", AssetID: assetID,
+		Offset: 0, Length: firstLength, Total: int64(len(content)), Chunk: base64.RawStdEncoding.EncodeToString(content[:firstLength]),
+	}, now); err != nil {
+		t.Fatalf("start upload before revocation: %v", err)
+	}
+	response, err := cache.revokePeerAssetUploadGrants(gatewayMessage{
+		Type: "peer-assets.grants.revoke", WorldID: cache.world.WorldID, RequestID: "revoke-upload",
+		PeerAssetGrantIDs: []string{grantID}, gatewayPeerID: ownerID, fromPeerStream: true,
+	}, now)
+	if err != nil || response.Type != "peer-assets.grants.revoked" {
+		t.Fatalf("owner grant revocation = %+v, %v", response, err)
+	}
+	if session.peerAssetUpload != nil || session.peerAssetUploadSlot || cache.peerAssetUploadsActive != 0 {
+		t.Fatalf("revocation left an active upload: state=%v slot=%v count=%d", session.peerAssetUpload, session.peerAssetUploadSlot, cache.peerAssetUploadsActive)
+	}
+	if _, err := cache.storePeerAssetSessionRequest(session, gatewayMessage{
+		Type: "peer-assets.asset.put", WorldID: cache.world.WorldID, RequestID: "upload-after-revoke", AssetID: assetID,
+		Offset: firstLength, Length: firstLength, Total: int64(len(content)), Chunk: base64.RawStdEncoding.EncodeToString(content[firstLength:]),
+	}, now); err == nil {
+		t.Fatal("revoked visitor upload grant accepted another chunk")
+	}
+	var grantPayload peerAssetGrant
+	if err := decodeStrictPayload(grant.Payload, &grantPayload); err != nil {
+		t.Fatal(err)
+	}
+	replayChallenge := peerAssetChallenge{ID: "0123456789abcdef0123456789abcdef", Nonce: "dGVzdC1yZXZvY2F0aW9uLW5vbmNl", ExpiresAt: now.Add(time.Minute)}
+	replaySignature := ed25519.Sign(privateKey, peerAssetProofMessage(grantPayload, replayChallenge.ID, replayChallenge.Nonce))
+	replaySession := &worldRTCSession{worldID: cache.world.WorldID, gatewayPeerID: ownerID, peerAssetChallenge: &replayChallenge}
+	if _, err := cache.authorizePeerAssetSession(replaySession, gatewayMessage{
+		Type: "peer-assets.authorize", WorldID: cache.world.WorldID, PeerAssetGrant: &grant,
+		VisitorPublicKey: base64.RawURLEncoding.EncodeToString(publicKey), VisitorProof: base64.RawURLEncoding.EncodeToString(replaySignature),
+		PeerAssetChallengeID: replayChallenge.ID,
+	}, now); err == nil || err.Error() != "peer_asset_grant_revoked" {
+		t.Fatalf("new session replayed revoked upload grant: %v", err)
+	}
+	if _, err := cache.revokePeerAssetUploadGrants(gatewayMessage{
+		Type: "peer-assets.grants.revoke", WorldID: cache.world.WorldID,
+		PeerAssetGrantIDs: []string{grantID}, gatewayPeerID: session.worldID, fromPeerStream: true,
+	}, now); err == nil {
+		t.Fatal("non-owner peer revoked a visitor upload grant")
+	}
+}
+
+func TestBearerClaimRevocationCollectsItsVisitorUploadGrants(t *testing.T) {
+	ownerKey := testKey(t)
+	ownerID := peerIDForTest(t, ownerKey.GetPublic())
+	cacheID := peerIDForTest(t, testKey(t).GetPublic())
+	now := time.Now().Truncate(time.Second)
+	assetID := "sha256:" + string(bytes.Repeat([]byte{'a'}, 64))
+	manifest := newStarterManifest("Visitor upload claim revoke", ownerID)
+	manifest.WorldID = "elsemesh:peer-asset-upload-claim-revocation"
+	manifest.Assets = []assetRef{{ID: assetID, Bytes: 4096, Kind: "glb", Priority: "visible"}}
+	manifest.Hosts = []hostingGrant{{PeerID: cacheID, Scopes: []string{"content-cache"}, ExpiresAt: now.Add(time.Hour).Unix(), Epoch: 1}}
+	manifestDocument, err := signDocument(manifestProtocol, manifest, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, tokenHash, err := newContentCapability()
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimKey := "claim-visitor-upload"
+	requester := "sha256:" + string(bytes.Repeat([]byte{'b'}, 64))
+	d := &daemon{
+		world: manifest, manifest: manifestDocument, key: ownerKey,
+		inviteContentTokens: map[string]inviteContentToken{
+			tokenHash: {PresenceKey: "presence", InviteClaimKey: claimKey, VisitorKeyFingerprint: requester, ExpiresAt: now.Add(time.Hour)},
+		},
+	}
+	document, err := createPeerAssetUploadGrant(manifestDocument, ownerKey, requester, cacheID, []string{assetID}, now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.registerPeerAssetUploadGrant(token, "presence", document, now); err != nil {
+		t.Fatalf("register upload grant for active invite claim: %v", err)
+	}
+	if len(d.peerAssetUploadIssued) != 1 {
+		t.Fatalf("registered upload grant count = %d, want 1", len(d.peerAssetUploadIssued))
+	}
+	d.revokeInviteBearerCapabilities(claimKey)
+	if len(d.peerAssetUploadIssued) != 0 {
+		t.Fatalf("bearer claim revocation retained %d upload grants", len(d.peerAssetUploadIssued))
+	}
+	if _, exists := d.inviteContentTokens[tokenHash]; exists {
+		t.Fatal("bearer claim revocation retained the content capability")
 	}
 }

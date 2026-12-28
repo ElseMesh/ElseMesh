@@ -1,10 +1,16 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -16,7 +22,20 @@ const (
 	peerAssetUploadMaxSessionAssets   = 8
 	peerAssetUploadMaxTargetsPerAsset = 2
 	peerAssetUploadMaxBudgetRecords   = 4096
+	peerAssetUploadMaxGrantRecords    = 4096
+	peerAssetUploadMaxRevokedRecords  = 4096
+	peerAssetUploadRevokeBatchSize    = 128
 )
+
+var peerAssetGrantIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+type peerAssetUploadGrantRecord struct {
+	PresenceKey           string
+	InviteClaimKey        string
+	VisitorIdentityLinked bool
+	ServingPeerID         string
+	ExpiresAt             time.Time
+}
 
 type peerAssetUploadBudget struct {
 	ExpiresAt  time.Time
@@ -31,6 +50,157 @@ type peerAssetUploadState struct {
 	Next    int64
 	Path    string
 	File    *os.File
+}
+
+func peerAssetGrantDocumentID(document signedDocument) (string, error) {
+	encoded, err := json.Marshal(document)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func (d *daemon) registerPeerAssetUploadGrant(token, presenceKey string, document signedDocument, now time.Time) error {
+	if len(token) != 64 || presenceKey == "" {
+		return errors.New("peer_asset_upload_grant_registration_invalid")
+	}
+	grantID, err := peerAssetGrantDocumentID(document)
+	if err != nil {
+		return err
+	}
+	var grant peerAssetGrant
+	if err := decodeStrictPayload(document.Payload, &grant); err != nil || grant.Direction != peerAssetTransferUpload || grant.ExpiresAt <= now.Unix() {
+		return errors.New("peer_asset_upload_grant_registration_invalid")
+	}
+	digest := sha256.Sum256([]byte(token))
+	tokenHash := hex.EncodeToString(digest[:])
+	d.presenceMu.Lock()
+	defer d.presenceMu.Unlock()
+	capability, ok := d.inviteContentTokens[tokenHash]
+	if !ok || capability.PresenceKey != presenceKey || !capability.ExpiresAt.After(now) {
+		return errors.New("invite_auth_required")
+	}
+	d.peerAssetUploadMu.Lock()
+	defer d.peerAssetUploadMu.Unlock()
+	if d.peerAssetUploadIssued == nil {
+		d.peerAssetUploadIssued = make(map[string]peerAssetUploadGrantRecord)
+	}
+	for id, record := range d.peerAssetUploadIssued {
+		if !record.ExpiresAt.After(now) {
+			delete(d.peerAssetUploadIssued, id)
+		}
+	}
+	if _, exists := d.peerAssetUploadIssued[grantID]; !exists && len(d.peerAssetUploadIssued) >= peerAssetUploadMaxGrantRecords {
+		return errors.New("peer_asset_upload_grant_table_full")
+	}
+	d.peerAssetUploadIssued[grantID] = peerAssetUploadGrantRecord{
+		PresenceKey: presenceKey, InviteClaimKey: capability.InviteClaimKey,
+		VisitorIdentityLinked: capability.IdentityAuthenticated, ServingPeerID: grant.ServingPeerID,
+		ExpiresAt: time.Unix(grant.ExpiresAt, 0),
+	}
+	return nil
+}
+
+func (d *daemon) peerAssetUploadGrantRevoked(grantID string, now time.Time) bool {
+	if !peerAssetGrantIDPattern.MatchString(grantID) {
+		return false
+	}
+	d.peerAssetUploadMu.Lock()
+	defer d.peerAssetUploadMu.Unlock()
+	for id, expiresAt := range d.peerAssetUploadRevoked {
+		if !expiresAt.After(now) {
+			delete(d.peerAssetUploadRevoked, id)
+		}
+	}
+	expiresAt, revoked := d.peerAssetUploadRevoked[grantID]
+	return revoked && expiresAt.After(now)
+}
+
+func (d *daemon) revokePeerAssetUploadGrants(request gatewayMessage, now time.Time) (peerResponse, error) {
+	if !request.fromPeerStream || request.gatewayPeerID != d.world.OwnerPeerID || len(request.PeerAssetGrantIDs) == 0 || len(request.PeerAssetGrantIDs) > peerAssetUploadRevokeBatchSize {
+		return peerResponse{}, errors.New("peer_asset_upload_revocation_denied")
+	}
+	seen := make(map[string]struct{}, len(request.PeerAssetGrantIDs))
+	for _, grantID := range request.PeerAssetGrantIDs {
+		if !peerAssetGrantIDPattern.MatchString(grantID) {
+			return peerResponse{}, errors.New("peer_asset_upload_revocation_invalid")
+		}
+		if _, duplicate := seen[grantID]; duplicate {
+			return peerResponse{}, errors.New("peer_asset_upload_revocation_invalid")
+		}
+		seen[grantID] = struct{}{}
+	}
+	d.peerAssetUploadMu.Lock()
+	if d.peerAssetUploadRevoked == nil {
+		d.peerAssetUploadRevoked = make(map[string]time.Time)
+	}
+	for id, expiresAt := range d.peerAssetUploadRevoked {
+		if !expiresAt.After(now) {
+			delete(d.peerAssetUploadRevoked, id)
+		}
+	}
+	newIDs := 0
+	for grantID := range seen {
+		if _, exists := d.peerAssetUploadRevoked[grantID]; !exists {
+			newIDs++
+		}
+	}
+	if len(d.peerAssetUploadRevoked)+newIDs > peerAssetUploadMaxRevokedRecords {
+		d.peerAssetUploadMu.Unlock()
+		return peerResponse{}, errors.New("peer_asset_upload_revocation_table_full")
+	}
+	for grantID := range seen {
+		d.peerAssetUploadRevoked[grantID] = now.Add(peerAssetGrantMaxLifetime + peerAssetGrantClockSkew)
+	}
+	d.peerAssetUploadMu.Unlock()
+
+	d.webrtcMu.Lock()
+	active := make([]*worldRTCSession, 0, len(d.webrtcSessions))
+	for _, session := range d.webrtcSessions {
+		active = append(active, session)
+	}
+	d.webrtcMu.Unlock()
+	for _, session := range active {
+		session.requestMu.Lock()
+		grantID := ""
+		if session.peerAssetAuthorization != nil {
+			grantID = session.peerAssetAuthorization.GrantID
+		}
+		_, revoked := seen[grantID]
+		session.requestMu.Unlock()
+		if revoked {
+			d.closeWebRTCSession(session)
+		}
+	}
+	return peerResponse{Type: "peer-assets.grants.revoked", WorldID: d.world.WorldID, RequestID: request.RequestID}, nil
+}
+
+func (d *daemon) notifyPeerAssetUploadRevocations(byPeer map[string][]string) {
+	if d.ctx == nil {
+		return
+	}
+	for peerID, grantIDs := range byPeer {
+		for start := 0; start < len(grantIDs); start += peerAssetUploadRevokeBatchSize {
+			end := min(start+peerAssetUploadRevokeBatchSize, len(grantIDs))
+			batch := append([]string(nil), grantIDs[start:end]...)
+			go func(peerID string, grantIDs []string) {
+				ctx, cancel := context.WithTimeout(d.ctx, 12*time.Second)
+				defer cancel()
+				response, err := d.gatewayRequest(ctx, gatewayMessage{
+					Type: "peer-assets.grants.revoke", WorldID: d.world.WorldID,
+					TargetPeerID: peerID, RequestID: "peer-assets-revoke", PeerAssetGrantIDs: grantIDs,
+				})
+				if err != nil || response.Type != "peer-assets.grants.revoked" || response.WorldID != d.world.WorldID {
+					if err == nil {
+						err = errors.New("cache returned an invalid revocation acknowledgement")
+					}
+					log.Printf("peer asset upload grant revocation delivery failed: target=%s error=%q", peerID, err)
+					return
+				}
+			}(peerID, batch)
+		}
+	}
 }
 
 // removeStalePeerAssetUploads removes only regular upload staging files left
@@ -168,7 +338,7 @@ func (d *daemon) storePeerAssetSessionRequest(session *worldRTCSession, request 
 	session.requestMu.Lock()
 	defer session.requestMu.Unlock()
 	authorization := session.peerAssetAuthorization
-	if authorization == nil || authorization.Grant.Direction != peerAssetTransferUpload || authorization.Grant.ExpiresAt <= now.Unix() || authorization.Grant.WorldID != session.worldID || authorization.Grant.ServingPeerID != d.host.ID().String() {
+	if authorization == nil || authorization.Grant.Direction != peerAssetTransferUpload || authorization.Grant.ExpiresAt <= now.Unix() || authorization.Grant.WorldID != session.worldID || authorization.Grant.ServingPeerID != d.host.ID().String() || d.peerAssetUploadGrantRevoked(authorization.GrantID, now) {
 		return peerResponse{}, errors.New("peer_asset_upload_grant_expired")
 	}
 	grant := authorization.Grant

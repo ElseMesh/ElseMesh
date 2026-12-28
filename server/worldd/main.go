@@ -153,6 +153,8 @@ type daemon struct {
 	peerAssetGrantUsage      map[[32]byte]*peerAssetGrantUsage
 	peerAssetUploadMu        sync.Mutex
 	peerAssetUploadsActive   int
+	peerAssetUploadIssued    map[string]peerAssetUploadGrantRecord
+	peerAssetUploadRevoked   map[string]time.Time
 	peerAssetUploadBudgetsMu sync.Mutex
 	peerAssetUploadBudgets   map[string]*peerAssetUploadBudget
 	webrtcInitMu             sync.Mutex
@@ -2024,6 +2026,7 @@ type gatewayMessage struct {
 	VisitorPublicKey            string          `json:"visitorPublicKey,omitempty"`
 	VisitorProof                string          `json:"visitorProof,omitempty"`
 	PeerAssetGrant              *signedDocument `json:"peerAssetGrant,omitempty"`
+	PeerAssetGrantIDs           []string        `json:"peerAssetGrantIds,omitempty"`
 	PeerAssetChallengeID        string          `json:"peerAssetChallengeId,omitempty"`
 	PortalID                    string          `json:"portalId,omitempty"`
 	PortalSide                  string          `json:"portalSide,omitempty"`
@@ -2366,6 +2369,8 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		return d.issuePeerAssetGrant(request, time.Now())
 	case "peer-assets.upload.grant.get":
 		return d.issuePeerAssetUploadGrant(request, time.Now())
+	case "peer-assets.grants.revoke":
+		return d.revokePeerAssetUploadGrants(request, time.Now())
 	case "peer-assets.candidates.get":
 		return d.peerAssetCandidates(request, time.Now())
 	case "peer-assets.availability.get":

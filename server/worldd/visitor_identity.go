@@ -90,8 +90,9 @@ func (d *daemon) revokeInviteBearerCapabilities(claimKey string) {
 	if claimKey == "" {
 		return
 	}
+	now := time.Now()
+	byPeer := make(map[string][]string)
 	d.presenceMu.Lock()
-	defer d.presenceMu.Unlock()
 	for tokenHash, grant := range d.inviteContentTokens {
 		if grant.InviteClaimKey == claimKey && !grant.IdentityAuthenticated {
 			delete(d.inviteContentTokens, tokenHash)
@@ -104,6 +105,20 @@ func (d *daemon) revokeInviteBearerCapabilities(claimKey string) {
 			d.players[key] = player
 		}
 	}
+	d.peerAssetUploadMu.Lock()
+	for grantID, record := range d.peerAssetUploadIssued {
+		if !record.ExpiresAt.After(now) {
+			delete(d.peerAssetUploadIssued, grantID)
+			continue
+		}
+		if record.InviteClaimKey == claimKey && !record.VisitorIdentityLinked {
+			byPeer[record.ServingPeerID] = append(byPeer[record.ServingPeerID], grantID)
+			delete(d.peerAssetUploadIssued, grantID)
+		}
+	}
+	d.peerAssetUploadMu.Unlock()
+	d.presenceMu.Unlock()
+	d.notifyPeerAssetUploadRevocations(byPeer)
 }
 
 func (d *daemon) inviteProtectionEnabled() bool {
