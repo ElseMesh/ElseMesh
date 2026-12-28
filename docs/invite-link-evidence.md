@@ -940,3 +940,9 @@ visitor approaches a region; suppression of unchanged snapshots; and omission
 of package-total counts from the browser response. These tests do not exercise
 live movement, cache eviction under real browser quota, or rendered portal
 approach.
+
+At 2026-12-28 14:53 UTC, `node test/world-rendezvous.mjs` passed from the
+current source tree. It covered a chunked 200 response and a 304 response with
+omitted optional headers, plus rejection of a malformed HTTP status field.
+This verifies the current protocol fixture; the original phone response was
+not captured, so its specific invalid-response cause remains unconfirmed.
