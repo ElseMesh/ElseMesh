@@ -73,6 +73,43 @@ ElseMesh rendering remains browser-side WebGL/WebGPU.
   once. Current presence is self-reported pose/appearance only and cannot
   authorize a door state or sound event.
 
+## Spatial package selection
+
+**Roadmap — 35% done.** Dynamic-region providers already return per-visitor
+selection snapshots based on accepted presence, bounded movement lookahead,
+and world-authored portal-proximity zones. Static signed packages do not yet
+follow the same authority: the browser currently chooses object/component
+assets from the full manifest, and an admitted `asset.get` request is not
+restricted to that visitor's current selection.
+
+The target protocol applies to every world type and provider. After admission,
+`worldd` chooses the current and predicted-nearby content from the accepted
+visitor pose, signed world-authored bounds and priorities, movement envelope,
+and nearby enabled portal entries. A destination `worldd` makes its own
+selection after validating the portal handoff and destination entry. Dynamic
+regions, static objects, and asset-backed components use the same per-visitor
+selection authority; provider adapters may supply their own bounded selector
+but may not move the decision to the browser.
+
+Each selection update carries a monotonically increasing version, a manifest
+or provider revision binding, selected content references, and their
+importance (`visible`, `nearby`, or `background`). It does not disclose
+provider-wide indexes, total map/region counts, candidate inventories, or
+unselected asset IDs. `worldd` authorizes each private content request only
+when its ID is in the caller's current selection and its admission capability
+is valid. Publicly selected CDN assets remain publicly retrievable by the
+owner's explicit delivery policy; that does not expose a manifest or grant
+play.
+
+The browser applies its local cache and retention rules to selected data.
+It may report bounded hints for currently selected IDs if scheduling needs to
+avoid retransmission, but it does not send an unrestricted cache inventory.
+Higher-importance cached content must not be evicted to make room for
+predicted-next-location data. A small world may select all required content
+when the priority/cache budget allows it; a large world streams progressively.
+When a visitor moves, worldd replaces the selection snapshot and the browser
+cancels stale predicted transfers while preserving useful cached data.
+
 ## Owner-signed browser behavior events
 
 An experience extension reference may include an `events` array of up to 16
