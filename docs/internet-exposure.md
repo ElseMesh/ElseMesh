@@ -276,3 +276,18 @@ available and does not consume the GET budget. Focused `worldd` HTTP tests
 verify successful signed responses through the limit, the 429 response and
 headers, and the preflight behavior. This limits repeated signing work; it is
 not a general volumetric denial-of-service defense.
+
+## Account API source review (2026-12-28)
+
+`accountd` defaults to an ephemeral loopback listener; the owner may override
+that address, so deployment must keep the service behind the `worldd` HTTPS
+proxy. `worldd` mounts only the explicit browser API paths, not an unrestricted
+reverse-proxy prefix. `accountd` enforces exact configured browser origins,
+requires a matching origin-bound challenge for provider sign-in, caps JSON
+requests at 16 KiB, applies per-client and aggregate loopback-proxy sign-in
+limits, and bounds active challenge state. World-identity lookup, key removal,
+and account deletion require a valid bearer session; logout removes the
+submitted session token. Provider configuration exposes public client
+identifiers only. The full `go test ./accountd -count=1` suite passed in the
+external build tree. This is a source and unit-test review; the current live
+listener address and a live sign-in flow were not checked in this pass.
