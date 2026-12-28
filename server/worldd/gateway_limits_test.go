@@ -1,11 +1,77 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
+
+func TestAssetHTTPRequestLimitPerClientAndGlobal(t *testing.T) {
+	limits := &gatewayLimitState{}
+	for i := 0; i < maxWorldAssetHTTPRequestsPerIP; i++ {
+		if !limits.reserveAssetHTTPRequest("198.51.100.10") {
+			t.Fatalf("asset request %d from client was rejected early", i+1)
+		}
+	}
+	if limits.reserveAssetHTTPRequest("198.51.100.10") {
+		t.Fatal("per-client asset request limit was not enforced")
+	}
+	if !limits.reserveAssetHTTPRequest("198.51.100.11") {
+		t.Fatal("a second direct client shared the first client's asset request limit")
+	}
+	limits.releaseAssetHTTPRequest("198.51.100.11")
+	for i := 0; i < maxWorldAssetHTTPRequestsPerIP; i++ {
+		limits.releaseAssetHTTPRequest("198.51.100.10")
+	}
+
+	for client := 0; client < maxWorldAssetHTTPRequests/maxWorldAssetHTTPRequestsPerIP; client++ {
+		key := fmt.Sprintf("198.51.100.%d", client+1)
+		for i := 0; i < maxWorldAssetHTTPRequestsPerIP; i++ {
+			if !limits.reserveAssetHTTPRequest(key) {
+				t.Fatalf("global asset request %d was rejected before the global limit", client*maxWorldAssetHTTPRequestsPerIP+i+1)
+			}
+		}
+	}
+	if limits.activeAssetHTTP != maxWorldAssetHTTPRequests {
+		t.Fatalf("active asset requests = %d, want global cap %d", limits.activeAssetHTTP, maxWorldAssetHTTPRequests)
+	}
+	if limits.reserveAssetHTTPRequest("198.51.100.200") {
+		t.Fatal("global asset request limit was not enforced")
+	}
+	for client := 0; client < maxWorldAssetHTTPRequests/maxWorldAssetHTTPRequestsPerIP; client++ {
+		key := fmt.Sprintf("198.51.100.%d", client+1)
+		for i := 0; i < maxWorldAssetHTTPRequestsPerIP; i++ {
+			limits.releaseAssetHTTPRequest(key)
+		}
+	}
+	if limits.activeAssetHTTP != 0 || len(limits.activeAssetByIP) != 0 {
+		t.Fatalf("released asset request state = active:%d clients:%d, want empty", limits.activeAssetHTTP, len(limits.activeAssetByIP))
+	}
+}
+
+func TestAssetHTTPRequestLoopbackProxyUsesGlobalBucket(t *testing.T) {
+	limits := &gatewayLimitState{}
+	for i := 0; i < maxWorldAssetHTTPRequests; i++ {
+		if !limits.reserveAssetHTTPRequest(loopbackProxyClientKey) {
+			t.Fatalf("proxied asset request %d was rejected before global limit", i+1)
+		}
+	}
+	if limits.reserveAssetHTTPRequest(loopbackProxyClientKey) {
+		t.Fatal("aggregate proxied asset request limit was not enforced")
+	}
+	if limits.reserveAssetHTTPRequest("198.51.100.10") {
+		t.Fatal("a direct client bypassed the global asset request limit")
+	}
+	for i := 0; i < maxWorldAssetHTTPRequests; i++ {
+		limits.releaseAssetHTTPRequest(loopbackProxyClientKey)
+	}
+	if !limits.reserveAssetHTTPRequest("198.51.100.10") {
+		t.Fatal("asset request limit was not released after proxied responses ended")
+	}
+	limits.releaseAssetHTTPRequest("198.51.100.10")
+}
 
 func TestRequestClientKeyIgnoresForwardedAddressBehindLoopback(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "http://gateway.example/api/lookup", nil)
