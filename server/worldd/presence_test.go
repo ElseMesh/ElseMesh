@@ -22,6 +22,20 @@ import (
 	"github.com/libp2p/go-libp2p/core/peerstore"
 )
 
+func TestBindPresenceRequestIncludesPeerAssetAdmissionRequests(t *testing.T) {
+	session, err := newPresenceSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, requestType := range []string{"peer-assets.grant.get", "peer-assets.candidates.get"} {
+		message := gatewayMessage{Type: requestType, PresenceSession: "browser-controlled", presenceKey: "browser-controlled"}
+		bindPresenceRequest(&message, "gateway-peer", session)
+		if message.PresenceSession != session || message.presenceKey != presenceKey("gateway-peer", session) {
+			t.Errorf("%s was not bound to the gateway-owned presence session", requestType)
+		}
+	}
+}
+
 func presenceTestAdmitInviteForSession(t *testing.T, d *daemon, gatewayID, session, code, accountToken string, now time.Time) (string, bool, error) {
 	t.Helper()
 	request := gatewayMessage{Type: "invite.admit", WorldID: d.world.WorldID, InviteTicket: code, AccountSessionToken: accountToken}
