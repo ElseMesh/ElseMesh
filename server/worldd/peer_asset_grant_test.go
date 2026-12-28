@@ -1,10 +1,74 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestPeerAssetGrantBudgetIsSharedAcrossSessions(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	authorization := peerAssetSessionAuthorization{Grant: peerAssetGrant{
+		Protocol: peerAssetGrantProtocol, WorldID: "elsemesh:peer-grant-budget",
+		ManifestDigest:          "sha256:" + strings.Repeat("a", 64),
+		RequesterKeyFingerprint: "sha256:" + strings.Repeat("b", 64),
+		ServingPeerID:           "12D3KooWPeerAssetBudget", AssetIDs: []string{"sha256:" + strings.Repeat("c", 64)},
+		MaxBytes: 100, MaxRequests: 2, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(),
+	}}
+	daemon := &daemon{}
+	if !daemon.consumePeerAssetGrantBudget(authorization, 60, now) {
+		t.Fatal("first session request was rejected")
+	}
+	if daemon.consumePeerAssetGrantBudget(authorization, 41, now) {
+		t.Fatal("aggregate byte budget was exceeded across sessions")
+	}
+	if !daemon.consumePeerAssetGrantBudget(authorization, 40, now) {
+		t.Fatal("second session request within aggregate byte budget was rejected")
+	}
+	if daemon.consumePeerAssetGrantBudget(authorization, 1, now) {
+		t.Fatal("aggregate request-count budget was exceeded across sessions")
+	}
+}
+
+func TestPeerAssetGrantBudgetPrunesExpiredRecordsAndCapsLiveRecords(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	authorization := peerAssetSessionAuthorization{Grant: peerAssetGrant{
+		Protocol: peerAssetGrantProtocol, WorldID: "elsemesh:peer-grant-cap",
+		ManifestDigest:          "sha256:" + strings.Repeat("a", 64),
+		RequesterKeyFingerprint: "sha256:" + strings.Repeat("b", 64),
+		ServingPeerID:           "12D3KooWPeerAssetCap", AssetIDs: []string{"sha256:" + strings.Repeat("c", 64)},
+		MaxBytes: 1, MaxRequests: 1, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(),
+	}}
+	encoded, err := json.Marshal(authorization.Grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetKey := sha256.Sum256(encoded)
+	daemon := &daemon{peerAssetGrantUsage: make(map[[32]byte]*peerAssetGrantUsage, peerAssetGrantUsageMaxEntries)}
+	for i := 0; i < peerAssetGrantUsageMaxEntries; i++ {
+		var key [32]byte
+		binary.BigEndian.PutUint32(key[:4], uint32(i+1))
+		for key == targetKey {
+			key[31]++
+		}
+		daemon.peerAssetGrantUsage[key] = &peerAssetGrantUsage{ExpiresAt: now.Add(time.Second)}
+	}
+	if daemon.consumePeerAssetGrantBudget(authorization, 1, now) {
+		t.Fatal("new grant bypassed a full live replay table")
+	}
+	for _, usage := range daemon.peerAssetGrantUsage {
+		usage.ExpiresAt = now.Add(-time.Second)
+	}
+	if !daemon.consumePeerAssetGrantBudget(authorization, 1, now) {
+		t.Fatal("expired replay records were not pruned before accepting a new grant")
+	}
+	if len(daemon.peerAssetGrantUsage) != 1 {
+		t.Fatalf("replay table retained %d records after pruning, want one", len(daemon.peerAssetGrantUsage))
+	}
+}
 
 func TestPeerAssetGrantBindsManifestRequesterPeerAndAssets(t *testing.T) {
 	ownerKey := testKey(t)
