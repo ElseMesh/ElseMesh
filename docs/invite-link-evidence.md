@@ -733,3 +733,16 @@ endpoint. The signed record currently sets `gatewayDataPolicy` to
 `control-only`; asset transfer through Funnel therefore still depends on a
 working direct WebRTC path unless the world operator opts into `world-data`.
 Flip7 redemption and retry remain unverified.
+
+At 2026-12-28 03:36 UTC, the task-owned worldd/accountd service switched from
+its supervised Cloudflare Quick Tunnel to the already configured Tailscale
+Funnel. The installed supervisor was older than repository source and rejected
+the existing-gateway mode; installing the byte-matched repository supervisor
+fixed startup. worldd now advertises the stable Funnel with
+`gatewayDataPolicy: world-data`, and the resolver returns that same route.
+From Pi3, Funnel health and signed node metadata returned HTTP 200, while an
+unauthenticated `/api/world/manifest` request returned HTTP 401. The service
+and existing Player 10 ticket survived; the ticket remained unclaimed and
+valid through its original expiry. This enables asset bytes over the
+authenticated Funnel fallback but does not yet verify browser redemption or
+successful gameplay on Flip7.
