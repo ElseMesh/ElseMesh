@@ -876,6 +876,10 @@ export class LocalRegionConnector {
 			for ( const [ key, entry ] of this.assetRanges ) {
 				if ( entry.assetId === assetId ) this.assetRangePriorityRanks.set( key, Math.min( this.assetRangePriorityRanks.get( key ) ?? 4, next ) );
 			}
+			const diskPriorityUpdate = this.diskCache?.touch( assetId, next );
+			if ( diskPriorityUpdate ) void diskPriorityUpdate.catch( error => {
+				if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region disk-cache priority update failed:', error );
+			} );
 		}
 	}
 

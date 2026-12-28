@@ -793,8 +793,11 @@ try {
 	const promotedRange = { start: 0, end: 15, etag: `"sha256-${hash}"`, totalLength: bytes.byteLength };
 	await rangePromotionConnector.getAssetRange( rangePromotionChildID, promotedRange );
 	const promotedRangeKey = `${rangePromotionChildID}\n${promotedRange.etag}\n0-15`;
+	const promotedDiskPriorities = [];
+	rangePromotionConnector.diskCache = { touch: async ( assetID, priorityRank ) => { promotedDiskPriorities.push( [ assetID, priorityRank ] ); return true; } };
 	rangePromotionConnector.registerExternalTextureAsset( rangePromotionParentID, rangePromotionChildID );
 	assert.equal( rangePromotionConnector.assetRangePriorityRanks.get( promotedRangeKey ), 1, 'a cached range is promoted when its parent asset becomes higher priority' );
+	assert.deepEqual( promotedDiskPriorities, [ [ rangePromotionChildID, 1 ] ], 'persistent dynamic asset data is promoted when its parent selection becomes higher priority' );
 	rangePromotionConnector.close();
 	const rangeRequest = { start: 0, end: 31, etag: `"sha256-${hash}"`, totalLength: bytes.byteLength };
 	const rangeFetchesBefore = rangeFetches;
