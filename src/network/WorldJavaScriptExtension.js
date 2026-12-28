@@ -30,7 +30,7 @@ const SANDBOX_DOCUMENT = `<!doctype html>
 			if ( ! worker ) {
 				if ( typeof event.data.workerSource !== 'string' ) throw new Error( 'sandbox worker source is missing' );
 				workerURL = URL.createObjectURL( new Blob( [ event.data.workerSource ], { type: 'text/javascript' } ) );
-				worker = new Worker( workerURL, { type: 'module' } );
+				worker = new Worker( workerURL );
 				worker.onmessage = ( reply ) => {
 					if ( reply.data?.type === 'ready' && workerURL ) { URL.revokeObjectURL( workerURL ); workerURL = null; }
 					relay( 'message', reply.data );
