@@ -111,9 +111,13 @@ Higher-importance cached content must not be evicted to make room for
 predicted-next-location data. A small world may select all required content
 when the priority/cache budget allows it; a large world streams progressively.
 When a visitor moves, worldd replaces the selection snapshot and the browser
-uses it for later requests. Its view loader aborts stale batches while
-preserving useful cached data; selection-change cancellation and cache
-priority still need moving-visitor verification.
+uses it for later requests. Its view loader aborts stale batches. Static and
+dynamic asset RAM caches, progressive dynamic byte-range RAM caches, and the
+dynamic OPFS cache use importance-aware admission or eviction so lower-priority
+predictions cannot displace equal- or higher-importance resident data. The
+persistent shared-CDN CacheStorage remains browser-managed and has no explicit
+application-level priority budget. Selection-change cancellation and cache
+behavior still need moving-visitor verification.
 
 ## Owner-signed browser behavior events
 

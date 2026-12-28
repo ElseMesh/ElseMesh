@@ -748,6 +748,54 @@ try {
 	const rangeCacheConnector = new LocalRegionConnector( link );
 	const rangeCacheManifest = await rangeCacheConnector.getManifest();
 	const rangeAssetID = rangeCacheManifest.components[ 0 ].assets.find( reference => reference.kind === 'glb' ).assetId;
+	const rangePriorityConnector = new LocalRegionConnector( link );
+	const rangePriorityManifest = await rangePriorityConnector.getManifest();
+	const rangePrioritySourceID = rangePriorityManifest.components[ 0 ].assets.find( reference => reference.kind === 'glb' ).assetId;
+	const rangePrioritySourceURL = rangePriorityConnector.regionAssets.get( rangePrioritySourceID );
+	rangePriorityConnector.assetRangeCacheBudgetBytes = 32;
+	const priorityRanges = [
+		{ id: 'range-visible-a', rank: 1, start: 0 },
+		{ id: 'range-nearby', rank: 2, start: 16 },
+		{ id: 'range-visible-b', rank: 1, start: 32 },
+		{ id: 'range-background', rank: 3, start: 48 },
+	];
+	for ( const item of priorityRanges ) {
+		rangePriorityConnector.regionAssets.set( item.id, rangePrioritySourceURL );
+		rangePriorityConnector.assetPriorityRanks.set( item.id, item.rank );
+	}
+	const priorityRangeRequest = item => ( { start: item.start, end: item.start + 15, etag: `"sha256-${hash}"`, totalLength: bytes.byteLength } );
+	const rangePriorityFetchesBefore = rangeFetches;
+	for ( const item of priorityRanges.slice( 0, 2 ) ) await rangePriorityConnector.getAssetRange( item.id, priorityRangeRequest( item ) );
+	await rangePriorityConnector.getAssetRange( priorityRanges[ 2 ].id, priorityRangeRequest( priorityRanges[ 2 ] ) );
+	assert.equal( rangePriorityConnector.assetRangeBytes, 32, 'the bounded range cache keeps its exact byte limit after priority admission' );
+	assert.equal( rangePriorityConnector.assetRanges.has( `${priorityRanges[ 0 ].id}\n${priorityRangeRequest( priorityRanges[ 0 ] ).etag}\n0-15` ), true, 'visible range data remains resident while an equal-priority visible range arrives' );
+	assert.equal( rangePriorityConnector.assetRanges.has( `${priorityRanges[ 1 ].id}\n${priorityRangeRequest( priorityRanges[ 1 ] ).etag}\n16-31` ), false, 'a visible range may evict lower-priority nearby data' );
+	await rangePriorityConnector.getAssetRange( priorityRanges[ 3 ].id, priorityRangeRequest( priorityRanges[ 3 ] ) );
+	assert.equal( rangePriorityConnector.assetRanges.has( `${priorityRanges[ 2 ].id}\n${priorityRangeRequest( priorityRanges[ 2 ] ).etag}\n32-47` ), true, 'background range admission cannot evict visible data' );
+	assert.equal( rangePriorityConnector.assetRangeBytes, 32, 'rejected lower-priority data does not exceed the range-cache budget' );
+	const priorityRangeHitsBefore = rangeFetches;
+	await rangePriorityConnector.getAssetRange( priorityRanges[ 0 ].id, priorityRangeRequest( priorityRanges[ 0 ] ) );
+	await rangePriorityConnector.getAssetRange( priorityRanges[ 2 ].id, priorityRangeRequest( priorityRanges[ 2 ] ) );
+	assert.equal( rangeFetches, priorityRangeHitsBefore, 'resident visible ranges are reused from the priority cache' );
+	await rangePriorityConnector.getAssetRange( priorityRanges[ 1 ].id, priorityRangeRequest( priorityRanges[ 1 ] ) );
+	await rangePriorityConnector.getAssetRange( priorityRanges[ 3 ].id, priorityRangeRequest( priorityRanges[ 3 ] ) );
+	assert.equal( rangeFetches, rangePriorityFetchesBefore + 6, 'evicted nearby and rejected background ranges are fetched again on demand' );
+	rangePriorityConnector.close();
+	const rangePromotionConnector = new LocalRegionConnector( link );
+	const rangePromotionManifest = await rangePromotionConnector.getManifest();
+	const rangePromotionParentID = rangePromotionManifest.components[ 0 ].assets.find( reference => reference.kind === 'glb' ).assetId;
+	const rangePromotionParentURL = rangePromotionConnector.regionAssets.get( rangePromotionParentID );
+	const rangePromotionChildID = `sha256:${hash}`;
+	rangePromotionConnector.assetRangeCacheBudgetBytes = 16;
+	rangePromotionConnector.regionAssets.set( rangePromotionChildID, rangePromotionParentURL );
+	rangePromotionConnector.assetPriorityRanks.set( rangePromotionParentID, 1 );
+	rangePromotionConnector.assetPriorityRanks.set( rangePromotionChildID, 3 );
+	const promotedRange = { start: 0, end: 15, etag: `"sha256-${hash}"`, totalLength: bytes.byteLength };
+	await rangePromotionConnector.getAssetRange( rangePromotionChildID, promotedRange );
+	const promotedRangeKey = `${rangePromotionChildID}\n${promotedRange.etag}\n0-15`;
+	rangePromotionConnector.registerExternalTextureAsset( rangePromotionParentID, rangePromotionChildID );
+	assert.equal( rangePromotionConnector.assetRangePriorityRanks.get( promotedRangeKey ), 1, 'a cached range is promoted when its parent asset becomes higher priority' );
+	rangePromotionConnector.close();
 	const rangeRequest = { start: 0, end: 31, etag: `"sha256-${hash}"`, totalLength: bytes.byteLength };
 	const rangeFetchesBefore = rangeFetches;
 	const firstRange = await rangeCacheConnector.getAssetRange( rangeAssetID, rangeRequest );

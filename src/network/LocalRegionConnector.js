@@ -242,6 +242,7 @@ export class LocalRegionConnector {
 		this.assetRanges = new Map();
 		this.assetRangeBytes = 0;
 		this.assetRangeCacheBudgetBytes = memoryCacheBudgetBytes - this.assetCacheBudgetBytes;
+		this.assetRangePriorityRanks = new Map();
 		this.regionAssets = new Map();
 		this.regionPayloadAssets = new Map();
 		this.regionCatalogByID = new Map();
@@ -868,7 +869,14 @@ export class LocalRegionConnector {
 
 	#setAssetPriorityRank( assetId, rank ) {
 		const previous = this.assetPriorityRanks.get( assetId );
-		this.assetPriorityRanks.set( assetId, Math.min( previous ?? 4, rank ) );
+		const next = Math.min( previous ?? 4, rank );
+		this.assetPriorityRanks.set( assetId, next );
+		if ( next < ( previous ?? 4 ) ) {
+			this.assets.get( assetId, next );
+			for ( const [ key, entry ] of this.assetRanges ) {
+				if ( entry.assetId === assetId ) this.assetRangePriorityRanks.set( key, Math.min( this.assetRangePriorityRanks.get( key ) ?? 4, next ) );
+			}
+		}
 	}
 
 	#assetCachePriorityRank( assetId ) {
@@ -1098,10 +1106,8 @@ export class LocalRegionConnector {
 		if ( sha256 !== undefined ) requireValue( /^[0-9a-f]{64}$/.test( sha256 ), 'Local region range digest is invalid' );
 		if ( totalLength !== undefined ) requireValue( Number.isSafeInteger( totalLength ) && totalLength > end, 'Local region range total length is invalid' );
 		const rangeKey = `${assetId}\n${etag || ''}\n${start}-${end}`;
-		const cached = this.assetRanges.get( rangeKey );
+		const cached = this.#getAssetRange( rangeKey, cachePriorityRank );
 		if ( cached ) {
-			this.assetRanges.delete( rangeKey );
-			this.assetRanges.set( rangeKey, cached );
 			if ( etag && totalLength !== undefined ) await this.diskCache?.touch( `${assetId}\0range\0${etag}\0${start}-${end}`, cachePriorityRank );
 			if ( sha256 ) requireValue( await this.#matchesSHA256( cached.bytes, sha256 ), 'Cached local region range does not match its digest' );
 			return cached;
@@ -1195,10 +1201,8 @@ export class LocalRegionConnector {
 		const diskCandidates = [];
 		for ( const range of requested ) {
 			const key = `${assetId}\n${etag || ''}\n${range.start}-${range.end}`;
-			const cached = this.assetRanges.get( key );
+			const cached = this.#getAssetRange( key, cachePriorityRank );
 			if ( cached ) {
-				this.assetRanges.delete( key );
-				this.assetRanges.set( key, cached );
 				if ( etag && totalLength !== undefined ) await this.diskCache?.touch( `${assetId}\0range\0${etag}\0${range.start}-${range.end}`, cachePriorityRank );
 				results[ range.index ] = cached;
 				continue;
@@ -1294,15 +1298,51 @@ export class LocalRegionConnector {
 	#cacheAssetRange( key, value, assetId ) {
 		if ( value.bytes.byteLength > this.assetRangeCacheBudgetBytes ) return;
 		const existing = this.assetRanges.get( key );
-		if ( existing ) this.assetRangeBytes -= existing.bytes.byteLength;
-		this.assetRanges.set( key, { ...value, assetId } );
-		this.assetRangeBytes += value.bytes.byteLength;
-		while ( this.assetRangeBytes > this.assetRangeCacheBudgetBytes && this.assetRanges.size ) {
-			const oldest = this.assetRanges.keys().next().value;
-			const evicted = this.assetRanges.get( oldest );
-			this.assetRanges.delete( oldest );
-			this.assetRangeBytes -= evicted.bytes.byteLength;
+		const priorityRank = Math.min( this.assetRangePriorityRanks.get( key ) ?? 4, this.#assetCachePriorityRank( assetId ) );
+		const requiredBytes = this.assetRangeBytes - ( existing?.bytes.byteLength || 0 ) + value.bytes.byteLength - this.assetRangeCacheBudgetBytes;
+		if ( requiredBytes > 0 ) {
+			const candidates = [ ...this.assetRanges.keys() ].map( ( candidateKey, index ) => ( {
+				candidateKey,
+				index,
+				rank: this.assetRangePriorityRanks.get( candidateKey ) ?? 4,
+				bytes: this.assetRanges.get( candidateKey ).bytes.byteLength,
+			} ) ).filter( candidate => candidate.candidateKey !== key && candidate.rank > priorityRank )
+				.sort( ( a, b ) => b.rank - a.rank || a.index - b.index );
+			const victims = [];
+			let reclaimableBytes = 0;
+			for ( const candidate of candidates ) {
+				victims.push( candidate.candidateKey );
+				reclaimableBytes += candidate.bytes;
+				if ( reclaimableBytes >= requiredBytes ) break;
+			}
+			if ( reclaimableBytes < requiredBytes ) return;
+			for ( const victimKey of victims ) this.#deleteAssetRange( victimKey );
 		}
+		if ( existing ) {
+			this.assetRanges.delete( key );
+			this.assetRangeBytes -= existing.bytes.byteLength;
+		}
+		this.assetRanges.set( key, { ...value, assetId } );
+		this.assetRangePriorityRanks.set( key, priorityRank );
+		this.assetRangeBytes += value.bytes.byteLength;
+	}
+
+	#getAssetRange( key, priorityRank ) {
+		const cached = this.assetRanges.get( key );
+		if ( ! cached ) return undefined;
+		this.assetRangePriorityRanks.set( key, Math.min( this.assetRangePriorityRanks.get( key ) ?? 4, priorityRank ) );
+		this.assetRanges.delete( key );
+		this.assetRanges.set( key, cached );
+		return cached;
+	}
+
+	#deleteAssetRange( key ) {
+		const existing = this.assetRanges.get( key );
+		if ( ! existing ) return false;
+		this.assetRanges.delete( key );
+		this.assetRangePriorityRanks.delete( key );
+		this.assetRangeBytes -= existing.bytes.byteLength;
+		return true;
 	}
 
 	#updateCollisionCoverage( assetId, bytes ) {
@@ -1406,9 +1446,7 @@ export class LocalRegionConnector {
 		let releasedRange = false;
 		for ( const [ key, entry ] of this.assetRanges ) {
 			if ( entry.assetId !== assetId ) continue;
-			this.assetRanges.delete( key );
-			this.assetRangeBytes -= entry.bytes.byteLength;
-			releasedRange = true;
+			releasedRange = this.#deleteAssetRange( key ) || releasedRange;
 		}
 		return Boolean( bytes ) || releasedRange;
 	}
@@ -1537,6 +1575,7 @@ export class LocalRegionConnector {
 		this.assets.clear();
 		this.assetBytes = 0;
 		this.assetRanges.clear();
+		this.assetRangePriorityRanks.clear();
 		this.assetRangeBytes = 0;
 		this.regionAssets.clear();
 		this.forbiddenAssetRetry.clear();
