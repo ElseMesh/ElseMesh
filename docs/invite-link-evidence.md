@@ -1171,3 +1171,15 @@ observation rather than identity proof; non-loopback requests do not reach the
 path queries. The active friend-invite service does not enable
 `--zerotier-path-diagnostics`, so direct-versus-relayed status remains
 unverified in the live deployment.
+
+At 2026-12-28 23:34 UTC, current Chrome Local Network Access documentation
+confirmed that permission-gated requests from an HTTPS page to a private HTTP
+endpoint are exempted from mixed-content blocking when the request declares
+`targetAddressSpace: "local"`; Chrome 142 is the documented launch version.
+See [Chrome's Local Network Access guide](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)
+and [launch notes](https://developer.chrome.com/blog/local-network-access?hl=en).
+The earlier Chromium 92 mixed-content failure therefore does not establish a
+failure in a current Chrome browser. At this check, host ADB listed no devices
+and the configured Flip7 Termux SSH endpoint failed its handshake. The current
+direct invite and rendering check could not be run; this host-side access
+failure does not establish that the phone is offline.
