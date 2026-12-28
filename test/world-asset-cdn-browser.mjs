@@ -23,6 +23,7 @@ const generated = spawnSync( 'openssl', [ 'req', '-x509', '-newkey', 'rsa:2048',
 if ( generated.status !== 0 ) throw new Error( `Could not generate isolated browser test certificate: ${generated.stderr}` );
 
 const helperPath = resolve( fileURLToPath( new URL( '../src/network/WorldAssetCDN.js', import.meta.url ) ) );
+const priorityCachePath = resolve( fileURLToPath( new URL( '../src/network/PriorityAssetCache.js', import.meta.url ) ) );
 const assetBytes = Buffer.from( 'one shared CDN asset fetched by two worlds' );
 const digest = createHash( 'sha256' ).update( assetBytes ).digest( 'hex' );
 const requests = new Map();
@@ -36,6 +37,9 @@ const server = createServer( { key: readFileSync( key ), cert: readFileSync( cer
 	} else if ( pathname === '/WorldAssetCDN.js' ) {
 		response.writeHead( 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } );
 		response.end( readFileSync( helperPath ) );
+	} else if ( pathname === '/PriorityAssetCache.js' ) {
+		response.writeHead( 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } );
+		response.end( readFileSync( priorityCachePath ) );
 	} else if ( pathname === `/sha256/${digest}` ) {
 		requests.set( pathname, ( requests.get( pathname ) || 0 ) + 1 );
 		assetRequests.push( { method: request.method, cacheControl: request.headers[ 'cache-control' ] || '', pragma: request.headers.pragma || '', ifNoneMatch: request.headers[ 'if-none-match' ] || '' } );

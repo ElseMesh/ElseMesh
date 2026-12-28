@@ -1,6 +1,12 @@
+import { worldAssetImportanceRank, worldAssetMemoryCacheBudgetBytes } from './PriorityAssetCache.js';
+
 const ASSET_ID = /^sha256:([0-9a-f]{64})$/;
 const WORLD_ASSET_CACHE = 'elsemesh-world-assets-v1';
+const CACHE_PRIORITY_HEADER = 'X-ElseMesh-Cache-Priority';
+const CACHE_LAST_USED_HEADER = 'X-ElseMesh-Cache-Last-Used';
+const CACHE_TOUCH_INTERVAL_MS = 60 * 1000;
 const pendingDownloads = new Map();
+let cacheQueue = Promise.resolve();
 
 export function normalizeWorldAssetCDNBase( value ) {
 	if ( typeof value !== 'string' || value.length > 2048 ) throw new TypeError( 'World asset CDN base URL must be an HTTPS origin and optional path prefix' );
@@ -29,8 +35,10 @@ export function isValidWorldAssetCDNURL( value, assetID ) {
 	}
 }
 
-export async function fetchWorldAssetFromCDN( asset, { fetchImpl = globalThis.fetch, signal } = {} ) {
+export async function fetchWorldAssetFromCDN( asset, { fetchImpl = globalThis.fetch, signal, priorityRank = worldAssetImportanceRank( asset?.priority, 4 ), cacheBudgetBytes = worldAssetMemoryCacheBudgetBytes() } = {} ) {
 	if ( ! asset?.cdnURL || typeof fetchImpl !== 'function' || ! isValidWorldAssetCDNURL( asset.cdnURL, asset.id ) ) throw new Error( 'World asset CDN reference is invalid or unavailable' );
+	if ( ! Number.isSafeInteger( priorityRank ) || priorityRank < 0 || priorityRank > 4 ) throw new RangeError( 'World asset CDN cache priority is invalid' );
+	if ( ! Number.isSafeInteger( cacheBudgetBytes ) || cacheBudgetBytes < 0 ) throw new RangeError( 'World asset CDN cache budget is invalid' );
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	let pending = pendingDownloads.get( asset.cdnURL );
 	if ( ! pending || pending.controller.signal.aborted ) {
@@ -43,7 +51,15 @@ export async function fetchWorldAssetFromCDN( asset, { fetchImpl = globalThis.fe
 		} );
 		pendingDownloads.set( asset.cdnURL, pending );
 	}
-	return waitForSharedDownload( pending, signal );
+	const bytes = await waitForSharedDownload( pending, signal );
+	const cacheAPI = globalThis.caches;
+	if ( cacheAPI && globalThis.Response && cacheBudgetBytes > 0 ) try {
+		const cache = await cacheAPI.open( WORLD_ASSET_CACHE );
+		const cached = await withCacheLock( () => cache.match( asset.cdnURL ) );
+		if ( cached ) await promoteCachedAsset( cache, asset.cdnURL, bytes, cached, priorityRank );
+		else await storeCachedAsset( cache, asset, bytes, new Response( bytes ), priorityRank, cacheBudgetBytes );
+	} catch { /* The verified bytes remain usable if persistent storage is unavailable or full. */ }
+	return bytes;
 }
 
 async function loadVerifiedAsset( asset, fetchImpl, signal ) {
@@ -54,10 +70,17 @@ async function loadVerifiedAsset( asset, fetchImpl, signal ) {
 		try {
 			cache = await cacheAPI.open( WORLD_ASSET_CACHE );
 			if ( signal.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
-			const cached = await cache.match( asset.cdnURL );
+			const cached = await withCacheLock( () => cache.match( asset.cdnURL ) );
 			if ( cached ) {
-				try { return await verifyAssetBytes( asset, new Uint8Array( await cached.arrayBuffer() ) ); }
-				catch { await cache.delete( asset.cdnURL ); }
+				let bytes;
+				try {
+					bytes = await verifyAssetBytes( asset, new Uint8Array( await cached.arrayBuffer() ) );
+				} catch {
+					await withCacheLock( () => cache.delete( asset.cdnURL ) );
+				}
+				if ( bytes ) {
+					return bytes;
+				}
 			}
 		} catch ( error ) {
 			if ( signal.aborted ) throw signal.reason || error;
@@ -69,17 +92,97 @@ async function loadVerifiedAsset( asset, fetchImpl, signal ) {
 		method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'force-cache', signal,
 	} );
 	if ( ! response.ok || response.status !== 200 ) throw new Error( `World asset CDN returned HTTP ${response.status}` );
-	const bytes = await verifyAssetBytes( asset, new Uint8Array( await response.arrayBuffer() ) );
-	if ( cache ) {
-		try {
-			await cache.put( asset.cdnURL, new Response( bytes, { status: 200, headers: {
-				'Content-Type': response.headers?.get?.( 'Content-Type' ) || 'application/octet-stream',
-				'Content-Length': String( bytes.byteLength ),
-				'Cache-Control': 'public, max-age=31536000, immutable',
-			} } ) );
-		} catch { /* The HTTP cache and authorized provider remain available if persistent storage is full. */ }
-	}
-	return bytes;
+	return verifyAssetBytes( asset, new Uint8Array( await response.arrayBuffer() ) );
+}
+
+function withCacheLock( operation ) {
+	const run = () => {
+		const locks = globalThis.navigator?.locks;
+		return typeof locks?.request === 'function' ? locks.request( WORLD_ASSET_CACHE, { mode: 'exclusive' }, operation ) : operation();
+	};
+	const result = cacheQueue.then( run, run );
+	cacheQueue = result.catch( () => {} );
+	return result;
+}
+
+function validStoredPriority( response ) {
+	const header = response.headers?.get?.( CACHE_PRIORITY_HEADER );
+	if ( header === null || header === undefined || header === '' ) return 4;
+	const rank = Number( header );
+	return Number.isSafeInteger( rank ) && rank >= 0 && rank <= 4 ? rank : 4;
+}
+
+function storedLastUsed( response ) {
+	const value = Number( response.headers?.get?.( CACHE_LAST_USED_HEADER ) );
+	return Number.isFinite( value ) && value >= 0 ? value : 0;
+}
+
+function storedByteLength( response ) {
+	const header = response.headers?.get?.( 'Content-Length' );
+	if ( header === null || header === undefined || header === '' ) return null;
+	const value = Number( header );
+	return Number.isSafeInteger( value ) && value >= 0 ? value : null;
+}
+
+function cacheResponse( bytes, sourceResponse, priorityRank, lastUsed = Date.now() ) {
+	return new Response( bytes, { status: 200, headers: {
+		'Content-Type': sourceResponse?.headers?.get?.( 'Content-Type' ) || 'application/octet-stream',
+		'Content-Length': String( bytes.byteLength ),
+		'Cache-Control': 'public, max-age=31536000, immutable',
+		[CACHE_PRIORITY_HEADER]: String( priorityRank ),
+		[CACHE_LAST_USED_HEADER]: String( lastUsed ),
+	} } );
+}
+
+async function promoteCachedAsset( cache, url, bytes, response, priorityRank ) {
+	const nextRank = Math.min( validStoredPriority( response ), priorityRank );
+	const lastUsed = storedLastUsed( response );
+	if ( nextRank === validStoredPriority( response ) && Date.now() - lastUsed < CACHE_TOUCH_INTERVAL_MS ) return;
+	await withCacheLock( async () => {
+		const current = await cache.match( url );
+		if ( ! current ) return;
+		const currentRank = validStoredPriority( current );
+		const currentBytes = storedByteLength( current ) ?? bytes.byteLength;
+		const currentLastUsed = storedLastUsed( current );
+		if ( currentBytes !== bytes.byteLength || currentRank <= nextRank && Date.now() - currentLastUsed < CACHE_TOUCH_INTERVAL_MS ) return;
+		await cache.put( url, cacheResponse( bytes, current, Math.min( currentRank, nextRank ), Date.now() ) );
+	} );
+}
+
+async function storeCachedAsset( cache, asset, bytes, response, priorityRank, budgetBytes ) {
+	await withCacheLock( async () => {
+		const requests = await cache.keys();
+		const entries = [];
+		let totalBytes = 0;
+		for ( const request of requests ) {
+			const url = typeof request === 'string' ? request : request.url;
+			const cached = await cache.match( request );
+			if ( ! cached ) continue;
+			const entryBytes = storedByteLength( cached ) ?? ( await cached.clone().arrayBuffer() ).byteLength;
+			const entry = { request, url, bytes: entryBytes, rank: validStoredPriority( cached ), lastUsed: storedLastUsed( cached ) };
+			entries.push( entry );
+			totalBytes += entryBytes;
+		}
+
+		const existing = entries.find( entry => entry.url === asset.cdnURL );
+		const incomingRank = Math.min( priorityRank, existing?.rank ?? 4 );
+		const requiredBytes = totalBytes - ( existing?.bytes ?? 0 ) + bytes.byteLength - budgetBytes;
+		const victims = [];
+		let reclaimableBytes = 0;
+		if ( requiredBytes > 0 ) {
+			const candidates = entries.filter( entry => entry.url !== asset.cdnURL && entry.rank > incomingRank )
+				.sort( ( a, b ) => b.rank - a.rank || a.lastUsed - b.lastUsed );
+			for ( const candidate of candidates ) {
+				victims.push( candidate );
+				reclaimableBytes += candidate.bytes;
+				if ( reclaimableBytes >= requiredBytes ) break;
+			}
+			if ( reclaimableBytes < requiredBytes ) return;
+		}
+
+		for ( const victim of victims ) await cache.delete( victim.request );
+		await cache.put( asset.cdnURL, cacheResponse( bytes, response, incomingRank ) );
+	} );
 }
 
 async function verifyAssetBytes( asset, bytes ) {

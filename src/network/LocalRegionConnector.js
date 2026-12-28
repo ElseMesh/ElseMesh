@@ -1110,7 +1110,7 @@ export class LocalRegionConnector {
 
 	async #loadPublicCDNAsset( asset, signal, cachePriorityRank, cacheAssetId = asset.id ) {
 		let bytes;
-		try { bytes = await fetchWorldAssetFromCDN( asset, { signal } ); }
+		try { bytes = await fetchWorldAssetFromCDN( asset, { signal, priorityRank: cachePriorityRank } ); }
 		catch ( error ) {
 			this.onConnectionTransferFailure?.( 'cdn', error );
 			throw error;

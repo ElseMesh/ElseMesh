@@ -1036,7 +1036,7 @@ export class WorldConnector {
 		let lastError;
 		if ( asset.cdnURL ) {
 			try {
-				const bytes = await fetchWorldAssetFromCDN( asset, { signal } );
+				const bytes = await fetchWorldAssetFromCDN( asset, { signal, priorityRank: this.#assetCachePriorityRank( assetId ) } );
 				this.connectionDiagnostics.recordTransfer( 'cdn', bytes.byteLength );
 				return bytes;
 			} catch ( error ) {

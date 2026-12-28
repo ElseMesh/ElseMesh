@@ -20,8 +20,21 @@ assert.throws( () => validateWorldAssets( [ { ...asset, cdnURL: 'https://assets.
 
 const previousFetch = globalThis.fetch;
 const previousWebSocket = globalThis.WebSocket;
+const previousCaches = globalThis.caches;
 const fetchCalls = [];
 let assetRequests = 0;
+let providerPayload = bytes;
+class MemoryCache {
+	constructor() { this.entries = new Map(); }
+	async match( request ) { return this.entries.get( typeof request === 'string' ? request : request.url )?.clone(); }
+	async put( request, response ) { this.entries.set( typeof request === 'string' ? request : request.url, response.clone() ); }
+	async delete( request ) { return this.entries.delete( typeof request === 'string' ? request : request.url ); }
+	async keys() { return [ ...this.entries.keys() ]; }
+}
+class MemoryCacheStorage {
+	constructor() { this.cache = new MemoryCache(); }
+	async open() { return this.cache; }
+}
 class FakeWebSocket {
 	static OPEN = 1;
 	constructor() { this.readyState = 0; this.listeners = new Map(); queueMicrotask( () => { this.readyState = 1; this.dispatch( 'open', {} ); } ); }
@@ -45,7 +58,7 @@ class FakeWebSocket {
 			assetRequests ++;
 			queueMicrotask( () => this.dispatch( 'message', { data: JSON.stringify( {
 				type: 'asset.chunk', requestId: request.requestId, assetId: request.assetId, offset: request.offset,
-				total: bytes.byteLength, chunk: Buffer.from( bytes ).toString( 'base64' ).replace( /=+$/, '' ),
+				total: providerPayload.byteLength, chunk: Buffer.from( providerPayload ).toString( 'base64' ).replace( /=+$/, '' ),
 			} ) } ) );
 		}
 	}
@@ -72,20 +85,72 @@ try {
 
 	globalThis.WebSocket = FakeWebSocket;
 	globalThis.fetch = async () => { throw new Error( 'CDN unavailable' ); };
+	providerPayload = new TextEncoder().encode( 'unique authorized provider fallback bytes' );
+	const fallbackDigest = createHash( 'sha256' ).update( providerPayload ).digest( 'hex' );
+	const fallbackAsset = { ...asset, id: `sha256:${fallbackDigest}`, bytes: providerPayload.byteLength, cdnURL: worldAssetCDNURL( baseURL, `sha256:${fallbackDigest}` ) };
 	const connector = new WorldConnector( { worldId: 'elsemesh:cdn-fallback', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net', gatewayDataPolicy: 'world-data' } );
-	connector.manifest = { assets: [ asset ] };
-	const fallback = await connector.getAsset( id );
-	assert.deepEqual( fallback, bytes, 'a CDN failure falls back to the signed world provider and verifies its bytes' );
-	assert.equal( connector.assets.has( id ), true );
-	assert.deepEqual( connector.getConnectionDiagnostics().transfers.payloadBytes, { cdn: 0, worldd: bytes.byteLength }, 'fallback report distinguishes a CDN failure from successful provider bytes' );
+	connector.manifest = { assets: [ fallbackAsset ] };
+	const fallback = await connector.getAsset( fallbackAsset.id );
+	assert.deepEqual( fallback, providerPayload, 'a CDN failure falls back to the signed world provider and verifies its bytes' );
+	assert.equal( connector.assets.has( fallbackAsset.id ), true );
+	assert.deepEqual( connector.getConnectionDiagnostics().transfers.payloadBytes, { cdn: 0, worldd: providerPayload.byteLength }, 'fallback report distinguishes a CDN failure from successful provider bytes' );
 	assert.equal( connector.getConnectionDiagnostics().transfers.failures.cdn, 1 );
 	connector.close();
 	assetRequests = 0;
+	const privatePayload = new TextEncoder().encode( 'unshared private gateway asset' );
+	const privateDigest = createHash( 'sha256' ).update( privatePayload ).digest( 'hex' );
+	const privateAsset = { ...asset, id: `sha256:${privateDigest}`, bytes: privatePayload.byteLength, cdnURL: worldAssetCDNURL( baseURL, `sha256:${privateDigest}` ) };
 	const controlOnly = new WorldConnector( { worldId: 'elsemesh:cdn-fallback', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net' } );
-	controlOnly.manifest = { contentDelivery: 'private', assets: [ asset ] };
-	await assert.rejects( controlOnly.getAsset( id ), error => error?.reason === 'DIRECT_DATA_CHANNEL_REQUIRED', 'a control-only gateway rejects asset fallback when CDN bytes are unavailable and WebRTC is not connected' );
+	controlOnly.manifest = { contentDelivery: 'private', assets: [ privateAsset ] };
+	await assert.rejects( controlOnly.getAsset( privateAsset.id ), error => error?.reason === 'DIRECT_DATA_CHANNEL_REQUIRED', 'a control-only gateway rejects asset fallback when CDN bytes are unavailable and WebRTC is not connected' );
 	assert.equal( assetRequests, 0, 'control-only policy prevents asset bytes from being sent over the WebSocket gateway' );
 	controlOnly.close();
+
+	const cacheStorage = new MemoryCacheStorage();
+	globalThis.caches = cacheStorage;
+	const cacheAssets = new Map();
+	const cacheFetch = async url => {
+		const payload = cacheAssets.get( String( url ) );
+		return new Response( payload, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } } );
+	};
+	const cacheAsset = ( text, priority ) => {
+		const payload = new TextEncoder().encode( text );
+		const digest = createHash( 'sha256' ).update( payload ).digest( 'hex' );
+		const cacheID = `sha256:${digest}`;
+		const reference = { id: cacheID, bytes: payload.byteLength, kind: 'bin', priority, cdnURL: worldAssetCDNURL( baseURL, cacheID ) };
+		cacheAssets.set( reference.cdnURL, payload );
+		return reference;
+	};
+	const background = cacheAsset( 'background!', 'background' );
+	const visible = cacheAsset( 'visible-data', 'visible' );
+	await fetchWorldAssetFromCDN( background, { fetchImpl: cacheFetch, cacheBudgetBytes: 16 } );
+	await fetchWorldAssetFromCDN( visible, { fetchImpl: cacheFetch, cacheBudgetBytes: 16 } );
+	assert.equal( cacheStorage.cache.entries.has( background.cdnURL ), false, 'a visible CDN asset evicts lower-priority persistent content when the byte budget requires it' );
+	assert.equal( cacheStorage.cache.entries.has( visible.cdnURL ), true );
+	const equallyImportant = cacheAsset( 'other-visible', 'visible' );
+	await fetchWorldAssetFromCDN( equallyImportant, { fetchImpl: cacheFetch, cacheBudgetBytes: 16 } );
+	assert.equal( cacheStorage.cache.entries.has( visible.cdnURL ), true, 'an equal-priority CDN asset cannot evict already cached visible content' );
+	assert.equal( cacheStorage.cache.entries.has( equallyImportant.cdnURL ), false, 'equal-priority insertion is declined when it cannot fit' );
+
+	const legacyCache = new MemoryCacheStorage();
+	globalThis.caches = legacyCache;
+	const legacy = cacheAsset( 'legacy-cache', 'background' );
+	await legacyCache.cache.put( legacy.cdnURL, new Response( cacheAssets.get( legacy.cdnURL ), { status: 200, headers: { 'Content-Length': String( legacy.bytes ) } } ) );
+	const firstVisible = cacheAsset( 'first-visible', 'visible' );
+	await fetchWorldAssetFromCDN( firstVisible, { fetchImpl: cacheFetch, cacheBudgetBytes: firstVisible.bytes } );
+	assert.equal( legacyCache.cache.entries.has( legacy.cdnURL ), false, 'pre-priority shared CDN entries are treated as lowest priority and may be evicted' );
+
+	const promotedCache = new MemoryCacheStorage();
+	globalThis.caches = promotedCache;
+	const promotable = cacheAsset( 'promoted', 'background' );
+	await fetchWorldAssetFromCDN( promotable, { fetchImpl: cacheFetch, cacheBudgetBytes: 12, priorityRank: 3 } );
+	await fetchWorldAssetFromCDN( promotable, { fetchImpl: cacheFetch, cacheBudgetBytes: 12, priorityRank: 1 } );
+	assert.equal( Number( ( await promotedCache.cache.match( promotable.cdnURL ) ).headers.get( 'X-ElseMesh-Cache-Priority' ) ), 1, 'a later visible use promotes the shared persistent CDN entry' );
+	const lowerAfterPromotion = cacheAsset( 'background2', 'background' );
+	await fetchWorldAssetFromCDN( lowerAfterPromotion, { fetchImpl: cacheFetch, cacheBudgetBytes: 12, priorityRank: 3 } );
+	assert.equal( promotedCache.cache.entries.has( promotable.cdnURL ), true, 'a promoted visible CDN asset is protected from later background insertion' );
+	assert.equal( promotedCache.cache.entries.has( lowerAfterPromotion.cdnURL ), false );
+	globalThis.caches = previousCaches;
 
 	globalThis.fetch = async () => ( { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode( 'wrong bytes' ).buffer } );
 	await assert.rejects( fetchWorldAssetFromCDN( asset ), /unexpected size/, 'a cache object with a different byte length is rejected before decode' );
@@ -95,4 +160,5 @@ try {
 } finally {
 	globalThis.fetch = previousFetch;
 	globalThis.WebSocket = previousWebSocket;
+	globalThis.caches = previousCaches;
 }

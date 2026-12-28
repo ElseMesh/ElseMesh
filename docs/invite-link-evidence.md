@@ -1039,3 +1039,13 @@ for the locator selected Pi3's ElseMesh ZeroTier interface with source address
 the worldd-owned ZeroTier node is live and directly reachable from Pi3. This
 verified only signed-record transport, not browser invite admission or gameplay;
 no bearer ticket was sent or consumed.
+
+At 2026-12-28 19:36 UTC, Pi3 fetched `http://172.22.251.0:42901/healthz`
+directly and received HTTP 200. This is a stronger check than the earlier
+signed-record request: it confirms that a request from Pi3 reaches the running
+worldd over the embedded libzt gateway. `172.22.80.141` is Pi3's address;
+`172.22.251.0` is the worldd-owned libzt address, distinct from the host's
+system ZeroTierOne address. The host-level ZeroTierOne client was briefly
+joined during diagnosis and then returned to its prior disconnected state.
+This verifies the direct overlay route and health response only, not bearer
+admission, asset delivery, or gameplay.
