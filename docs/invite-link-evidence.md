@@ -1201,3 +1201,9 @@ address `172.22.80.141`; a request from Pi3 to the private locator's
 service reachability from Pi3. It does not show whether the ZeroTier packets
 used a direct physical path or a relay, nor does it test browser admission or
 rendering.
+
+At 2026-12-28 23:53 UTC, the same Pi3 route returned HTTP 401 for an
+unauthenticated `/api/world/manifest` request and for `/api/assets/` with a
+syntactically valid but nonexistent SHA-256 ID. No invite capability or real
+asset ID was sent. This confirms the live private gateway rejects these
+unauthenticated requests; it does not verify an admitted invite or asset flow.
