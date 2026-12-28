@@ -1161,3 +1161,13 @@ observations, not identity proof. The libzt `port-statistics` target compiled
 successfully in the external build tree after confirming its example source
 and API header matched the canonical fork. This compile does not verify a live
 second-node stats comparison or a direct-versus-relayed path.
+
+At 2026-12-28 23:30 UTC, the tagged `worldd` test
+`TestZeroTierPathHandlerIsLoopbackOnlyAndReturnsFreshPaths` passed in the
+external build tree with cache disabled. It verifies that the opt-in
+loopback-only `/debug/zerotier/paths` response includes authenticated source
+endpoint counters and labels the mutable ZeroTier hop field as route
+observation rather than identity proof; non-loopback requests do not reach the
+path queries. The active friend-invite service does not enable
+`--zerotier-path-diagnostics`, so direct-versus-relayed status remains
+unverified in the live deployment.
