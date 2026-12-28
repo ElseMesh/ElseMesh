@@ -767,3 +767,17 @@ Tailscale Funnel with `world-data`; Funnel health returned HTTP 200 and an
 unauthenticated manifest request returned HTTP 401. The Player 10 Flip7 ticket
 remained present and unexpired. This verifies expiry cleanup and the admission
 gate after deployment, not browser redemption or gameplay.
+
+At 2026-12-28 06:20 UTC, the friend-invite service was rebuilt from source
+revision `d0f6171dccc90a6687f9d1ffa43becad1d32c198` with the repository's
+ZeroTier-enabled server build script and restarted at its stable install path.
+The first attempted build omitted the `zerotier` build tag and was replaced
+before use for invite testing. The current daemon log confirms its embedded
+ZeroTier gateway and fixed listener are active; its signed node record is
+available through the Tailscale Funnel. Local and public checks returned HTTP
+200 for signed node metadata and HTTP 401 for an unauthenticated manifest.
+Focused `go test -tags zerotier` selection/admission tests passed. GitHub Pages
+deployment for the same source revision completed successfully. A fresh
+24-hour bearer invite with both the embedded direct locator and public Funnel
+fallback was prepared; its bearer URL is omitted here. Flip7 has not yet
+redeemed it, and its Modest Henry route through Pi3 has not been verified.
