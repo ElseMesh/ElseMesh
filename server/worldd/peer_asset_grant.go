@@ -22,6 +22,7 @@ const (
 	peerAssetGrantMaxLifetime      = 2 * time.Minute
 	peerAssetGrantClockSkew        = 30 * time.Second
 	peerAssetGrantChunkBytes       = 192 << 10
+	peerAssetGrantUsageMaxEntries  = 4096
 	peerAssetGrantMaxAssets        = 256
 	peerAssetCandidateLimit        = 4
 	peerAssetCandidateProbeLimit   = 16
@@ -459,6 +460,9 @@ func (d *daemon) consumePeerAssetGrantBudget(authorization peerAssetSessionAutho
 	}
 	usage := d.peerAssetGrantUsage[key]
 	if usage == nil {
+		if len(d.peerAssetGrantUsage) >= peerAssetGrantUsageMaxEntries {
+			return false
+		}
 		usage = &peerAssetGrantUsage{ExpiresAt: time.Unix(authorization.Grant.ExpiresAt, 0)}
 		d.peerAssetGrantUsage[key] = usage
 	}

@@ -144,6 +144,9 @@ do not depend on private grants.
 - Cap peer count, concurrent transfers, chunk size, upload rate, and total
   bytes per session. Enforce backpressure and cancel transfers when the
   browser is backgrounded or the user's connection is metered.
+- Bound cache-side replay accounting to 4,096 live grant records. Once the
+  table is full, reject a new unique grant until expired records are pruned;
+  already-accounted grants retain their remaining byte and request budgets.
 - Share only verified cached bytes. Never expose local files, cookies,
   account tokens, invite tickets, browser storage, arbitrary URLs, or an
   unrestricted cache index to another peer.
