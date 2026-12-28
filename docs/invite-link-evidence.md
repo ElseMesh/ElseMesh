@@ -1143,3 +1143,21 @@ state and must not be reported as a ZeroTier membership failure.
 Chromium also logged that WebAssembly code generation was disallowed by its
 embedder and fell back to JavaScript movement support. This message does not
 identify why graphics-backend initialization remained stalled.
+
+At 2026-12-28 23:12 UTC, the active signed node record still advertised a
+private ZeroTier locator. Pi3's route lookup selected its ElseMesh ZeroTier
+interface, and a request to the locator's `/healthz` returned HTTP 200. This
+confirms overlay-interface reachability to the live worldd, but does not show
+whether ZeroTier carried the packets directly or through a relay. The running
+friend-invite service does not enable `--zerotier-path-diagnostics`, so it
+cannot report that per-peer route metadata in this deployment.
+
+At the same check, source review of the ZeroTierOne fork confirmed that
+`Node::processWirePacket()` passes the packet-authenticated source address to
+the IP/ZeroTier-address statistics rows consumed by `zerotier-cli stats`;
+those rows do not derive the NodeID by matching an observed endpoint. Its
+direct/relayed counters use the mutable packet-hop field and remain route
+observations, not identity proof. The libzt `port-statistics` target compiled
+successfully in the external build tree after confirming its example source
+and API header matched the canonical fork. This compile does not verify a live
+second-node stats comparison or a direct-versus-relayed path.
