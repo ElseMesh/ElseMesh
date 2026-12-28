@@ -3,6 +3,10 @@ let runExtension = null;
 let moduleURL = null;
 const protocol = 'elsemesh.world-extension/1';
 
+for ( const workerType of [ 'Worker', 'SharedWorker' ] ) {
+	try { Object.defineProperty( self, workerType, { value: undefined, configurable: false, writable: false } ); } catch {}
+}
+
 self.addEventListener( 'message', async ( { data } ) => {
 	if ( data?.protocol !== protocol ) return;
 	if ( data?.type === 'init' ) {

@@ -29,7 +29,15 @@ export async function run( event ) {
 		let networkRequestBlocked = false;
 		try { await fetch( event.networkURL, { method: 'POST', mode: 'no-cors', body: 'extension-test' } ); }
 		catch { networkRequestBlocked = true; }
-		return { type: event.type, accountKeyReadable, networkRequestBlocked, origin: self.origin };
+		let nestedWorkerBlocked = false;
+		let nestedWorkerURL = '';
+		try {
+			nestedWorkerURL = URL.createObjectURL( new Blob( [ 'postMessage("unexpected")' ], { type: 'text/javascript' } ) );
+			const nestedWorker = new Worker( nestedWorkerURL );
+			nestedWorker.terminate();
+		} catch { nestedWorkerBlocked = true; }
+		finally { if ( nestedWorkerURL ) URL.revokeObjectURL( nestedWorkerURL ); }
+		return { type: event.type, accountKeyReadable, networkRequestBlocked, nestedWorkerBlocked, origin: self.origin };
 	}
 	calls ++;
 	return { calls, eventType: event.type, value: event.value, worldId: event.worldId, marker, isWorker: typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope };
@@ -40,7 +48,7 @@ registerWorldBehavior( behaviorId, {
 	validateExtensionEvent: event => { if ( event.type === WORLD_EXTENSION_EVENT_ACTIVATED ? typeof event.worldId !== 'string' : ! [ 'probe', 'probe-capabilities' ].includes( event.type ) ) throw new Error( 'invalid extension event' ); },
 	validateExtensionResult: ( value, event ) => {
 		if ( event.type === 'probe-capabilities' ) {
-			if ( value.type !== event.type || value.accountKeyReadable || ! value.networkRequestBlocked || value.origin === location.origin ) throw new Error( 'world extension sandbox exposed browser storage or network' );
+			if ( value.type !== event.type || value.accountKeyReadable || ! value.networkRequestBlocked || ! value.nestedWorkerBlocked || value.origin === location.origin ) throw new Error( 'world extension sandbox exposed browser storage, network, or nested worker capabilities' );
 			return;
 		}
 		if ( value.eventType !== event.type || value.isWorker !== true || ( event.type === WORLD_EXTENSION_EVENT_ACTIVATED && value.worldId !== event.worldId ) ) throw new Error( 'invalid extension result' );
@@ -125,7 +133,7 @@ try {
 	} );
 	if ( ! accountDatabase ) throw new Error( 'could not seed browser-key storage fixture' );
 	const capabilities = await extensions.run( behaviorId, { type: 'probe-capabilities', networkURL: `${location.origin}/__world_extension_exfil_probe` } );
-	if ( capabilities.accountKeyReadable || ! capabilities.networkRequestBlocked || capabilities.origin === location.origin ) throw new Error( `world extension sandbox leaked a browser capability: ${JSON.stringify( capabilities )}` );
+	if ( capabilities.accountKeyReadable || ! capabilities.networkRequestBlocked || ! capabilities.nestedWorkerBlocked || capabilities.origin === location.origin ) throw new Error( `world extension sandbox leaked a browser capability: ${JSON.stringify( capabilities )}` );
 	if ( JSON.stringify( first ) !== JSON.stringify( { calls: 1, eventType: 'probe', value: 17, marker: 'signed-world-data', isWorker: true } ) ) throw new Error( `unexpected first Worker result: ${JSON.stringify( first )}` );
 	if ( JSON.stringify( second ) !== JSON.stringify( { calls: 2, eventType: 'probe', value: 23, marker: 'signed-world-data', isWorker: true } ) ) throw new Error( `unexpected second Worker result: ${JSON.stringify( second )}` );
 	const app = Object.create( App.prototype );

@@ -16,7 +16,7 @@ const SANDBOX_DOCUMENT = `<!doctype html>
 	let worker = null;
 	let workerURL = null;
 	const relay = ( type, data ) => parent.postMessage( { protocol, type, data }, '*' );
-	addEventListener( 'securitypolicyviolation', ( event ) => relay( 'error', { message: 'sandbox CSP blocked ' + event.effectiveDirective + ' ' + event.blockedURI } ) );
+	addEventListener( 'securitypolicyviolation', ( event ) => relay( 'error', { message: 'sandbox CSP blocked ' + event.effectiveDirective } ) );
 	addEventListener( 'message', ( event ) => {
 		if ( event.source !== parent || event.data?.protocol !== protocol ) return;
 		if ( event.data.type === 'terminate' ) {
@@ -38,7 +38,7 @@ const SANDBOX_DOCUMENT = `<!doctype html>
 				worker.onerror = ( error ) => {
 					if ( workerURL ) URL.revokeObjectURL( workerURL );
 					workerURL = null;
-						relay( 'error', { message: error.message || error.error?.message || error.error?.stack || 'sandbox worker error at ' + ( error.filename || 'unknown' ) + ':' + ( error.lineno || 0 ) + ':' + ( error.colno || 0 ) } );
+					relay( 'error', { message: error.message || error.error?.message || error.error?.stack || 'sandbox worker error at ' + ( error.filename || 'unknown' ) + ':' + ( error.lineno || 0 ) + ':' + ( error.colno || 0 ) } );
 				};
 				worker.onmessageerror = () => relay( 'messageerror', {} );
 			}
