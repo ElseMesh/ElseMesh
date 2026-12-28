@@ -91,8 +91,7 @@ browser. Provider discovery alone does not grant browser access. The owner
 short-lived owner-signed peer grant over its gateway. It issues the grant only
 for assets in that visitor's current selection, a browser key proved during
 admission, and a peer authorized by the signed manifest. This gives a cache
-peer independently verifiable admission scope, but no browser-to-cache
-transfer consumes the grant yet. An admitted browser can ask its owner gateway
+peer independently verifiable admission scope. An admitted browser can ask its owner gateway
 for a bounded list of currently connected, manifest-authorized cache peer IDs.
 The list is limited to four and scoped to asset IDs in the visitor's current
 selection; it contains no provider inventory or candidate total. The owner
@@ -104,12 +103,14 @@ if the cache goes offline or loses an asset. The browser connector has a request
 that requires current admission and selected assets, then verifies the owner
 signature, WorldID, requester-key fingerprint, serving-peer authorization,
 asset scope, byte/request bounds, and expiry before returning the grant to a
-future peer-transfer caller. A cache `worldd` now issues a fresh challenge on
-the direct WebRTC session, verifies the owner grant and a signature from its
-bound browser key, and serves only grant-scoped byte ranges while enforcing
-the grant's byte and request budgets. The local gateway integration exercises
-cache-node synchronization and owner-served browser asset delivery; a browser
-transfer specifically served by the cache node has not yet been exercised.
+peer-transfer caller. Both the standard asset loader and the dynamic-region
+loader now request candidates and grants, open a direct WebRTC session to a
+cache `worldd`, prove the bound browser key against a fresh challenge, download
+bounded chunks, and verify complete assets before caching them. Cache peers
+enforce each grant's byte/request budget across resumed WebRTC sessions. The
+local gateway integration exercises cache-node synchronization and owner-served
+browser asset delivery. The browser-to-cache path is wired in source but has
+not yet been verified in a live browser transfer.
 
 ## Authorization and revocation
 
@@ -200,7 +201,7 @@ grant and candidate request methods have not yet been exercised against a live
 gateway, no peer has consumed a grant, and the browser has not proved
 possession of the bound key to a cache peer.
 
-Implementation is **70% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **72% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -215,9 +216,9 @@ the owner, opens a direct WebRTC channel to a cache peer through owner-side
 signaling, proves its browser key, downloads bounded chunks, and verifies the
 assembled SHA-256 before caching. The dynamic-region `LocalRegionConnector`
 uses the same owner transport for manifest-selected immutable assets and keeps
-its normal CDN and authorized-provider paths as fallback. No live peer
-transfer has yet been exercised, and visitor uploads, revocation under active
+its normal CDN and authorized-provider paths as fallback. No live browser-to-
+cache transfer has yet been exercised; visitor uploads, revocation under active
 transfer, cache priority, and cold/warm measurements remain open.
 Browser visitors do not yet upload cached bytes for other visitors. The
-browser download path is wired to the cache-side WebRTC authorization and
-bounded chunk endpoint, but no live transfer has been verified.
+browser download path is wired to cache-side WebRTC authorization and the
+bounded chunk endpoint, but no live browser-to-cache transfer has been verified.
