@@ -53,7 +53,9 @@ flowchart LR
 4. If the private route fails or local-network access is denied, the browser
    tries the public gateway carried by the invite, such as a Tailscale Funnel
    URL. Funnel is public, so `worldd` still checks the invite or accepted
-   portal handoff before returning private data.
+   portal handoff before returning private data. A working ZeroTier WebSocket
+   stays in use; the client does not upgrade it to WebRTC or switch it to a
+   public gateway.
 5. If that explicit route is unavailable, the browser may query the configured
    resolver by WorldID. The resolver returns signed provider route metadata;
    it carries no invite credential, manifest, assets, or gameplay.
@@ -62,11 +64,14 @@ flowchart LR
    only the regions/assets selected for the visitor's location and nearby
    portals. It also owns presence and live world state.
 
-The tested invite route order is direct private metadata and gateway first,
-then directory and public provider fallback when the private route fails.
-WebRTC is a direct data path. Setup and signaling may use the selected world
-gateway or a configured rendezvous service; neither one carries WebRTC asset
-bytes.
+The invite route order is sequential: embedded ZeroTier locator first, then
+the invite's public gateway, then resolver-discovered provider routes if
+needed. Each selected gateway may provide WebSocket or WebTransport; WebRTC is
+another direct data path available after the primary ZeroTier route fails.
+Setup and signaling may use the selected world gateway or a configured
+rendezvous service; neither one carries WebRTC asset bytes. The resolver is a
+discovery mechanism, not a transport, and is contacted only when an explicit
+route cannot provide the world.
 
 ## Data and identity boundaries
 

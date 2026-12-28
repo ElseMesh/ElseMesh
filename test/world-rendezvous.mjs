@@ -131,6 +131,9 @@ globalThis.WebSocket = class extends EventTarget {
 			offerSDPs.push( request.sdp );
 			emit( this, 'message', JSON.stringify( { type: 'webrtc.answer', worldId, requestId: request.requestId, sdp: 'answer' } ) );
 		} else if ( request.type === 'webrtc.candidate' ) candidateFrames.push( request.candidate );
+		else if ( request.type === 'manifest.get' && this.url.startsWith( 'ws://172.22.0.1:4333/' ) ) {
+			emit( this, 'message', JSON.stringify( { type: 'manifest', worldId, requestId: request.requestId, document: manifest } ) );
+		}
 		else throw new Error( `world data must not be sent over signaling (${request.type})` );
 	}
 	close() { this.readyState = WebSocket.CLOSED; emit( this, 'close' ); }
@@ -259,6 +262,20 @@ try {
 	rendezvousFallback.close();
 	rejectPublicGateway = false;
 	node = await signedDocument( 'elsemesh.node/1', { ...node.payload, zeroTierGateway: 'http://172.22.0.1:4333' }, owner );
+	socketURLs.length = 0;
+	socketFrames.length = 0;
+	offerSDPs.length = 0;
+	const zeroTierPrimary = new WorldConnector( {
+		worldId, zeroTierGateway: 'http://172.22.0.1:4333', ownerNodeId: owner.peerId,
+		requestLocalNetworkAccess: attempt => attempt(),
+	} );
+	assert.equal( ( await zeroTierPrimary.getManifest() ).worldId, worldId, 'the direct ZeroTier route serves the world when reachable' );
+	assert.deepEqual( socketURLs, [ 'ws://172.22.0.1:4333/gateway' ], 'the invite locator is attempted before any public provider route' );
+	assert.deepEqual( socketFrames, [ 'connect', 'manifest.get' ], 'a working ZeroTier route carries world requests directly over its WebSocket' );
+	assert.equal( offerSDPs.length, 0, 'a working ZeroTier route is not opportunistically upgraded to WebRTC' );
+	assert.equal( zeroTierPrimary.getConnectionDiagnostics().selected.transport, 'websocket', 'diagnostics report ZeroTier WebSocket as the selected primary transport' );
+	zeroTierPrimary.close();
+
 	rejectAllConnections = true;
 	socketURLs.length = 0;
 	const unreachableWithPrivateRoute = new WorldConnector( {

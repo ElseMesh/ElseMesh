@@ -933,11 +933,15 @@ export class WorldConnector {
 
 	async #connection( signal ) {
 		throwIfAborted( signal );
+		// Keep the embedded ElseMesh ZeroTier route as the primary transport.
+		// WebRTC and public gateways are fallbacks when this overlay route fails,
+		// not opportunistic upgrades that silently move a working session away.
+		const zeroTierPrimary = !! this.zeroTierGateway && this.gateway === this.zeroTierGateway && validZeroTierGateway( this.gateway );
 		if ( this.rtcChannel?.readyState === 'open' ) return this.#recordConnection( { kind: 'webrtc', channel: this.rtcChannel } );
 		if ( this.webTransport?.state === 'connected' ) return this.#recordConnection( { kind: 'webtransport', session: this.webTransport } );
 		if ( this.socketPromise ) return waitWithAbort( this.socketPromise, signal );
 		if ( this.socket?.readyState === WebSocket.OPEN ) {
-			if ( ! this.rtcAttempted && typeof globalThis.RTCPeerConnection === 'function' ) {
+			if ( ! zeroTierPrimary && ! this.rtcAttempted && typeof globalThis.RTCPeerConnection === 'function' ) {
 				try { await this.#openRTC( this.socket, signal ); }
 				catch ( error ) {
 					if ( signal?.aborted ) throw signal.reason || error;
@@ -957,7 +961,7 @@ export class WorldConnector {
 		const promise = ( async () => {
 			const base = this.rendezvous ? new URL( this.directory ) : this.#httpBaseURL();
 			let socket = null;
-			if ( typeof globalThis.RTCPeerConnection === 'function' ) {
+			if ( ! zeroTierPrimary && typeof globalThis.RTCPeerConnection === 'function' ) {
 				socket = await this.#openWebSocket( base, signal );
 				try {
 					await this.#openRTC( socket, signal );
@@ -970,7 +974,7 @@ export class WorldConnector {
 				}
 			}
 			if ( this.rendezvous ) throw directWorldPathError( 'This browser does not support WebRTC required by the signaling rendezvous', 'WEBRTC_UNSUPPORTED' );
-			if ( ! this.webTransportFailed && base.protocol === 'https:' && typeof globalThis.WebTransport === 'function' ) {
+			if ( ! zeroTierPrimary && ! this.webTransportFailed && base.protocol === 'https:' && typeof globalThis.WebTransport === 'function' ) {
 				try { return this.#recordConnection( await this.#openWebTransport( base, signal ) ); }
 				catch ( error ) {
 					this.webTransport?.close();
