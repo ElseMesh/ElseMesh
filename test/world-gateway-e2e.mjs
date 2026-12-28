@@ -177,10 +177,11 @@ try {
 	browserURL.hash = inviteURL.hash;
 	browserURL.searchParams.set( 'assetId', assetID );
 	browserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	browserURL.searchParams.set( 'cachePeerId', cachePeerID );
 	const peerResult = await runPeerAssetBrowserClient( browserURL.href, tempRoot );
 	assert.equal( peerResult.status, 'passed', `browser peer-cache transfer failed: ${peerResult.text}` );
-	assert.equal( peerResult.peerBytes, assetBytes.byteLength, 'headless browser retrieved the full asset from the authorized cache peer' );
-	assert.equal( peerResult.worlddBytes, 0, 'headless browser did not fall back to owner worldd for asset bytes' );
+	assert.equal( peerResult.peerBytes, assetBytes.byteLength, `headless browser retrieved the full asset from the authorized cache peer; report=${JSON.stringify( peerResult )}` );
+	assert.equal( peerResult.worlddBytes, 0, `headless browser did not fall back to owner worldd for asset bytes; report=${JSON.stringify( peerResult )}` );
 	console.log( 'ok   headless Chromium proved browser-key-authorized WebRTC asset delivery from a cache worldd' );
 
 	let resolverServer;

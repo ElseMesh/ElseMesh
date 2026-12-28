@@ -6,6 +6,7 @@ const result = document.querySelector( '#result' );
 const params = new URLSearchParams( location.search );
 const assetId = params.get( 'assetId' ) || '';
 const expectedBytes = Number( params.get( 'expectedBytes' ) );
+const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
 
 function encodeBase64URL( bytes ) {
 	let binary = '';
@@ -51,15 +52,19 @@ try {
 			appearance: { style: 'male', shirt: '#7194aa', trousers: '#27313d', skin: '#c68c67', hair: '#33251c' },
 		}, { spawnCandidates: [ [ 0, 1.38, 8 ], [ 0.6, 1.38, 8 ], [ -0.6, 1.38, 8 ] ] } );
 		if ( ! connector.assetSelection?.assets.some( asset => asset.assetId === assetId ) ) throw new Error( 'worldd did not select the test asset for the visitor' );
+		const candidates = await connector.getPeerAssetCandidates( [ assetId ] );
 		const bytes = await connector.getAsset( assetId );
 		const diagnostics = connector.getConnectionDiagnostics();
 		const report = {
 			worldId: connector.worldId,
 			provider: connector.nodeId,
+			expectedCachePeerId,
+			candidates,
 			assetBytes: bytes.byteLength,
 			peerBytes: diagnostics.transfers.payloadBytes.peer || 0,
 			worlddBytes: diagnostics.transfers.payloadBytes.worldd,
 			peerFailures: diagnostics.transfers.failures.peer || 0,
+			peerEvents: diagnostics.events.filter( event => event.type === 'transfer-failed' && event.source === 'peer' ),
 			selectedTransport: diagnostics.selected?.transport,
 		};
 		if ( report.assetBytes !== expectedBytes ) throw new Error( 'Browser received an incomplete asset' );
