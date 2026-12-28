@@ -380,6 +380,9 @@ WorldID lookup. The lookup returned one provider and only `worldId` and
 `providers` JSON fields; the record body and WorldID were not printed. This
 confirms the deployed resolver route works for this client when it identifies
 itself appropriately; it does not verify provider sign-in or invite admission.
+A separate Pi3 check using Go's default `Go-http-client/1.1` User-Agent also
+returned 200 from `/healthz`, so the Python-specific block does not by itself
+show that worldd's resolver announcements are blocked.
 
 ## Signed role-update request limit (2026-12-28 02:33 UTC)
 
