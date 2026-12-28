@@ -7,7 +7,7 @@ import { disposeWorldPackage, loadWorldPackage } from '../src/network/WorldPacka
 const result = document.querySelector( '#result' );
 const source = `let calls = 0;
 let marker = null;
-export function run( event ) {
+export async function run( event ) {
 	if ( event.type === 'initialize' ) { marker = event.behaviorData.marker; return { initialized: true }; }
 	if ( event.type === 'probe-capabilities' ) {
 		let accountKeyReadable = false;
