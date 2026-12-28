@@ -17,7 +17,7 @@ func TestWorldPackageSelectionUsesAcceptedPoseBoundsImportanceAndPortals(t *test
 			{ID: "sha256:" + stringRepeat('f', 64), Priority: "nearby"},
 			{ID: "sha256:" + stringRepeat('1', 64), Priority: "visible"},
 			{ID: "sha256:" + stringRepeat('2', 64), Priority: "visible"},
-			{ID: "sha256:" + stringRepeat('3', 64), Priority: "visible"},
+			{ID: "sha256:" + stringRepeat('3', 64), Priority: "background"},
 		},
 		Objects: []worldObject{
 			{ID: "elsemesh-object:visible", AssetID: "sha256:" + stringRepeat('a', 64), Priority: "visible", Transform: transform{Position: vector3{0, 0, -100}}, Scale: vector3{1, 1, 1}, StreamingBounds: &streamingBounds{Center: vector3{}, Radius: 2, MaxDistanceMeters: float64Pointer(200)}},
