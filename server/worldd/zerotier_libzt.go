@@ -507,6 +507,62 @@ func (z *libztRuntime) PhysicalPeerPaths(peerID uint64) ([]string, error) {
 	return paths, nil
 }
 
+func (z *libztRuntime) AuthenticatedPeerSources(peerID uint64) ([]zeroTierPeerSourceSnapshot, error) {
+	if peerID == 0 || peerID > (1<<40)-1 {
+		return nil, errors.New("invalid ZeroTier peer ID")
+	}
+	// libzt currently bounds this source table at 16,384 endpoint/origin pairs.
+	const maxTrackedPeerSources = 16384
+	var capacity C.uint
+	if code := int(C.zts_node_get_port_source_peer_stats(nil, 0, &capacity)); code != int(C.ZTS_ERR_OK) {
+		return nil, fmt.Errorf("query authenticated ZeroTier source count failed (%d)", code)
+	}
+	if capacity > maxTrackedPeerSources {
+		return nil, fmt.Errorf("authenticated ZeroTier source count %d exceeds the tracked limit", uint32(capacity))
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		if capacity == 0 {
+			return nil, nil
+		}
+		stats := make([]C.zts_port_source_peer_stats_t, int(capacity))
+		var written C.uint
+		if code := int(C.zts_node_get_port_source_peer_stats(&stats[0], capacity, &written)); code != int(C.ZTS_ERR_OK) {
+			return nil, fmt.Errorf("query authenticated ZeroTier source stats failed (%d)", code)
+		}
+		if written > capacity {
+			return nil, errors.New("libzt returned more authenticated ZeroTier sources than the output capacity")
+		}
+		var current C.uint
+		if code := int(C.zts_node_get_port_source_peer_stats(nil, 0, &current)); code != int(C.ZTS_ERR_OK) {
+			return nil, fmt.Errorf("recheck authenticated ZeroTier source count failed (%d)", code)
+		}
+		if current > maxTrackedPeerSources {
+			return nil, fmt.Errorf("authenticated ZeroTier source count %d exceeds the tracked limit", uint32(current))
+		}
+		if current > capacity {
+			capacity = current
+			continue
+		}
+		result := make([]zeroTierPeerSourceSnapshot, 0, int(written))
+		for i := 0; i < int(written); i++ {
+			source := &stats[i]
+			if uint64(source.zt_peer_id) != peerID {
+				continue
+			}
+			address := C.GoString(&source.address[0])
+			result = append(result, zeroTierPeerSourceSnapshot{
+				ObservedEndpoint:        net.JoinHostPort(address, strconv.Itoa(int(source.port))),
+				AuthenticatedPackets:    uint64(source.authenticated_packets),
+				ObservedDirectPackets:   uint64(source.observed_direct_packets),
+				ObservedRelayedPackets:  uint64(source.observed_relayed_packets),
+				PacketsAtPeerResolution: uint64(source.packets_at_peer_resolution),
+			})
+		}
+		return result, nil
+	}
+	return nil, errors.New("authenticated ZeroTier source table changed during path query")
+}
+
 func (z *libztRuntime) Libp2pOptions() []libp2p.Option {
 	dialer := tcp.WithDialerForAddr(func(address ma.Multiaddr) (tcp.ContextDialer, error) {
 		if ipText, err := address.ValueForProtocol(ma.P_IP4); err == nil {

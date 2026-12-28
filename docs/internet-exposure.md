@@ -83,7 +83,7 @@ protection.
 | `/api/provider-config`, `/api/challenge`, `/api/session`, `/api/session/facebook`, `/api/auth/telegram/start`, `/api/auth/telegram/callback`, `/api/me`, `/api/world-identity`, `/api/me/key`, `/api/logout`, `/api/account` | delegated to accountd | Mounted only when `--accountd-url` is configured, using an explicit path allowlist. Provider-token verification and account/session policy remain in accountd. |
 | `/v1/*` | region-provider methods | Mounted on this listener only when a region provider is configured without a directory URL, public gateway, or ZeroTier network. Enforces path/method limits, exact Origin policy when an Origin is supplied, content-capability checks, and admitted presence/selection checks for region content. |
 | `/gateway-webtransport` | WebTransport | Mounted only when the separate WebTransport listener is configured; shares the world gateway's connection and application admission limits. |
-| `/debug/zerotier/paths` | `GET` | Mounted only with `--zerotier-path-diagnostics`; rejects non-loopback peers, non-loopback Host values, and forwarded-address headers. |
+| `/debug/zerotier/paths` | `GET` | Mounted only with `--zerotier-path-diagnostics`; rejects non-loopback peers, non-loopback Host values, and forwarded-address headers. Returns physical path strings plus authenticated source-endpoint counters for the requested 40-bit peer ID. Direct/relayed counters are observations from the mutable ZeroTier hop field, not identity proof. |
 
 This inventory describes source-level route registration and guards. It is not
 proof that every optional route is enabled or reachable on a particular host.

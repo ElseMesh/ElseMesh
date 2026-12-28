@@ -14,6 +14,15 @@ var errZeroTierPeerNotFound = errors.New("ZeroTier peer not found")
 
 type zeroTierPathQuerier interface {
 	PhysicalPeerPaths(uint64) ([]string, error)
+	AuthenticatedPeerSources(uint64) ([]zeroTierPeerSourceSnapshot, error)
+}
+
+type zeroTierPeerSourceSnapshot struct {
+	ObservedEndpoint        string `json:"observedEndpoint"`
+	AuthenticatedPackets    uint64 `json:"authenticatedPackets"`
+	ObservedDirectPackets   uint64 `json:"observedDirectPackets"`
+	ObservedRelayedPackets  uint64 `json:"observedRelayedPackets"`
+	PacketsAtPeerResolution uint64 `json:"packetsAtPeerResolution"`
 }
 
 func parseZeroTierPeerID(value string) (uint64, error) {
@@ -65,12 +74,24 @@ func zeroTierPathHandler(query zeroTierPathQuerier) http.HandlerFunc {
 			http.Error(w, "ZeroTier path query failed", http.StatusBadGateway)
 			return
 		}
+		sourceEndpoints, err := query.AuthenticatedPeerSources(peerID)
+		if err != nil {
+			http.Error(w, "ZeroTier authenticated source query failed", http.StatusBadGateway)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(struct {
-			PeerID string   `json:"peerId"`
-			Paths  []string `json:"paths"`
-		}{PeerID: strings.ToLower(r.URL.Query().Get("peerId")), Paths: paths})
+			PeerID              string                       `json:"peerId"`
+			Paths               []string                     `json:"paths"`
+			SourceEndpoints     []zeroTierPeerSourceSnapshot `json:"sourceEndpoints"`
+			RouteMetadataSource string                       `json:"routeMetadataSource"`
+		}{
+			PeerID:              strings.ToLower(r.URL.Query().Get("peerId")),
+			Paths:               paths,
+			SourceEndpoints:     sourceEndpoints,
+			RouteMetadataSource: "mutable ZeroTier hop field; observations are not identity proof",
+		})
 	}
 }
 
