@@ -130,7 +130,7 @@ try {
 	writeFileSync( modulePath, moduleSource, { mode: 0o600 } );
 	const ownerPeerId = run( binary, [ '--data', data, '--print-node-id' ] );
 	const assetId = run( binary, [ '--data', data, '--import-asset', modulePath ] );
-	const worldId = 'elsemesh:live-extension-browser';
+	const worldId = 'elsemesh:6c6976652d657874';
 	const behaviorId = 'elsemesh.live-browser-worker-test/1';
 	const unsignedPath = join( temporaryRoot, 'world-unsigned.json' );
 	const signedPath = join( temporaryRoot, 'world-signed.json' );
@@ -162,10 +162,14 @@ try {
 		try { return ( await fetch( `http://127.0.0.1:${match[ 1 ]}/healthz` ) ).ok ? Number( match[ 1 ] ) : null; } catch { return null; }
 	}, 'worldd live gateway', daemon );
 	const gateway = `http://127.0.0.1:${gatewayPort}`;
+	const inviteURL = run( binary, [ '--data', data, '--manifest', signedPath, '--create-invite', '1', '--p2p-port', '42901', '--invite-private-ipv4', '172.22.0.1' ] );
+	const inviteCode = new URL( inviteURL ).hash.slice( 1 );
+	assert.match( inviteCode, /^invite=i3-[A-Za-z0-9_-]+$/, 'live extension fixture gets a real compact invite with its direct ZeroTier locator' );
 	const url = new URL( '/test/world-javascript-extension-live-browser.html', origin );
 	url.searchParams.set( 'worldId', worldId );
 	url.searchParams.set( 'nodeId', ownerPeerId );
 	url.searchParams.set( 'gateway', gateway );
+	url.hash = inviteCode;
 	const browser = await launchBrowser( url.href );
 	browserProcess = browser.child;
 	const result = await inspectPage( browser.page, browser.url );

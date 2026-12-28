@@ -1,5 +1,6 @@
 import { App } from '../src/App.js';
 import { WorldConnector } from '../src/network/WorldConnector.js';
+import { decodeWorldInviteTicket } from '../src/network/WorldInvite.js';
 import { createWorldBehaviorExtensions, registerWorldBehavior, registerWorldBehaviorImplementation, WORLD_EXTENSION_EVENT_ACTIVATED } from '../src/network/WorldBehaviorRegistry.js';
 import { disposeWorldPackage, loadWorldPackage } from '../src/network/WorldPackage.js';
 
@@ -26,8 +27,14 @@ try {
 	const worldId = query.get( 'worldId' );
 	const nodeId = query.get( 'nodeId' );
 	const gateway = query.get( 'gateway' );
-	if ( ! worldId || ! nodeId || ! gateway ) throw new Error( 'missing live gateway fixture URL parameters' );
-	connector = new WorldConnector( { worldId, nodeId, gateway } );
+	const inviteCode = new URLSearchParams( location.hash.slice( 1 ) ).get( 'invite' );
+	if ( ! worldId || ! nodeId || ! gateway || ! inviteCode ) throw new Error( 'missing live gateway or invite fixture URL parameters' );
+	const inviteTicket = decodeWorldInviteTicket( inviteCode );
+	if ( inviteTicket.worldId !== worldId ) throw new Error( 'live invite ticket does not match the signed fixture world' );
+	connector = new WorldConnector( {
+		worldId, nodeId, gateway, ownerNodeId: nodeId, inviteTicket,
+		providers: [ { nodeId, gateway, gatewayDataPolicy: 'world-data' } ],
+	} );
 	const manifest = await connector.getManifest();
 	if ( manifest.ownerPeerId !== nodeId ) throw new Error( 'live gateway did not return the owner-signed manifest' );
 	const assetId = manifest.experience.extensions[ 0 ].assetId;
