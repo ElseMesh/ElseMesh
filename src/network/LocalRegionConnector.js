@@ -229,6 +229,7 @@ export class LocalRegionConnector {
 		this.onConnectionTransfer = typeof onConnectionTransfer === 'function' ? onConnectionTransfer : null;
 		this.onConnectionTransferFailure = typeof onConnectionTransferFailure === 'function' ? onConnectionTransferFailure : null;
 		this.regionTransport = null;
+		this.regionTransportConnector = null;
 		this.ownerManifest = ownerManifest;
 		this.directory = directory;
 		this.createWorldConnector = createWorldConnector;
@@ -291,6 +292,7 @@ export class LocalRegionConnector {
 
 	setRegionTransport( connector ) {
 		requireValue( this.remoteRequest && connector && typeof connector.requestRegionProvider === 'function', 'Dynamic region WebRTC transport is unavailable' );
+		this.regionTransportConnector = connector;
 		this.regionTransport = ( input, options ) => connector.requestRegionProvider( input, options );
 	}
 
@@ -1001,6 +1003,21 @@ export class LocalRegionConnector {
 				if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region CDN fetch failed; using the authorized provider:', JSON.stringify( { assetId, error: error?.message || String( error ) } ) );
 			}
 		}
+		if ( this.regionTransportConnector?.fetchPeerAsset && /^sha256:[0-9a-f]{64}$/.test( assetId ) ) {
+			try {
+				const bytes = await this.regionTransportConnector.fetchPeerAsset( assetId, { signal } );
+				if ( bytes && bytes.byteLength > 0 && bytes.byteLength <= MAX_LOCAL_REGION_BYTES && await this.#verifyRegionPayload( assetId, bytes ) ) {
+					this.#registerExternalTextureAssets( assetId, bytes );
+					this.#updateCollisionCoverage( assetId, bytes );
+					this.#persistDiskEntries( [ { assetId, bytes, digest: assetId.slice( 'sha256:'.length ), priorityRank: cachePriorityRank } ], 'peer asset' );
+					this.onConnectionTransfer?.( 'peer', bytes.byteLength );
+					return this.#cacheAsset( assetId, bytes );
+				}
+			} catch ( error ) {
+				abortIfNeeded( signal );
+				if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region peer asset fetch failed; using the authorized provider:', JSON.stringify( { assetId, error: error?.message || String( error ) } ) );
+			}
+		}
 		if ( syntheticAssetLoader ) {
 			const bytes = await syntheticAssetLoader( signal );
 			requireValue( bytes instanceof Uint8Array && bytes.byteLength > 0 && bytes.byteLength <= MAX_STATIC_MODEL_INSTANCE_SET_BYTES, 'Generated local static-model descriptor exceeds its size limit' );
@@ -1593,6 +1610,8 @@ export class LocalRegionConnector {
 
 	close() {
 		this.closed = true;
+		this.regionTransportConnector = null;
+		this.regionTransport = null;
 		this.regionSelectionUpdateController?.abort( new DOMException( 'Local region connector closed', 'AbortError' ) );
 		this.regionSelectionUpdateController = null;
 		this.contentCapability = '';

@@ -197,7 +197,7 @@ grant and candidate request methods have not yet been exercised against a live
 gateway, no peer has consumed a grant, and the browser has not proved
 possession of the bound key to a cache peer.
 
-Implementation is **65% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **70% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -210,10 +210,11 @@ for the exact selected assets and returns only confirmed local copies.
 The browser asset loader now queries candidates, obtains a scoped grant from
 the owner, opens a direct WebRTC channel to a cache peer through owner-side
 signaling, proves its browser key, downloads bounded chunks, and verifies the
-assembled SHA-256 before caching. CDN and owner-worldd delivery remain the
-fallbacks. No live peer transfer has yet been exercised, and visitor uploads,
-revocation under active transfer, cache priority, and cold/warm measurements
-remain open.
+assembled SHA-256 before caching. The dynamic-region `LocalRegionConnector`
+uses the same owner transport for manifest-selected immutable assets and keeps
+its normal CDN and authorized-provider paths as fallback. No live peer
+transfer has yet been exercised, and visitor uploads, revocation under active
+transfer, cache priority, and cold/warm measurements remain open.
 Browser visitors do not yet upload cached bytes for other visitors. The
 browser download path is wired to the cache-side WebRTC authorization and
 bounded chunk endpoint, but no live transfer has been verified.

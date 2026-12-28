@@ -546,6 +546,34 @@ export class WorldConnector {
 		return candidates.slice();
 	}
 
+	async fetchPeerAsset( assetId, { signal } = {} ) {
+		const asset = this.manifest?.assets?.find( entry => entry.id === assetId );
+		if ( ! asset || asset.bytes <= 0 || this.nodeId !== this.manifest.ownerPeerId || ! this.visitorIdentity?.createPeerAssetProof || ! this.assetSelection?.assets.some( item => item.assetId === assetId ) ) return null;
+		const peerDeadline = createTimeoutSignal( signal, PEER_ASSET_TRANSFER_TIMEOUT_MS, 'Peer asset transfer timed out' );
+		try {
+			const candidates = await this.getPeerAssetCandidates( [ assetId ], { signal: peerDeadline.signal } );
+			for ( const servingPeerId of candidates ) {
+				if ( peerDeadline.signal.aborted ) break;
+				try {
+					const grant = await this.requestPeerAssetGrant( servingPeerId, [ assetId ], { signal: peerDeadline.signal } );
+					const bytes = await this.#downloadAssetFromPeer( servingPeerId, asset, grant, peerDeadline.signal );
+					this.connectionDiagnostics.recordTransfer( 'peer', bytes.byteLength );
+					return bytes;
+				} catch ( error ) {
+					if ( signal?.aborted ) throw signal.reason || error;
+					this.connectionDiagnostics.recordTransferFailure( 'peer', error );
+				}
+			}
+			return null;
+		} catch ( error ) {
+			if ( signal?.aborted ) throw signal.reason || error;
+			this.connectionDiagnostics.recordTransferFailure( 'peer', error );
+			return null;
+		} finally {
+			peerDeadline.dispose();
+		}
+	}
+
 	acknowledgeRegionSelection( version ) {
 		invariant( Number.isSafeInteger( version ) && version >= 0, 'Invalid acknowledged region selection version' );
 		if ( version <= this.regionSelectionVersion ) return;
@@ -852,31 +880,8 @@ export class WorldConnector {
 				lastError = error;
 			}
 		}
-		if ( asset.bytes > 0 && this.nodeId === this.manifest?.ownerPeerId && this.visitorIdentity?.createPeerAssetProof && this.assetSelection?.assets.some( item => item.assetId === assetId ) ) {
-			const peerDeadline = createTimeoutSignal( signal, PEER_ASSET_TRANSFER_TIMEOUT_MS, 'Peer asset transfer timed out' );
-			try {
-				const candidates = await this.getPeerAssetCandidates( [ assetId ], { signal: peerDeadline.signal } );
-				for ( const servingPeerId of candidates ) {
-					if ( peerDeadline.signal.aborted ) break;
-					try {
-						const grant = await this.requestPeerAssetGrant( servingPeerId, [ assetId ], { signal: peerDeadline.signal } );
-						const bytes = await this.#downloadAssetFromPeer( servingPeerId, asset, grant, peerDeadline.signal );
-						this.connectionDiagnostics.recordTransfer( 'peer', bytes.byteLength );
-						return bytes;
-					} catch ( error ) {
-						if ( signal?.aborted ) throw signal.reason || error;
-						this.connectionDiagnostics.recordTransferFailure( 'peer', error );
-						lastError = error;
-					}
-				}
-			} catch ( error ) {
-				if ( signal?.aborted ) throw signal.reason || error;
-				this.connectionDiagnostics.recordTransferFailure( 'peer', error );
-				lastError = error;
-			} finally {
-				peerDeadline.dispose();
-			}
-		}
+		const peerBytes = await this.fetchPeerAsset( assetId, { signal } );
+		if ( peerBytes ) return peerBytes;
 		for ( ;; ) {
 			throwIfAborted( signal );
 			const providerKey = `${this.nodeId}\n${this.gateway}`;
