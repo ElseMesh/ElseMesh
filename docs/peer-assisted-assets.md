@@ -138,16 +138,18 @@ do not depend on private grants.
 
 ## Implementation gates
 
-1. **Done:** define and test signed peer-grant encoding, scope, expiry, and key binding.
-2. Add bounded cache advertisements and candidate selection to the existing
+1. **100% done:** define and test signed peer-grant encoding, scope, expiry,
+   and key binding.
+2. **0% done:** add bounded cache advertisements and candidate selection to the
    per-world admission/presence path; do not introduce a global peer index.
-3. Add a direct browser-to-browser WebRTC data-channel protocol with request
-   IDs, bounded ranges, cancellation, and no server byte relay.
-4. Add integrity, wrong-world, wrong-key, unselected-asset, expired-grant,
-   revocation, capacity, and upload-opt-out tests.
-5. Measure source selection and bytes across cold-start and warm-peer cases;
-   confirm CDN/worldd fallback when peers are missing or direct ICE fails.
-6. Verify cache-priority behavior and the complete invite flow on browsers
+3. **0% done:** add a direct browser-to-browser WebRTC data-channel protocol
+   with request IDs, bounded ranges, cancellation, and no server byte relay.
+4. **0% done:** add integrity, wrong-world, wrong-key, unselected-asset,
+   expired-grant, revocation, capacity, and upload-opt-out tests.
+5. **0% done:** measure source selection and bytes across cold-start and
+   warm-peer cases; confirm CDN/worldd fallback when peers are missing or
+   direct ICE fails.
+6. **0% done:** verify cache-priority behavior and the complete invite flow on browsers
    both on and off the shared ElseMesh ZeroTier network.
 
 The `elsemesh.peer-asset-grant/1` document is signed by the world owner and
