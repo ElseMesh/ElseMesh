@@ -1009,3 +1009,9 @@ Tailscale Funnel returned 200 for `/healthz` and the signed node record, and
 401 for an unauthenticated world manifest and asset request. This confirms the
 pending invite's public gateway and admission gates are reachable; it does not
 verify the Player 6 bearer ticket, browser transport fallback, or gameplay.
+
+At 2026-12-28 16:47 UTC, `node test/world-streaming.mjs` passed from the source
+tree. Its selection-change case verifies that an in-flight asset download is
+aborted when a newer `worldd` snapshot no longer selects it, while a still-
+selected download continues. This is focused client-fixture coverage, not live
+movement or browser cache behavior.

@@ -230,10 +230,10 @@ try {
 	const selectionWorldID = 'elsemesh:selection-cancel';
 	const staleAssetID = `sha256:${'a'.repeat( 64 )}`;
 	const retainedAssetID = `sha256:${'b'.repeat( 64 )}`;
-	const selectionConnector = new WorldConnector( { worldId: selectionWorldID, gateway: 'https://example.test' } );
+	const selectionGateway = 'http://172.22.80.1:8080';
+	const selectionConnector = new WorldConnector( { worldId: selectionWorldID, gateway: selectionGateway, zeroTierGateway: selectionGateway, gatewayDataPolicy: 'world-data' } );
 	selectionConnector.manifest = { version: 1, assets: [ { id: staleAssetID, bytes: 1 }, { id: retainedAssetID, bytes: 1 } ], objects: [], components: [] };
 	selectionConnector.webTransportFailed = true;
-	selectionConnector.socket = new FakeWebSocket();
 	const staleDownload = new AbortController();
 	const retainedDownload = new AbortController();
 	selectionConnector.assetDownloads.set( staleAssetID, { controller: staleDownload, waiters: 1 } );
