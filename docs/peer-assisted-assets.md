@@ -28,8 +28,9 @@ peer delivery too:
 
 - **Private:** both peers need current authorization for this WorldID. The
   serving peer may offer only the asset IDs selected for the requesting
-  visitor. Authorization ends when the short-lived peer grant expires or the
-  visitor's `worldd` admission expires or is revoked.
+  visitor. New grants stop when the visitor's admission is revoked. A grant
+  already issued to an independent cache can remain valid until its short
+  expiry because cross-daemon revocation propagation is not yet implemented.
 - **Hybrid:** assets explicitly marked for public distribution may be served
   without an admission grant. All other assets use the private rule.
 - **Public:** static assets may be served to any requester. Manifests, player
@@ -210,15 +211,16 @@ depend on private grants.
    browser opens that session, consumes chunks, and verifies complete assets
    before inserting them into its cache; stale requests abort with the active
    asset download.
-5. **90% done:** test wrong-world/manifest, wrong-key, unselected-asset,
+5. **95% done:** test wrong-world/manifest, wrong-key, unselected-asset,
    expired-grant, cache-authorization, aggregate byte/request budget, replay
    table capacity, expired-record pruning, and a successful browser-key-bound
    cache transfer. Headless Chromium also rejects one altered cache-peer chunk
    and recovers through the authorized owner. Visitor uploads now have
    direction-bound grants, operator/browser opt-ins, byte/asset/target/concurrency
    limits, visible-page and selection cancellation, and verified cache import.
-   Remaining: end-to-end browser upload and opt-out coverage, plus immediate
-   active-revocation propagation between owner and cache daemons.
+   Headless Chromium verifies default-off behavior and a successful opted-in
+   browser-to-cache upload. Remaining: immediate active-revocation propagation
+   between owner and cache daemons.
 6. **75% done:** the headless Chromium fixture measures source and payload
    bytes for a cold browser with a warm cache peer, a tampered peer response,
    an advertised peer whose WebRTC negotiation fails, and no online cache
@@ -273,6 +275,6 @@ authorized owner supplies the full asset. Visitor uploads now use a separate
 direction-bound owner grant and a cache-side staging/import path. Focused Go
 tests cover grant bounds, admission/selection checks, upload hash verification,
 per-presence byte/asset/target budgets, and crash-left staging-file cleanup.
-The browser upload path still needs its own real WebRTC end-to-end test and
-explicit opt-out/revocation coverage. Cache priority, ICE connection failure,
-and measurements across independent networks remain open.
+The browser e2e verifies opted-in WebRTC seeding and default-off behavior.
+Immediate cross-daemon revocation remains open, alongside cache priority, ICE
+connection failure, and measurements across independent networks.
