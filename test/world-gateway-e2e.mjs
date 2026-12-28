@@ -171,8 +171,10 @@ try {
 	assert.ok( secureGateway.upgrades >= 3, `expected WSS sessions for three distinct invite tickets, saw ${secureGateway.upgrades} upgrades` );
 
 	const peerInvite = makeInvite( 4, { gateway: secureGateway.url } );
-	const browserURL = new URL( peerInvite );
-	browserURL.pathname = '/test/world-gateway-browser-client.html';
+	const inviteURL = new URL( peerInvite );
+	const browserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	browserURL.search = inviteURL.search;
+	browserURL.hash = inviteURL.hash;
 	browserURL.searchParams.set( 'assetId', assetID );
 	browserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
 	const peerResult = await runPeerAssetBrowserClient( browserURL.href, tempRoot );
