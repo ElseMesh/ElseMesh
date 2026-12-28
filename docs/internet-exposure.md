@@ -238,3 +238,29 @@ removes raw-SVG passthrough and accepts only simple class-name tokens in both
 `icon()` and `brandMark()`. Revision `ea047860` adds these cases to the
 existing navigator test. The combined focused test passed from the external
 build tree with the changed source and test files byte-identical.
+
+## World extension isolation review (2026-12-28 01:30 UTC)
+
+Review found that signed world JavaScript extensions originally ran in an
+ordinary same-origin Worker. A Worker has no page DOM, but it can use
+same-origin IndexedDB and network APIs, so a signed extension could reach
+ElseMesh browser storage or send requests despite being outside the engine
+object graph.
+
+The host now runs each extension Worker in a hidden iframe with
+`sandbox="allow-scripts"` and an opaque origin. Its CSP denies network,
+while the opaque origin isolates site storage and the iframe sandbox removes
+other document capabilities; nested Worker constructors are disabled in the
+extension Worker. The parent and extension communicate through the existing
+bounded JSON message protocol. The isolated Chromium test
+seeded a sentinel in the page's account-key IndexedDB store and verified the
+extension saw `origin: "null"`, could not read the sentinel, could not send a
+fetch request, and could not create a nested Worker. It also checked that no
+request reached the test endpoint. The live local `worldd` browser test passed
+with a real invite, signed extension asset, App activation dispatch, and
+teardown. Unit tests and the production browser build passed.
+
+This verifies the boundary in the tested Chromium build only. Other browser
+engines remain unverified, and the worker deadline is still needed to bound
+extension CPU use. This does not claim isolation from browser-engine
+vulnerabilities.
