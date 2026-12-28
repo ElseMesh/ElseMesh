@@ -1030,3 +1030,12 @@ passed in the external build tree; the compared `main.go`, `region_provider.go`,
 `webrtc_response.go`, and `webrtc_response_test.go` files had matching source
 and build SHA-256 digests. These are isolated fixtures, not a reproduction of
 the original phone session or a rendered-world check.
+
+At 2026-12-28 17:04 UTC, the running `worldd` signed node record advertised its
+per-world libzt gateway at `http://172.22.251.0:42901`. Pi3 fetched that signed
+record directly from the private locator and received HTTP 200; its route lookup
+for the locator selected Pi3's ElseMesh ZeroTier interface with source address
+`172.22.80.141`. The host's system ZeroTier client remains disconnected, but
+the worldd-owned ZeroTier node is live and directly reachable from Pi3. This
+verified only signed-record transport, not browser invite admission or gameplay;
+no bearer ticket was sent or consumed.
