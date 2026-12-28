@@ -368,6 +368,19 @@ Funnel returned 403 with an untrusted Origin and 200 with the configured
 `https://elsemesh.org` Origin. The successful challenge body was discarded;
 this verifies the live origin gate and proxy route, not provider sign-in.
 
+## Deployed resolver check from Pi3 (2026-12-28 02:42 UTC)
+
+An initial Pi3 lookup to the `workers.dev` resolver returned Cloudflare 403
+because the probe used Python's default User-Agent. Cloudflare documents that
+Browser Integrity Check can block default library signatures on `workers.dev`
+with Error 1010; this is generated before Worker code runs ([Error 1010](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/), [`workers.dev` Browser Integrity Check](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)).
+Repeating the read-only request with the documented descriptive application
+User-Agent returned 200 from `/healthz` and 200 for the running world's exact
+WorldID lookup. The lookup returned one provider and only `worldId` and
+`providers` JSON fields; the record body and WorldID were not printed. This
+confirms the deployed resolver route works for this client when it identifies
+itself appropriately; it does not verify provider sign-in or invite admission.
+
 ## Signed role-update request limit (2026-12-28 02:33 UTC)
 
 Source review found that the public `PUT /api/world/roles/revocations` route
