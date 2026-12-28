@@ -840,3 +840,11 @@ lookup selected the WLAN default gateway and the node-record request timed out.
 `172.22.0.0/16` address, but the corresponding interface was `DOWN` and no
 active `172.22.0.0/16` route was installed. This is a failed Pi3 direct-route
 check; it does not establish how the locator behaves on a connected client.
+
+At 11:25 UTC, the supervised friend-invite service was restarted on the
+ZeroTier-enabled `worldd` build for source revision `a928b656`. Its signed node
+record still advertised the invite's original private locator. Local health
+returned 200, unauthenticated manifest access returned 401, and Pi3 fetched
+the public Funnel node record with HTTP 200. After startup cleanup, the
+player-5 invite remained active and unclaimed. This confirms deployment and
+ticket-store persistence, not invite admission, asset delivery, or gameplay.

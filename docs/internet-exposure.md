@@ -470,9 +470,22 @@ From Pi3, the public Funnel returned 200 for the signed node record and
 provider configuration, 401 for unauthenticated manifest and asset requests,
 and 403 for `/api/challenge` with `Origin: https://untrusted.example`. The
 provider-config response body was discarded. This is a selected-route check,
-not an exhaustive route or load audit. Pi3's route to the public Funnel used
-A route lookup for a resolved Funnel address selected Pi3's WLAN interface;
+not an exhaustive route or load audit. A route lookup for a resolved Funnel
+address selected Pi3's WLAN interface;
 that lookup does not prove which address curl used. Pi3's direct request to
 the invite's private ZeroTier locator timed out because the ElseMesh ZeroTier
 interface was down and no active `172.22.0.0/16` route was installed. Neither
 check verifies Flip7's Modest Henry egress or an admitted invite session.
+
+## Deployed gateway hardening check (2026-12-28 11:25 UTC)
+
+The supervised service now runs the ZeroTier-enabled `worldd` build from
+revision `a928b656`. Its HTTP asset handler limits active responses to 128
+globally and eight per direct remote address; loopback-proxied responses share
+the global bucket. Browser-gateway writes have a 10-second deadline, while
+browser-host and rendezvous writes have five-second deadlines. After restart,
+local health returned 200, the signed node record retained the same private
+locator, unauthenticated manifest access returned 401, and Pi3 fetched the
+public Funnel node record with HTTP 200. The existing player-5 invite remained
+active and unclaimed. The build succeeded, but saturation/slow-reader behavior,
+invite redemption, and admitted asset transfer were not exercised here.
