@@ -17,6 +17,7 @@ const (
 	maxSignedWorldWritesPerMinute           = 6
 	browserGatewayAdmissionWindow           = 5 * time.Minute
 	browserGatewayIdleWindow                = 2 * time.Minute
+	browserGatewayWriteTimeout              = 10 * time.Second
 	loopbackProxyClientKey                  = "loopback-proxy"
 )
 

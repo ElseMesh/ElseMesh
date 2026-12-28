@@ -2102,17 +2102,17 @@ func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
 	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
 	var first gatewayMessage
 	if err := conn.ReadJSON(&first); err != nil || first.Type != "connect" || !worldIDPattern.MatchString(first.WorldID) {
-		_ = conn.WriteJSON(map[string]string{"type": "error", "code": "world_unavailable"})
+		_ = writeBrowserGatewayJSON(conn, map[string]string{"type": "error", "code": "world_unavailable"})
 		return
 	}
 	if first.TargetPeerID == "" {
 		first.TargetPeerID = d.host.ID().String()
 	}
 	if err := d.resolveWorldPeer(r.Context(), first.WorldID, first.TargetPeerID); err != nil {
-		_ = conn.WriteJSON(map[string]string{"type": "error", "code": "world_unreachable"})
+		_ = writeBrowserGatewayJSON(conn, map[string]string{"type": "error", "code": "world_unreachable"})
 		return
 	}
-	if err := conn.WriteJSON(map[string]any{"type": "connected", "nodeId": d.host.ID().String(), "targetPeerId": first.TargetPeerID, "worldId": first.WorldID, "manifestProtocol": manifestProtocol, "iceServers": d.webrtcICEServers()}); err != nil {
+	if err := writeBrowserGatewayJSON(conn, map[string]any{"type": "connected", "nodeId": d.host.ID().String(), "targetPeerId": first.TargetPeerID, "worldId": first.WorldID, "manifestProtocol": manifestProtocol, "iceServers": d.webrtcICEServers()}); err != nil {
 		return
 	}
 	sessionID, err := newPresenceSession()
@@ -2164,7 +2164,7 @@ func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
 				admitted.Store(true)
 			}
 			writeMu.Lock()
-			writeErr := conn.WriteJSON(response)
+			writeErr := writeBrowserGatewayJSON(conn, response)
 			writeMu.Unlock()
 			if writeErr != nil {
 				cancelRequests()
@@ -2172,6 +2172,13 @@ func (d *daemon) handleBrowserGateway(w http.ResponseWriter, r *http.Request) {
 			}
 		}(message)
 	}
+}
+
+func writeBrowserGatewayJSON(conn *websocket.Conn, message any) error {
+	if err := conn.SetWriteDeadline(time.Now().Add(browserGatewayWriteTimeout)); err != nil {
+		return err
+	}
+	return conn.WriteJSON(message)
 }
 
 func (d *daemon) manifestHasAsset(id string) bool {
