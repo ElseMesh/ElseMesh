@@ -51,7 +51,10 @@ worker indefinitely. Browser-host and optional rendezvous WebSocket writes
 have five-second deadlines. WebTransport permits at most three concurrent
 request streams per session. These limits bound ordinary application work;
 they are not a volumetric DDoS defense and do not coordinate across multiple
-worldd processes.
+worldd processes. HTTP asset responses have a separate cap of 128 concurrent
+streams globally and eight per direct remote address. Requests from loopback
+reverse proxies share the 128-stream global bucket; excess requests receive
+429 with a short `Retry-After`.
 
 Keep the worldd HTTP listener on loopback behind an HTTPS/WSS gateway. If a
 world owner exposes the native libp2p or WebRTC UDP listeners directly, open
@@ -72,7 +75,7 @@ protection.
 | `/.well-known/elsemesh/node` | `GET`, `OPTIONS` | Public signed node record; lookup rate-limited. Other methods return 405. |
 | `/api/lookup?worldId=…` | `GET`, `OPTIONS` | Public provider discovery for the requested WorldID; rate-limited and bounded. It returns provider IDs and authority metadata, not a manifest or asset list. |
 | `/api/world/manifest` | `GET` | Requires a valid world content capability and a node authorized to serve the manifest. Response is `private, no-store`. |
-| `/api/assets/<sha256>` | `GET`, `HEAD` | Requires a valid world content capability, an owner or active content-cache grant, a manifest-declared asset, and a verified local asset file. Responses are private and immutable for up to 30 days. |
+| `/api/assets/<sha256>` | `GET`, `HEAD` | Requires a valid world content capability, an owner or active content-cache grant, a manifest-declared asset, and a verified local asset file. Caps concurrent streams at 128 globally and eight per direct remote address; proxied streams share the global cap. Responses are private and immutable for up to 30 days. |
 | `/api/world/roles/revocations` | `GET`, `PUT`, `OPTIONS` | Browser `GET` returns 404. `PUT` is rate-limited and accepts only a bounded, strictly decoded, owner-signed, current-serial revocation document. |
 | `/api/world/proposals` | `POST`, `OPTIONS` | Always mounted; returns 503 when the owner proposal inbox is not configured. When enabled, owner node only, with bounded body, signed submission validation, and shared signed-write rate limit. |
 | `/gateway` | WebSocket upgrade | Exact allowed browser Origin, connection and message limits, and a 10-second server write deadline. Establishes a session; manifest, asset, region, and gameplay requests still pass their own admission and scope checks. |

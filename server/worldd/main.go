@@ -1871,6 +1871,14 @@ func (d *daemon) handleAsset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	client := requestClientKey(r)
+	limits := d.gatewayLimitState()
+	if !limits.reserveAssetHTTPRequest(client) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "too many asset downloads", http.StatusTooManyRequests)
+		return
+	}
+	defer limits.releaseAssetHTTPRequest(client)
 	id := strings.TrimPrefix(r.URL.Path, "/api/assets/")
 	if !assetIDPattern.MatchString(id) {
 		http.Error(w, "invalid asset id", http.StatusBadRequest)

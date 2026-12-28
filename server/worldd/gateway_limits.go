@@ -15,6 +15,8 @@ const (
 	maxWorldLookupRequestsPerMinute         = 60
 	maxWorldLookupProxyRequestsPerMinute    = 600
 	maxSignedWorldWritesPerMinute           = 6
+	maxWorldAssetHTTPRequests               = 128
+	maxWorldAssetHTTPRequestsPerIP          = 8
 	browserGatewayAdmissionWindow           = 5 * time.Minute
 	browserGatewayIdleWindow                = 2 * time.Minute
 	browserGatewayWriteTimeout              = 10 * time.Second
@@ -30,9 +32,42 @@ type gatewayLimitState struct {
 	mu               sync.Mutex
 	active           int
 	activeByIP       map[string]int
+	activeAssetHTTP  int
+	activeAssetByIP  map[string]int
 	connectRates     map[string]gatewayRateWindow
 	lookupRates      map[string]gatewayRateWindow
 	signedWriteRates map[string]gatewayRateWindow
+}
+
+func (s *gatewayLimitState) reserveAssetHTTPRequest(client string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activeAssetByIP == nil {
+		s.activeAssetByIP = make(map[string]int)
+	}
+	perClientLimit := maxWorldAssetHTTPRequestsPerIP
+	if client == loopbackProxyClientKey {
+		perClientLimit = maxWorldAssetHTTPRequests
+	}
+	if s.activeAssetHTTP >= maxWorldAssetHTTPRequests || s.activeAssetByIP[client] >= perClientLimit {
+		return false
+	}
+	s.activeAssetHTTP++
+	s.activeAssetByIP[client]++
+	return true
+}
+
+func (s *gatewayLimitState) releaseAssetHTTPRequest(client string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activeAssetHTTP > 0 {
+		s.activeAssetHTTP--
+	}
+	if s.activeAssetByIP[client] > 1 {
+		s.activeAssetByIP[client]--
+	} else {
+		delete(s.activeAssetByIP, client)
+	}
 }
 
 func (d *daemon) gatewayLimitState() *gatewayLimitState {
