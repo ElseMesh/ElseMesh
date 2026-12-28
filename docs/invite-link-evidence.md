@@ -93,6 +93,13 @@ This verifies that the public fallback was reachable from the host at that
 time; it does not prove Flip7 reached that fallback, completed invite
 admission, or rendered the world.
 
+A later isolated Flip7 Chrome run still stopped at 7% with a connection error
+and no rendered world, despite Flip7's host-level HTTP 200 responses from both
+the private worldd health endpoint and public Funnel health/node endpoints.
+The exact browser failure stage was not captured, so this does not establish
+whether the public fallback was attempted or whether it failed during invite
+admission. Chrome's Android Local Network permission remained off.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
