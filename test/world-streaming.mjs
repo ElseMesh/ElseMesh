@@ -21,6 +21,18 @@ assert.equal( priorityCache.has( 'current-visible' ), true, 'a visible asset doe
 priorityCache.set( 'another-visible', new Uint8Array( 2 ), 1 );
 assert.equal( priorityCache.has( 'another-visible' ), false, 'equal-priority content is declined instead of evicting current visible data' );
 assert.equal( priorityCache.cachedBytes, 6, 'priority admission keeps retained bytes within the shared budget' );
+
+const peerBytes = new TextEncoder().encode( 'peer-delivered selected asset' );
+const peerDigest = createHash( 'sha256' ).update( peerBytes ).digest( 'hex' );
+const peerAssetID = `sha256:${peerDigest}`;
+const peerCacheConnector = new WorldConnector( { worldId: 'elsemesh:peer-cache-priority-test', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net' } );
+peerCacheConnector.manifest = { assets: [ { id: peerAssetID, bytes: peerBytes.byteLength, priority: 'background' } ] };
+peerCacheConnector.assetSelection = { assets: [ { assetId: peerAssetID, importance: 'visible' } ] };
+peerCacheConnector.fetchPeerAsset = async () => peerBytes;
+assert.deepEqual( await peerCacheConnector.getAsset( peerAssetID ), peerBytes, 'the selected peer path supplies verified bytes to the normal asset cache' );
+assert.equal( peerCacheConnector.assets.priorityRanks.get( peerAssetID ), 1, 'peer-delivered bytes enter the browser cache at their current worldd-selected importance' );
+peerCacheConnector.close();
+
 const partialPriorityCache = new PriorityAssetCache( 10 );
 partialPriorityCache.set( 'important-content', new Uint8Array( 8 ), 1 );
 partialPriorityCache.set( 'small-background', new Uint8Array( 1 ), 3 );

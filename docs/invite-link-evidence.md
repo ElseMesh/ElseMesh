@@ -1068,3 +1068,10 @@ failure fallback, no-peer owner fallback, default-off visitor seeding,
 successful opt-in seeding, and a live fixture WSS invite, resolver, and asset
 flow. This remains an isolated same-host integration test, not a remote-network
 ICE failure or a Flip7 invite session.
+
+On 2026-12-28, `test/world-streaming.mjs` added and passed a focused peer-source
+cache case: bytes returned by the peer path are inserted into the common asset
+cache using the current `worldd`-selected importance. The WebRTC gateway
+integration separately verifies a real peer transfer. Together these checks
+cover priority propagation after peer receipt, but not a remote browser's full
+invite flow or ICE failure after connectivity checks begin.

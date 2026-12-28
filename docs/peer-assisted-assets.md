@@ -241,8 +241,10 @@ follow their explicit distribution policy and do not depend on private grants.
    failure. Remaining: cover a connection that fails during ICE, verify the
    configured CDN/worldd source choice in that case, then measure over
    independent networks.
-7. **0% done:** verify cache-priority behavior and the complete invite flow on
-   browsers both on and off the shared ElseMesh ZeroTier network.
+7. **40% done:** peer-delivered bytes enter the same importance-ranked browser
+   caches as CDN and worldd bytes, and focused tests confirm that visible
+   selection promotes the downloaded asset. Remaining: verify complete invite
+   flows on browsers both on and off the shared ElseMesh ZeroTier network.
 
 The `elsemesh.peer-asset-grant/1` document is signed by the world owner and
 binds the signed manifest payload digest, requester browser-key fingerprint,
@@ -260,7 +262,7 @@ the asset hash check, and recovers the full asset through the authorized owner
 with zero accepted peer bytes. This is an isolated same-host integration
 fixture, not an independent Internet or Flip7 run.
 
-Implementation is **92% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **95% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -291,5 +293,5 @@ per-presence byte/asset/target budgets, and crash-left staging-file cleanup.
 The browser e2e verifies opted-in WebRTC seeding and default-off behavior. A
 libp2p integration verifies that linking a bearer claim notifies its cache,
 closes a matching active upload, and blocks replay. Portal-admission revocation
-propagation remains open, alongside cache priority, ICE connection failure,
-and measurements across independent networks.
+propagation remains open, alongside an actual ICE connection failure after
+negotiation and measurements across independent networks.
