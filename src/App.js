@@ -99,6 +99,7 @@ import { isWorldID } from './network/WorldIdentity.js';
 const _up = new Vector3( 0, 1, 0 );
 const _navigationForward = new Vector3();
 const GRAPHICS_PRIORITY_KEY = 'elsemesh.graphics-priority';
+const VISITOR_CACHE_SHARING_KEY = 'elsemesh.share-world-assets';
 const _componentPriorityBounds = { transform: { position: [ 0, 0, 0 ] }, streamingBounds: null };
 
 function worldViewPriorityByAsset( objects, components, camera ) {
@@ -153,6 +154,11 @@ function saveGraphicsPriority( value ) {
 	} catch {
 		// Private browsing and storage policies may disable persistence; the choice still applies now.
 	}
+}
+
+function readVisitorCacheSharingPreference() {
+	try { return globalThis.localStorage?.getItem( VISITOR_CACHE_SHARING_KEY ) === 'enabled'; }
+	catch { return false; }
 }
 
 export function resolveGraphicsPriority( { isLinuxDesktop, backend = null, queryQuality = false, savedPriority = null } = {} ) {
@@ -214,6 +220,7 @@ export class App {
 			timeSpeed: 0, // hours per real second
 			exposure: 0.55,
 			renderScale: this.renderScaleOverride ?? 1, // Start at full resolution; adaptive detail is the first response to sustained load.
+			shareWorldAssets: readVisitorCacheSharingPreference(),
 		};
 		this.renderLoadLOD = new RenderLoadLOD();
 		this.renderLoadWarmup = 0;
@@ -342,6 +349,7 @@ export class App {
 		if ( worldLink ) {
 			this.worldConnector = worldLink.localProvider ? new LocalRegionConnector( { ...worldLink, visitorIdentity: this.accountClient } ) : new WorldConnector( {
 				...worldLink, visitorIdentity: this.accountClient, loadWorldProviders: this.loadWorldProviders,
+				visitorCacheUploadEnabled: this.settings.shareWorldAssets,
 				requestLocalNetworkAccess: globalThis.__ui?.requestLocalNetworkAccess?.bind( globalThis.__ui ),
 			} );
 			if ( this.worldConnector.inviteTicket && this.accountClient?.signedIn ) {

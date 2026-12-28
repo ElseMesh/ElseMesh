@@ -53,8 +53,8 @@ export function createWorldVisitorProofMessage( worldId, challenge ) {
 }
 
 export function createPeerAssetProofMessage( worldId, grant, challenge ) {
-	if ( ! isWorldID( worldId ) || grant?.protocol !== 'elsemesh.peer-asset-grant/1' || grant.worldId !== worldId || ! /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) || ! /^[A-Za-z0-9]{20,256}$/.test( grant.servingPeerId || '' ) || ! Number.isSafeInteger( grant.issuedAt ) || ! Number.isSafeInteger( grant.expiresAt ) || ! /^sha256:[0-9a-f]{64}$/.test( grant.requesterKeyFingerprint || '' ) || ! /^[0-9a-f]{32}$/.test( challenge?.peerAssetChallengeId || '' ) || typeof challenge?.peerAssetNonce !== 'string' || ! /^[A-Za-z0-9_-]{40,64}$/.test( challenge.peerAssetNonce ) ) throw new Error( 'Invalid peer asset proof inputs' );
-	return new TextEncoder().encode( `elsemesh.peer-asset-proof/1\n${ worldId }\n${ grant.manifestDigest }\n${ grant.servingPeerId }\n${ grant.issuedAt }\n${ grant.expiresAt }\n${ grant.requesterKeyFingerprint }\n${ challenge.peerAssetChallengeId }\n${ challenge.peerAssetNonce }` );
+	if ( ! isWorldID( worldId ) || grant?.protocol !== 'elsemesh.peer-asset-grant/1' || grant.worldId !== worldId || ! /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) || ! /^[A-Za-z0-9]{20,256}$/.test( grant.servingPeerId || '' ) || ! [ 'download', 'upload' ].includes( grant.direction ) || ! Number.isSafeInteger( grant.issuedAt ) || ! Number.isSafeInteger( grant.expiresAt ) || ! /^sha256:[0-9a-f]{64}$/.test( grant.requesterKeyFingerprint || '' ) || ! /^[0-9a-f]{32}$/.test( challenge?.peerAssetChallengeId || '' ) || typeof challenge?.peerAssetNonce !== 'string' || ! /^[A-Za-z0-9_-]{40,64}$/.test( challenge.peerAssetNonce ) ) throw new Error( 'Invalid peer asset proof inputs' );
+	return new TextEncoder().encode( `elsemesh.peer-asset-proof/1\n${ worldId }\n${ grant.manifestDigest }\n${ grant.servingPeerId }\n${ grant.direction }\n${ grant.issuedAt }\n${ grant.expiresAt }\n${ grant.requesterKeyFingerprint }\n${ challenge.peerAssetChallengeId }\n${ challenge.peerAssetNonce }` );
 }
 
 export async function createWorldProposalSubmission( proposal, grant, keyPair ) {

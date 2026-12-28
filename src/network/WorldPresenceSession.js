@@ -51,6 +51,7 @@ function ownerConnectionOptions( connector ) {
   contentCapabilityExpiresAt: connector.contentCapabilityExpiresAt || 0,
   inviteIdentityAuthenticated: connector.inviteIdentityAuthenticated === true,
   visitorIdentity: connector.visitorIdentity || null,
+  visitorCacheUploadEnabled: connector.visitorCacheUploadEnabled === true,
  };
  if ( isOwnerProvider && connector.zeroTierNodeId ) {
   options.zeroTierNodeId = connector.zeroTierNodeId;

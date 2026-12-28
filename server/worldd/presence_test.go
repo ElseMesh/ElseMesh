@@ -27,7 +27,7 @@ func TestBindPresenceRequestIncludesPeerAssetAdmissionRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, requestType := range []string{"peer-assets.grant.get", "peer-assets.candidates.get"} {
+	for _, requestType := range []string{"peer-assets.grant.get", "peer-assets.upload.grant.get", "peer-assets.candidates.get"} {
 		message := gatewayMessage{Type: requestType, PresenceSession: "browser-controlled", presenceKey: "browser-controlled"}
 		bindPresenceRequest(&message, "gateway-peer", session)
 		if message.PresenceSession != session || message.presenceKey != presenceKey("gateway-peer", session) {

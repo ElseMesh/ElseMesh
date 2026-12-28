@@ -40,6 +40,8 @@ type worldRTCSession struct {
 	activeRegionRequests   map[string]context.CancelFunc
 	peerAssetChallenge     *peerAssetChallenge
 	peerAssetAuthorization *peerAssetSessionAuthorization
+	peerAssetUpload        *peerAssetUploadState
+	peerAssetUploadSlot    bool
 	remoteCandidateCount   int
 	writeMu                sync.Mutex
 	idleMu                 sync.Mutex
@@ -472,7 +474,7 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 		}
 		session.idleMu.Unlock()
 		switch request.Type {
-		case "manifest.get", "role-revocations.get", "asset.get", "region.get", "visitor.challenge", "invite.admit", "portal.issue", "portal.admit", "presence.update", "presence.leave", "world.door.set", "peer-assets.grant.get", "peer-assets.candidates.get", "peer-assets.challenge.get", "peer-assets.authorize", "peer-assets.asset.get":
+		case "manifest.get", "role-revocations.get", "asset.get", "region.get", "visitor.challenge", "invite.admit", "portal.issue", "portal.admit", "presence.update", "presence.leave", "world.door.set", "peer-assets.grant.get", "peer-assets.upload.grant.get", "peer-assets.candidates.get", "peer-assets.challenge.get", "peer-assets.authorize", "peer-assets.asset.get", "peer-assets.asset.put":
 		default:
 			_ = channel.Close()
 			return
@@ -487,6 +489,8 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 			response, err = d.authorizePeerAssetSession(session, request, time.Now())
 		case "peer-assets.asset.get":
 			response, err = d.servePeerAssetSessionRequest(session, request, time.Now())
+		case "peer-assets.asset.put":
+			response, err = d.storePeerAssetSessionRequest(session, request, time.Now())
 		default:
 			response, err = d.localRequest(request)
 		}
@@ -553,6 +557,7 @@ func (d *daemon) closeWebRTCSession(session *worldRTCSession) {
 		if session.cancel != nil {
 			session.cancel()
 		}
+		d.closePeerAssetUpload(session)
 		session.idleMu.Lock()
 		if session.idleTimer != nil {
 			session.idleTimer.Stop()

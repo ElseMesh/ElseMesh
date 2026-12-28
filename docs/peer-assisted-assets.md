@@ -11,8 +11,9 @@ an unselected asset inventory, or grant access to a world.
 
 There are two peer roles. Authorized `worldd` cache nodes already synchronize
 owner-declared assets over libp2p and can be listed as provider candidates.
-Browser visitors do not yet advertise or serve their browser caches; that is
-the browser-to-browser feature described below.
+An admitted browser may optionally seed selected, verified asset bytes into an
+owner-authorized daemon cache. Browsers do not advertise or serve to other
+browsers; there is no browser-to-browser tracker or global peer index.
 
 Asset identity remains the existing `sha256:<digest>` plus declared byte
 length. The receiver verifies the complete assembled asset against both values
@@ -48,10 +49,15 @@ copies. The peer protocol does not create a separate content classification.
    upcoming assets chosen from player location, nearby portals, importance,
    and cache capacity. It does not send provider-wide inventories, total
    region counts, or peer candidate totals to the browser.
-3. An admitted browser may opt in to upload bytes already present in its
-   verified persistent cache. Its cache advertisement is bounded and scoped
-   to this WorldID and active session. Do not use a public tracker or require
-   an ElseMesh-wide peer index.
+3. If both the browser sharing toggle and the owner's `worldd
+   --allow-visitor-cache-uploads` option are enabled, the browser may seed
+   verified bytes for the current selection to up to four manifest-authorized
+   cache nodes, stopping after the first successful cache. Upload is direct
+   WebRTC and only runs while the page is visible and the connection is not
+   reported as metered or slow. The daemon issues a short owner-signed upload
+   grant bound to the browser key, WorldID, manifest, selected asset IDs,
+   target cache node, and admission expiry. No inventory or address is
+   advertised to other browsers.
 4. When a selected asset is missing locally, the browser asks `worldd` for a
    suitable active peer. `worldd` returns a small bounded candidate list and
    a transfer grant, or reports no peer. The peer connection uses direct
@@ -82,7 +88,8 @@ authorized cache peers in provider results, and browser provider recovery can
 try another signed provider after the selected one fails.
 
 This gives an operator-controlled daemon cache path without using a public
-CDN. It does not depend on visitor upload or create a global peer index.
+CDN. Visitor seeding is separately opt-in and does not create a global peer
+index.
 Provider discovery alone does not grant browser access. To support a private
 browser invite, the owner `worldd` can exchange a current admitted presence
 capability for a short-lived owner-signed peer grant over its gateway. It issues
@@ -119,34 +126,53 @@ The current `contentCapability` is an opaque bearer value backed by
 worldd-local state, so another browser cannot independently verify it. The
 owner `worldd` can issue a short-lived signed grant for an admitted browser.
 The grant binds the WorldID, manifest digest, requester browser-key
-fingerprint, selected asset IDs, serving peer identity, transfer limits, and
-expiry. The requester must still prove possession of its non-extractable
-browser key when opening the peer channel. The cache's WebRTC session issues a
-fresh challenge; the browser signs the world, manifest digest, serving peer,
-grant times, requester fingerprint, challenge ID, and nonce. The cache verifies
-the owner signature and grant against its locally stored owner-signed
-manifest, checks the proof against the grant's browser-key fingerprint, and
-rejects another world, another requester key, an unlisted asset, an expired
-grant, or requests beyond the grant's byte and count budgets. The cache daemon
-accounts those budgets across all WebRTC sessions presenting the same signed
-grant, so reopening a peer connection cannot reset its limits. Expired usage
-records are pruned as new chunks are authorized.
+fingerprint, selected asset IDs, transfer direction, serving peer identity,
+transfer limits, and expiry. The requester must still prove possession of its
+non-extractable browser key when opening the peer channel. The cache's WebRTC
+session issues a fresh challenge; the browser signs the direction, world,
+manifest digest, serving peer, grant times, requester fingerprint, challenge
+ID, and nonce. The cache verifies the owner signature and grant against its
+locally stored owner-signed manifest, checks the proof against the grant's
+browser-key fingerprint, and rejects another world, another requester key, an
+unlisted asset, an expired grant, or requests beyond the grant's byte and
+count budgets. The cache daemon accounts those budgets across all WebRTC
+sessions presenting the same signed grant, so reopening a peer connection
+cannot reset its limits. Expired usage records are pruned as new chunks are
+authorized.
+
+For visitor uploads, `worldd` issues the grant only after checking the
+operator opt-in, current admission, proved browser key, current selection, and
+an active non-owner `content-cache` grant. The browser uploads chunks of at
+most 192 KiB. The cache accepts them only in order into a mode-0600 staging
+file, then verifies the complete declared length and SHA-256 before importing
+the asset into its normal content store. Incomplete files are removed when
+the WebRTC session closes, and stale upload staging files are removed at
+startup. The browser defaults to off, can disable sharing at any time, and
+aborts an upload when the asset leaves the current selection, a selected
+asset download takes priority, or the page becomes hidden.
 
 Keep grants short enough to bound revocation delay and never outlive the
 underlying invite, portal, or identity authorization. When `worldd` revokes a
 claim or a portal grant, stop issuing new peer grants and notify active peers
 to close matching transfers. An already issued offline grant cannot be
-revoked instantaneously; expiry bounds that residual window. Publicly
-published hybrid/public assets follow their explicit distribution policy and
-do not depend on private grants.
+revoked instantaneously; expiry bounds that residual window. Visitor upload
+grants currently have a two-minute maximum lifetime and are shortened to the
+admission and cache authorization expiry. Immediate cross-daemon cancellation
+after revocation remains an implementation gate; until then, an already-issued
+grant can be accepted by a cache until its short expiry. Publicly published
+hybrid/public assets follow their explicit distribution policy and do not
+depend on private grants.
 
 ## Resource and privacy limits
 
-- Upload is opt-in. Show an understandable control and allow visitors to
-  disable upload without losing download access.
-- Cap peer count, concurrent transfers, chunk size, upload rate, and total
-  bytes per session. Enforce backpressure and cancel transfers when the
-  browser is backgrounded or the user's connection is metered.
+- Browser upload is off by default and requires both visitor and world-operator
+  opt-in. The control is available in both WebGPU and WebGL UI. Disabling it
+  aborts current transfers without affecting downloads.
+- Bound uploads to eight selected assets, 64 MiB total across target caches per
+  live presence, two distinct cache targets per asset, four active uploads per
+  cache daemon, 192 KiB chunks, and one upload at a time per browser connector.
+  Pause on backgrounding and skip Data Saver, cellular, and slow 2G when the
+  browser exposes those signals.
 - Bound cache-side replay accounting to 4,096 live grant records. Once the
   table is full, reject a new unique grant until expired records are pruned;
   already-accounted grants retain their remaining byte and request budgets.
@@ -184,12 +210,15 @@ do not depend on private grants.
    browser opens that session, consumes chunks, and verifies complete assets
    before inserting them into its cache; stale requests abort with the active
    asset download.
-5. **85% done:** test wrong-world/manifest, wrong-key, unselected-asset,
+5. **90% done:** test wrong-world/manifest, wrong-key, unselected-asset,
    expired-grant, cache-authorization, aggregate byte/request budget, replay
    table capacity, expired-record pruning, and a successful browser-key-bound
    cache transfer. Headless Chromium also rejects one altered cache-peer chunk
-   and recovers through the authorized owner. Remaining: test active revocation
-   behavior and visitor upload opt-out.
+   and recovers through the authorized owner. Visitor uploads now have
+   direction-bound grants, operator/browser opt-ins, byte/asset/target/concurrency
+   limits, visible-page and selection cancellation, and verified cache import.
+   Remaining: end-to-end browser upload and opt-out coverage, plus immediate
+   active-revocation propagation between owner and cache daemons.
 6. **75% done:** the headless Chromium fixture measures source and payload
    bytes for a cold browser with a warm cache peer, a tampered peer response,
    an advertised peer whose WebRTC negotiation fails, and no online cache
@@ -216,7 +245,7 @@ the asset hash check, and recovers the full asset through the authorized owner
 with zero accepted peer bytes. This is an isolated same-host integration
 fixture, not an independent Internet or Flip7 run.
 
-Implementation is **85% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **90% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -240,7 +269,10 @@ WebRTC connection, rejects a tampered chunk, and confirms authorized owner
 fallback. It also confirms an empty peer candidate list produces zero peer
 bytes and a complete authorized-owner download, and that an advertised cache
 peer whose WebRTC negotiation fails produces zero peer bytes before the
-authorized owner supplies the full asset. Browser visitors do not yet upload
-cached bytes for other visitors; revocation under active transfer, cache
-priority, ICE connection failure, and measurements across independent
-networks remain open.
+authorized owner supplies the full asset. Visitor uploads now use a separate
+direction-bound owner grant and a cache-side staging/import path. Focused Go
+tests cover grant bounds, admission/selection checks, upload hash verification,
+per-presence byte/asset/target budgets, and crash-left staging-file cleanup.
+The browser upload path still needs its own real WebRTC end-to-end test and
+explicit opt-out/revocation coverage. Cache priority, ICE connection failure,
+and measurements across independent networks remain open.

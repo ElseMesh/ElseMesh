@@ -253,7 +253,7 @@ export function createWorldInviteRetryURL( { pageURL = globalThis.location?.href
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, gatewayDataPolicy = 'control-only', providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null, peerAssetTransfer = false, connectionDiagnostics = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, gatewayDataPolicy = 'control-only', providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null, peerAssetTransfer = false, visitorCacheUploadEnabled = false, connectionDiagnostics = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
@@ -292,6 +292,7 @@ export class WorldConnector {
 		this.chunkBytes = chunkBytes;
 		this.loadWorldProviders = loadWorldProviders;
 		this.peerAssetTransfer = peerAssetTransfer === true;
+		this.visitorCacheUploadEnabled = visitorCacheUploadEnabled === true;
 		this.connectionDiagnostics = connectionDiagnostics || new ConnectionDiagnostics();
 		this.manifest = null;
 		this.assetSelectionVersion = 0;
@@ -302,6 +303,12 @@ export class WorldConnector {
 		this.inviteIdentityAuthenticated = inviteIdentityAuthenticated;
 		this.assets = sharedWorldAssetCache;
 		this.assetDownloads = new Map();
+		this.assetUploads = new Map();
+		this.pendingVisitorCacheUploads = new Map();
+		this.completedVisitorCacheUploads = new Set();
+		this.visitorCacheUploadRunning = false;
+		this.visitorCacheUploadBytes = 0;
+		this.visitorCacheVisibilityHandler = null;
 		this.unavailableProviders = new Set();
 		this.providerRecovery = null;
 		this.transferRateBytesPerSecond = null;
@@ -317,6 +324,7 @@ export class WorldConnector {
 		this.rtcChannel = null;
 		this.rtcAttempted = false;
 		this.iceServers = [];
+		if ( this.visitorCacheUploadEnabled ) this.setVisitorCacheUploadEnabled( true );
 	}
 
 	getConnectionDiagnostics() {
@@ -492,6 +500,10 @@ export class WorldConnector {
 					pending.controller.abort( new DOMException( 'Worldd no longer selects this asset', 'AbortError' ) );
 				}
 			}
+			for ( const [ assetID, controller ] of this.assetUploads ) {
+				if ( ! selectedAssetIDs.has( assetID ) && ! controller.signal.aborted ) controller.abort( new DOMException( 'Worldd no longer selects this asset for sharing', 'AbortError' ) );
+			}
+			for ( const assetID of this.pendingVisitorCacheUploads.keys() ) if ( ! selectedAssetIDs.has( assetID ) ) this.pendingVisitorCacheUploads.delete( assetID );
 		}
 		this.pendingInviteTicket = '';
 		this.inviteIdentityBindingPending = false;
@@ -528,11 +540,146 @@ export class WorldConnector {
 		const expectedAssets = this.manifest.assets.filter( asset => requestedAssetIDs.includes( asset.id ) );
 		const expectedBytes = expectedAssets.reduce( ( total, asset ) => total + asset.bytes, 0 );
 		const expectedRequests = expectedAssets.reduce( ( total, asset ) => total + Math.ceil( asset.bytes / ( 192 * 1024 ) ), 0 );
-		invariant( document.signer === this.manifest.ownerPeerId && grant?.protocol === 'elsemesh.peer-asset-grant/1' && grant.worldId === this.worldId && /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) && grant.requesterKeyFingerprint === requesterKeyFingerprint && grant.servingPeerId === servingPeerId, 'Peer asset grant owner, world, manifest, requester, or serving peer does not match' );
+		invariant( document.signer === this.manifest.ownerPeerId && grant?.protocol === 'elsemesh.peer-asset-grant/1' && grant.worldId === this.worldId && grant.direction === 'download' && /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) && grant.requesterKeyFingerprint === requesterKeyFingerprint && grant.servingPeerId === servingPeerId, 'Peer asset grant owner, world, manifest, requester, direction, or serving peer does not match' );
 		invariant( Array.isArray( grant.assetIds ) && grant.assetIds.length === requestedAssetIDs.length && grant.assetIds.every( ( assetID, index ) => assetID === requestedAssetIDs[ index ] ), 'Peer asset grant does not match the requested asset scope' );
 		invariant( Number.isSafeInteger( grant.issuedAt ) && Number.isSafeInteger( grant.expiresAt ) && grant.issuedAt > 0 && grant.issuedAt <= now + 30 && grant.expiresAt > now && grant.expiresAt <= grant.issuedAt + 120 && grant.expiresAt <= admittedUntil && grant.expiresAt <= servingPeerUntil, 'Peer asset grant is expired or outlives its admission or serving-peer authorization' );
 		invariant( Number.isSafeInteger( grant.maxBytes ) && grant.maxBytes === expectedBytes && Number.isSafeInteger( grant.maxRequests ) && grant.maxRequests === expectedRequests && grant.maxBytes > 0 && grant.maxBytes <= MAX_ASSET_BYTES, 'Peer asset grant transfer limits do not match its asset scope' );
 		return document;
+	}
+
+	async requestPeerAssetUploadGrant( cachePeerId, assetIDs, { signal } = {} ) {
+		await this.#ensureInviteAuthorization( signal );
+		invariant( this.visitorCacheUploadEnabled, 'Visitor cache uploads are not enabled in this browser' );
+		invariant( this.manifest && this.manifest.ownerPeerId === this.nodeId && this.contentCapability && this.contentCapabilityExpiresAt > Date.now(), 'Peer asset uploads require current owner-world admission' );
+		invariant( typeof cachePeerId === 'string' && /^[A-Za-z0-9]{20,256}$/.test( cachePeerId ) && cachePeerId !== this.manifest.ownerPeerId, 'Visitor cache uploads require an authorized non-owner cache peer' );
+		invariant( Array.isArray( assetIDs ) && assetIDs.length > 0 && assetIDs.length <= 8 && assetIDs.every( assetID => typeof assetID === 'string' && /^sha256:[0-9a-f]{64}$/.test( assetID ) ), 'Visitor cache upload requires at most eight manifest assets' );
+		invariant( this.assetSelection?.assets && assetIDs.every( assetID => this.assetSelection.assets.some( item => item.assetId === assetID ) ), 'Visitor cache upload may include only the current worldd selection' );
+		const requestedAssetIDs = [ ...new Set( assetIDs ) ].sort();
+		invariant( requestedAssetIDs.length === assetIDs.length, 'Visitor cache upload asset list contains duplicates' );
+		const expectedAssets = this.manifest.assets.filter( asset => requestedAssetIDs.includes( asset.id ) );
+		const expectedBytes = expectedAssets.reduce( ( total, asset ) => total + asset.bytes, 0 );
+		invariant( expectedAssets.length === requestedAssetIDs.length && expectedBytes > 0 && expectedBytes <= 64 * 1024 * 1024, 'Visitor cache upload exceeds the 64 MiB total limit' );
+		const host = this.manifest.hosts?.find( value => value.peerId === cachePeerId && value.scopes?.includes( 'content-cache' ) );
+		invariant( host && host.expiresAt > Date.now() / 1000, 'Cache peer is not currently authorized to store this world' );
+		const requesterKeyFingerprint = await this.visitorIdentity?.getWorldVisitorKeyFingerprint?.();
+		invariant( typeof requesterKeyFingerprint === 'string' && /^sha256:[0-9a-f]{64}$/.test( requesterKeyFingerprint ), 'Visitor cache upload requires the admitted browser key' );
+		const expectedRequests = expectedAssets.reduce( ( total, asset ) => total + Math.ceil( asset.bytes / ( 192 * 1024 ) ), 0 );
+		const reply = await this.#request( { type: 'peer-assets.upload.grant.get', servingPeerId: cachePeerId, assetIds: requestedAssetIDs }, { signal } );
+		invariant( reply.type === 'peer-assets.granted' && reply.worldId === this.worldId && reply.peerAssetGrant, 'World gateway returned no visitor cache upload grant' );
+		const document = reply.peerAssetGrant;
+		await verifySignedDocument( document, 'elsemesh.peer-asset-grant/1' );
+		const grant = document.payload;
+		const now = Date.now() / 1000;
+		const admittedUntil = Math.floor( this.contentCapabilityExpiresAt / 1000 );
+		invariant( document.signer === this.manifest.ownerPeerId && grant?.protocol === 'elsemesh.peer-asset-grant/1' && grant.worldId === this.worldId && grant.direction === 'upload' && /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) && grant.requesterKeyFingerprint === requesterKeyFingerprint && grant.servingPeerId === cachePeerId, 'Visitor cache upload grant owner, world, manifest, requester, direction, or cache peer does not match' );
+		invariant( Array.isArray( grant.assetIds ) && grant.assetIds.length === requestedAssetIDs.length && grant.assetIds.every( ( assetID, index ) => assetID === requestedAssetIDs[ index ] ), 'Visitor cache upload grant does not match the selected asset scope' );
+		invariant( Number.isSafeInteger( grant.issuedAt ) && Number.isSafeInteger( grant.expiresAt ) && grant.issuedAt > 0 && grant.issuedAt <= now + 30 && grant.expiresAt > now && grant.expiresAt <= grant.issuedAt + 120 && grant.expiresAt <= admittedUntil && grant.expiresAt <= host.expiresAt, 'Visitor cache upload grant is expired or outlives its admission or cache-peer authorization' );
+		invariant( grant.maxBytes === expectedBytes && grant.maxRequests === expectedRequests && grant.maxBytes <= 64 * 1024 * 1024, 'Visitor cache upload grant exceeds its selected byte/request budget' );
+		return document;
+	}
+
+	setVisitorCacheUploadEnabled( enabled ) {
+		this.visitorCacheUploadEnabled = enabled === true && ! this.peerAssetTransfer;
+		if ( this.visitorCacheUploadEnabled && ! this.visitorCacheVisibilityHandler && globalThis.document?.addEventListener ) {
+			this.visitorCacheVisibilityHandler = () => {
+				if ( globalThis.document.visibilityState === 'hidden' ) {
+					for ( const controller of this.assetUploads.values() ) controller.abort( new DOMException( 'Visitor cache upload paused while the browser is in the background', 'AbortError' ) );
+				} else void this.#drainVisitorCacheUploads();
+			};
+			globalThis.document.addEventListener( 'visibilitychange', this.visitorCacheVisibilityHandler );
+		} else if ( ! this.visitorCacheUploadEnabled && this.visitorCacheVisibilityHandler ) {
+			globalThis.document.removeEventListener( 'visibilitychange', this.visitorCacheVisibilityHandler );
+			this.visitorCacheVisibilityHandler = null;
+		}
+		if ( ! this.visitorCacheUploadEnabled ) {
+			this.pendingVisitorCacheUploads.clear();
+			for ( const controller of this.assetUploads.values() ) controller.abort( new DOMException( 'Visitor cache sharing was disabled', 'AbortError' ) );
+			return false;
+		}
+		for ( const item of this.assetSelection?.assets || [] ) {
+			const bytes = this.assets.get( item.assetId, worldAssetImportanceRank( item.importance ) );
+			if ( bytes ) this.#queueVisitorCacheUpload( item.assetId, bytes );
+		}
+		return true;
+	}
+
+	#queueVisitorCacheUpload( assetID, bytes ) {
+		if ( ! this.visitorCacheUploadEnabled || this.peerAssetTransfer || globalThis.document?.visibilityState === 'hidden' || ! this.visitorIdentity?.createPeerAssetProof || ! this.contentCapability || ! this.manifest?.hosts?.some( host => host.scopes?.includes( 'content-cache' ) && host.peerId !== this.manifest.ownerPeerId && host.expiresAt > Date.now() / 1000 ) ) return;
+		if ( ! this.assetSelection?.assets.some( item => item.assetId === assetID ) || !( bytes instanceof Uint8Array ) || bytes.byteLength < 1 || bytes.byteLength > 64 * 1024 * 1024 ) return;
+		const connection = globalThis.navigator?.connection;
+		if ( connection?.saveData || connection?.type === 'cellular' || [ 'slow-2g', '2g' ].includes( connection?.effectiveType ) ) return;
+		if ( this.completedVisitorCacheUploads.has( assetID ) || this.pendingVisitorCacheUploads.has( assetID ) || this.assetUploads.has( assetID ) ) return;
+		if ( this.visitorCacheUploadBytes + bytes.byteLength > 64 * 1024 * 1024 ) return;
+		this.visitorCacheUploadBytes += bytes.byteLength;
+		this.pendingVisitorCacheUploads.set( assetID, bytes );
+		void this.#drainVisitorCacheUploads();
+	}
+
+	async #drainVisitorCacheUploads() {
+		if ( this.visitorCacheUploadRunning || ! this.visitorCacheUploadEnabled || globalThis.document?.visibilityState === 'hidden' ) return;
+		this.visitorCacheUploadRunning = true;
+		try {
+			while ( this.visitorCacheUploadEnabled && globalThis.document?.visibilityState !== 'hidden' && this.assetDownloads.size === 0 && this.pendingVisitorCacheUploads.size ) {
+				const [ assetID, bytes ] = this.pendingVisitorCacheUploads.entries().next().value;
+				this.pendingVisitorCacheUploads.delete( assetID );
+				if ( ! this.assetSelection?.assets.some( item => item.assetId === assetID ) ) continue;
+				const controller = new AbortController();
+				this.assetUploads.set( assetID, controller );
+				try {
+					if ( await this.#uploadVisitorAssetToCache( assetID, bytes, controller.signal ) ) this.completedVisitorCacheUploads.add( assetID );
+				}
+				catch ( error ) { if ( error?.name !== 'AbortError' ) this.connectionDiagnostics.recordTransferFailure( 'peer', error ); }
+				finally { if ( this.assetUploads.get( assetID ) === controller ) this.assetUploads.delete( assetID ); }
+			}
+		} finally {
+			this.visitorCacheUploadRunning = false;
+			if ( this.visitorCacheUploadEnabled && globalThis.document?.visibilityState !== 'hidden' && this.assetDownloads.size === 0 && this.pendingVisitorCacheUploads.size ) queueMicrotask( () => void this.#drainVisitorCacheUploads() );
+		}
+	}
+
+	async #uploadVisitorAssetToCache( assetID, bytes, signal ) {
+		const asset = this.manifest?.assets?.find( entry => entry.id === assetID );
+		if ( ! asset || asset.bytes !== bytes.byteLength || ! this.assetSelection?.assets.some( item => item.assetId === assetID ) ) return;
+		const digest = hex( await crypto.subtle.digest( 'SHA-256', bytes ) );
+		if ( `sha256:${digest}` !== assetID ) return;
+		const peerIDs = ( this.manifest.hosts || [] ).filter( host => host.scopes?.includes( 'content-cache' ) && host.peerId !== this.manifest.ownerPeerId && host.expiresAt > Date.now() / 1000 ).map( host => host.peerId ).sort().slice( 0, 4 );
+		for ( const cachePeerId of peerIDs ) {
+			throwIfAborted( signal );
+			let peer;
+			try {
+				const grantDocument = await this.requestPeerAssetUploadGrant( cachePeerId, [ assetID ], { signal } );
+				peer = new WorldConnector( {
+					worldId: this.worldId, nodeId: cachePeerId, gateway: this.gateway,
+					zeroTierNetworkId: this.zeroTierNetworkId, zeroTierGateway: this.zeroTierGateway,
+					gatewayDataPolicy: 'control-only', chunkBytes: 192 * 1024,
+					visitorIdentity: this.visitorIdentity, peerAssetTransfer: true,
+					connectionDiagnostics: this.connectionDiagnostics,
+				} );
+				peer.manifest = this.manifest;
+				const challenge = await peer.#request( { type: 'peer-assets.challenge.get' }, { signal, directOnly: true } );
+				invariant( challenge.type === 'peer-assets.challenge' && challenge.worldId === this.worldId && /^[0-9a-f]{32}$/.test( challenge.peerAssetChallengeId || '' ) && typeof challenge.peerAssetNonce === 'string', 'Cache peer returned an invalid browser-key challenge' );
+				const proof = await this.visitorIdentity.createPeerAssetProof( this.worldId, grantDocument.payload, challenge );
+				const authorization = await peer.#request( { type: 'peer-assets.authorize', peerAssetGrant: grantDocument, ...proof }, { signal, directOnly: true } );
+				invariant( authorization.type === 'peer-assets.authorized' && authorization.worldId === this.worldId, 'Cache peer rejected the visitor upload grant or browser-key proof' );
+				for ( let offset = 0; offset < bytes.byteLength; offset += 192 * 1024 ) {
+					throwIfAborted( signal );
+					const chunk = bytes.subarray( offset, Math.min( bytes.byteLength, offset + 192 * 1024 ) );
+					const reply = await peer.#request( { type: 'peer-assets.asset.put', assetId: assetID, offset, length: chunk.byteLength, total: bytes.byteLength, chunk: encodeBase64( chunk ) }, { signal, directOnly: true } );
+					if ( reply.type === 'peer-assets.asset.stored' ) {
+						invariant( reply.worldId === this.worldId && reply.assetId === assetID && reply.total === bytes.byteLength, 'Cache peer acknowledged a different visitor asset' );
+						return true;
+					}
+					invariant( reply.type === 'peer-assets.asset.received' && reply.worldId === this.worldId && reply.assetId === assetID && reply.total === bytes.byteLength && reply.offset === offset + chunk.byteLength, 'Cache peer returned an invalid visitor upload acknowledgement' );
+				}
+				return true;
+			} catch ( error ) {
+				if ( signal?.aborted ) throw signal.reason || error;
+				if ( error?.code === 'visitor_cache_uploads_disabled' ) return;
+			} finally {
+				peer?.close();
+			}
+		}
+		return false;
 	}
 
 	async getPeerAssetCandidates( assetIDs, { signal } = {} ) {
@@ -850,17 +997,23 @@ export class WorldConnector {
 		invariant( Number.isSafeInteger( asset.bytes ) && asset.bytes >= 0 && asset.bytes <= MAX_ASSET_BYTES, 'Asset size is outside the supported range' );
 		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
 		const cached = this.assets.get( assetId, cachePriorityRank );
-		if ( cached ) return cached;
+		if ( cached ) {
+			this.#queueVisitorCacheUpload( assetId, cached );
+			return cached;
+		}
 		if ( this.assetSelection && ! this.assetSelection.assets.some( item => item.assetId === assetId ) ) throw new Error( 'World asset is outside the current worldd selection' );
 		let pending = this.assetDownloads.get( assetId );
 		if ( ! pending || pending.controller.signal.aborted ) {
+			for ( const controller of this.assetUploads.values() ) controller.abort( new DOMException( 'Selected world data takes priority over background cache upload', 'AbortError' ) );
 			pending = { controller: new AbortController(), waiters: 0, settled: false };
 			pending.promise = this.#downloadAsset( assetId, asset, pending.controller.signal ).then( ( bytes ) => {
 				this.assets.set( assetId, bytes, this.#assetCachePriorityRank( assetId ) );
+				this.#queueVisitorCacheUpload( assetId, bytes );
 				pending.settled = true;
 				return bytes;
 			}, ( error ) => { pending.settled = true; throw error; } ).finally( () => {
 				if ( this.assetDownloads.get( assetId ) === pending ) this.assetDownloads.delete( assetId );
+				if ( this.visitorCacheUploadEnabled ) queueMicrotask( () => void this.#drainVisitorCacheUploads() );
 			} );
 			this.assetDownloads.set( assetId, pending );
 		}
@@ -1049,6 +1202,7 @@ export class WorldConnector {
 			chunkBytes: this.chunkBytes,
 			visitorIdentity: this.visitorIdentity,
 			loadWorldProviders: this.loadWorldProviders,
+			visitorCacheUploadEnabled: this.visitorCacheUploadEnabled,
 		} );
 		try {
 			await destination.authorizePortalAdmission( portalGrant, { signal } );
@@ -1285,7 +1439,7 @@ export class WorldConnector {
 
 	async #request( message, { signal, directOnly = false } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
-		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get', 'peer-assets.candidates.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
+		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get', 'peer-assets.upload.grant.get', 'peer-assets.candidates.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );
@@ -1568,6 +1722,12 @@ export class WorldConnector {
 	}
 
 	close() {
+		this.pendingVisitorCacheUploads.clear();
+		for ( const controller of this.assetUploads.values() ) controller.abort( new DOMException( 'World connector closed', 'AbortError' ) );
+		if ( this.visitorCacheVisibilityHandler ) {
+			globalThis.document?.removeEventListener( 'visibilitychange', this.visitorCacheVisibilityHandler );
+			this.visitorCacheVisibilityHandler = null;
+		}
 		this.#closeRTC( new Error( 'World connector closed' ) );
 		this.contentCapability = '';
 		this.contentCapabilityExpiresAt = 0;
@@ -2000,6 +2160,12 @@ function decodeBase64( value ) {
 	const normalized = value.replace( /-/g, '+' ).replace( /_/g, '/' );
 	const binary = atob( normalized + '='.repeat( ( 4 - normalized.length % 4 ) % 4 ) );
 	return Uint8Array.from( binary, ( char ) => char.charCodeAt( 0 ) );
+}
+
+function encodeBase64( bytes ) {
+	let binary = '';
+	for ( const byte of bytes ) binary += String.fromCharCode( byte );
+	return btoa( binary );
 }
 
 function concatenate( parts, length ) {

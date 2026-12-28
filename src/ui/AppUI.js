@@ -14,6 +14,27 @@ const SEA = {
 	Storm: { wind: 20, fetch: 900, chop: 1.2, swell: 1.0, surf: 0.9, period: 12, whitecaps: 1 },
 };
 
+export function addPeerAssetSharingControls( app, ui ) {
+
+	const worldTab = ui.addTab( 'world', 'World', 'globe' );
+	worldTab.addInfo( { label: 'Current world', get: () => app.worldConnector?.manifest?.title || 'Built-in island' } );
+	const peerSharing = worldTab.addFolder( 'Peer asset sharing', { icon: 'share', open: false } );
+	peerSharing.addInfo( { label: 'Scope', get: () => 'Shares selected, verified assets only with cache nodes authorized by each world owner. Direct WebRTC; up to 64 MiB per browser session.' } );
+	peerSharing.addToggle( {
+		label: 'Share downloaded assets', object: app.settings, key: 'shareWorldAssets',
+		tooltip: 'Off by default. Worldd must also allow visitor uploads. Data Saver and cellular connections are skipped.',
+		onChange: enabled => {
+			try { localStorage.setItem( 'elsemesh.share-world-assets', enabled ? 'enabled' : 'disabled' ); } catch {}
+			const connectors = new Set( [ app.worldConnector, app.worldPresence?.connector ] );
+			for ( const value of app.remoteWorlds?.values?.() || [] ) connectors.add( value.connector );
+			for ( const connector of connectors ) connector?.setVisitorCacheUploadEnabled?.( enabled );
+			ui.toast( enabled ? 'Asset sharing enabled for worlds that allow it' : 'Asset sharing disabled' );
+		},
+	} );
+	return worldTab;
+
+}
+
 export class AppUI {
 
 	constructor( app, ui = new UI() ) {
@@ -98,8 +119,7 @@ export class AppUI {
 		};
 
 		// ---------------------------------------------------------------- World invites
-		const worldTab = ui.addTab( 'world', 'World', 'globe' );
-		worldTab.addInfo( { label: 'Current world', get: () => app.worldConnector?.manifest?.title || 'Built-in island' } );
+		const worldTab = addPeerAssetSharingControls( app, ui );
 		const browserHostState = { instance: null, status: 'Stopped', document: null, gateway: '' };
 		const hosting = worldTab.addFolder( 'Browser hosting', { icon: 'globe', open: false } );
 		hosting.addInfo( { label: 'Status', get: () => browserHostState.status } );

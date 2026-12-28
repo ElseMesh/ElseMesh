@@ -98,65 +98,70 @@ func (s *stringFlags) String() string         { return strings.Join(*s, ",") }
 func (s *stringFlags) Set(value string) error { *s = append(*s, value); return nil }
 
 type daemon struct {
-	ctx                     context.Context
-	host                    host.Host
-	dht                     *dht.IpfsDHT
-	discovery               *routing.RoutingDiscovery
-	manifest                signedDocument
-	authorityMu             sync.RWMutex
-	authority               *signedDocument
-	authorityChanged        chan struct{}
-	world                   worldManifest
-	key                     crypto.PrivKey
-	assetsDir               string
-	assetSourceDir          string
-	inviteDataDir           string
-	accountdURL             string
-	publicGateway           string
-	publicGatewayDataPolicy string
-	directoryURL            string
-	rendezvous              bool
-	zeroTierNodeID          string
-	zeroTierNetworkID       string
-	zeroTierGateway         string
-	zeroTierUDP             zeroTierUDPPacketProvider
-	allowedBrowserOrigins   map[string]struct{}
-	assetCheckMu            sync.Mutex
-	verifiedAssets          map[string]assetFileStamp
-	assetVerificationLocks  map[string]*sync.Mutex
-	roleStateMu             sync.RWMutex
-	roleState               signedDocument
-	roleStateSerial         uint64
-	roleStatePath           string
-	proposalDir             string
-	proposalMu              sync.Mutex
-	presenceMu              sync.Mutex
-	players                 map[string]playerPresence
-	visitorChallenges       map[string]visitorChallenge
-	inviteContentTokens     map[string]inviteContentToken
-	portalGrantUses         map[string]time.Time
-	doorStates              map[string]worldDoorState
-	browserHostsMu          sync.RWMutex
-	browserHosts            map[string]*browserHostSession
-	gatewayLimitInit        sync.Once
-	gatewayLimits           *gatewayLimitState
-	webrtcSTUNServers       []string
-	webrtcInterfaces        []string
-	webrtcNAT1To1IPs        []string
-	webrtcUDPPortMin        uint16
-	webrtcUDPPortMax        uint16
-	webrtcUPnP              bool
-	webrtcMu                sync.Mutex
-	webrtcSessions          map[string]*worldRTCSession
-	peerAssetGrantUsageMu   sync.Mutex
-	peerAssetGrantUsage     map[[32]byte]*peerAssetGrantUsage
-	webrtcInitMu            sync.Mutex
-	webrtcAPI               *webrtc.API
-	webrtcUDPMux            io.Closer
-	webrtcUDPAddr           string
-	webrtcUPnPLease         *webrtcUPnPLeaseManager
-	rendezvousDialer        *websocket.Dialer
-	regionProvider          *regionProviderGateway
+	ctx                      context.Context
+	host                     host.Host
+	dht                      *dht.IpfsDHT
+	discovery                *routing.RoutingDiscovery
+	manifest                 signedDocument
+	authorityMu              sync.RWMutex
+	authority                *signedDocument
+	authorityChanged         chan struct{}
+	world                    worldManifest
+	key                      crypto.PrivKey
+	assetsDir                string
+	assetSourceDir           string
+	inviteDataDir            string
+	accountdURL              string
+	publicGateway            string
+	publicGatewayDataPolicy  string
+	allowVisitorCacheUploads bool
+	directoryURL             string
+	rendezvous               bool
+	zeroTierNodeID           string
+	zeroTierNetworkID        string
+	zeroTierGateway          string
+	zeroTierUDP              zeroTierUDPPacketProvider
+	allowedBrowserOrigins    map[string]struct{}
+	assetCheckMu             sync.Mutex
+	verifiedAssets           map[string]assetFileStamp
+	assetVerificationLocks   map[string]*sync.Mutex
+	roleStateMu              sync.RWMutex
+	roleState                signedDocument
+	roleStateSerial          uint64
+	roleStatePath            string
+	proposalDir              string
+	proposalMu               sync.Mutex
+	presenceMu               sync.Mutex
+	players                  map[string]playerPresence
+	visitorChallenges        map[string]visitorChallenge
+	inviteContentTokens      map[string]inviteContentToken
+	portalGrantUses          map[string]time.Time
+	doorStates               map[string]worldDoorState
+	browserHostsMu           sync.RWMutex
+	browserHosts             map[string]*browserHostSession
+	gatewayLimitInit         sync.Once
+	gatewayLimits            *gatewayLimitState
+	webrtcSTUNServers        []string
+	webrtcInterfaces         []string
+	webrtcNAT1To1IPs         []string
+	webrtcUDPPortMin         uint16
+	webrtcUDPPortMax         uint16
+	webrtcUPnP               bool
+	webrtcMu                 sync.Mutex
+	webrtcSessions           map[string]*worldRTCSession
+	peerAssetGrantUsageMu    sync.Mutex
+	peerAssetGrantUsage      map[[32]byte]*peerAssetGrantUsage
+	peerAssetUploadMu        sync.Mutex
+	peerAssetUploadsActive   int
+	peerAssetUploadBudgetsMu sync.Mutex
+	peerAssetUploadBudgets   map[string]*peerAssetUploadBudget
+	webrtcInitMu             sync.Mutex
+	webrtcAPI                *webrtc.API
+	webrtcUDPMux             io.Closer
+	webrtcUDPAddr            string
+	webrtcUPnPLease          *webrtcUPnPLeaseManager
+	rendezvousDialer         *websocket.Dialer
+	regionProvider           *regionProviderGateway
 }
 
 func main() {
@@ -253,6 +258,7 @@ func run() error {
 	flag.Var(&zeroTierBlacklistInterfaces, "zerotier-blacklist-interface", "interface name prefix that libzt must not use for physical paths (repeatable)")
 	cacheSyncInterval := flag.Duration("cache-sync-interval", 5*time.Minute, "how often to retry missing owner-authorized cached assets")
 	roleStateSyncInterval := flag.Duration("role-state-sync-interval", time.Minute, "how often to sync owner-signed role revocations")
+	allowVisitorCacheUploads := flag.Bool("allow-visitor-cache-uploads", false, "allow admitted visitors to seed selected assets into owner-authorized cache peers")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] [world-directory]\n\n", os.Args[0])
 		fmt.Fprintln(flag.CommandLine.Output(), "Pass a world content directory containing world-source.json and assets/ to serve it directly.")
@@ -933,7 +939,7 @@ func run() error {
 	if err := validateWebRTCPortRange(*webrtcUDPPortMin, *webrtcUDPPortMax); err != nil {
 		return err
 	}
-	d := &daemon{ctx: ctx, host: p2pHost, dht: router, discovery: routing.NewRoutingDiscovery(router), manifest: manifest, world: world, key: key, assetsDir: filepath.Join(*dataDir, "assets"), assetSourceDir: assetSourceDir, inviteDataDir: *dataDir, accountdURL: validatedAccountdURL, proposalDir: filepath.Join(*dataDir, "proposals"), publicGateway: *publicGateway, publicGatewayDataPolicy: *publicGatewayDataPolicy, directoryURL: *directoryURL, rendezvous: *rendezvous, zeroTierNetworkID: *zeroTierNetwork, zeroTierUDP: zeroTier, allowedBrowserOrigins: allowedBrowserOrigins, regionProvider: regionProvider, authorityChanged: make(chan struct{}), verifiedAssets: make(map[string]assetFileStamp), roleStatePath: roleRevocationStatePath(*dataDir, world.WorldID), webrtcSTUNServers: append([]string(nil), webrtcSTUNServers...), webrtcInterfaces: append([]string(nil), webrtcInterfaces...), webrtcNAT1To1IPs: append([]string(nil), webrtcNAT1To1IPs...), webrtcUDPPortMin: uint16(*webrtcUDPPortMin), webrtcUDPPortMax: uint16(*webrtcUDPPortMax), webrtcUPnP: *webrtcUPnP, webrtcSessions: make(map[string]*worldRTCSession)}
+	d := &daemon{ctx: ctx, host: p2pHost, dht: router, discovery: routing.NewRoutingDiscovery(router), manifest: manifest, world: world, key: key, assetsDir: filepath.Join(*dataDir, "assets"), assetSourceDir: assetSourceDir, inviteDataDir: *dataDir, accountdURL: validatedAccountdURL, proposalDir: filepath.Join(*dataDir, "proposals"), publicGateway: *publicGateway, publicGatewayDataPolicy: *publicGatewayDataPolicy, allowVisitorCacheUploads: *allowVisitorCacheUploads, directoryURL: *directoryURL, rendezvous: *rendezvous, zeroTierNetworkID: *zeroTierNetwork, zeroTierUDP: zeroTier, allowedBrowserOrigins: allowedBrowserOrigins, regionProvider: regionProvider, authorityChanged: make(chan struct{}), verifiedAssets: make(map[string]assetFileStamp), roleStatePath: roleRevocationStatePath(*dataDir, world.WorldID), webrtcSTUNServers: append([]string(nil), webrtcSTUNServers...), webrtcInterfaces: append([]string(nil), webrtcInterfaces...), webrtcNAT1To1IPs: append([]string(nil), webrtcNAT1To1IPs...), webrtcUDPPortMin: uint16(*webrtcUDPPortMin), webrtcUDPPortMax: uint16(*webrtcUDPPortMax), webrtcUPnP: *webrtcUPnP, webrtcSessions: make(map[string]*worldRTCSession)}
 	defer d.closeWebRTCTransport()
 	if d.rendezvous {
 		if _, err := d.sharedWebRTCAPI(); err != nil {
@@ -968,6 +974,9 @@ func run() error {
 	}
 	if err := os.MkdirAll(d.assetsDir, 0700); err != nil {
 		return err
+	}
+	if err := removeStalePeerAssetUploads(d.assetsDir); err != nil {
+		return fmt.Errorf("remove stale peer asset uploads: %w", err)
 	}
 	if err := prepareProposalInbox(d.proposalDir); err != nil {
 		return err
@@ -2036,6 +2045,8 @@ type gatewayMessage struct {
 	Candidate                   *webrtc.ICECandidateInit `json:"candidate,omitempty"`
 	Offset                      int64                    `json:"offset,omitempty"`
 	Length                      int64                    `json:"length,omitempty"`
+	Total                       int64                    `json:"total,omitempty"`
+	Chunk                       string                   `json:"chunk,omitempty"`
 	RegionMethod                string                   `json:"regionMethod,omitempty"`
 	RegionPath                  string                   `json:"regionPath,omitempty"`
 	RegionQuery                 string                   `json:"regionQuery,omitempty"`
@@ -2353,6 +2364,8 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		return d.assetChunk(request)
 	case "peer-assets.grant.get":
 		return d.issuePeerAssetGrant(request, time.Now())
+	case "peer-assets.upload.grant.get":
+		return d.issuePeerAssetUploadGrant(request, time.Now())
 	case "peer-assets.candidates.get":
 		return d.peerAssetCandidates(request, time.Now())
 	case "peer-assets.availability.get":

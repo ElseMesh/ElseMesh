@@ -28,6 +28,13 @@ const (
 	peerAssetCandidateProbeLimit   = 16
 	peerAssetCandidateProbeTimeout = time.Second
 	peerAssetGrantMaxBytes         = maxAssetBytes
+	peerAssetUploadMaxAssets       = 8
+	peerAssetUploadMaxBytes        = 64 << 20
+)
+
+const (
+	peerAssetTransferDownload = "download"
+	peerAssetTransferUpload   = "upload"
 )
 
 // peerAssetCandidates returns a bounded snapshot of currently connected,
@@ -173,6 +180,7 @@ type peerAssetGrant struct {
 	ManifestDigest          string   `json:"manifestDigest"`
 	RequesterKeyFingerprint string   `json:"requesterKeyFingerprint"`
 	ServingPeerID           string   `json:"servingPeerId"`
+	Direction               string   `json:"direction"`
 	AssetIDs                []string `json:"assetIds"`
 	MaxBytes                int64    `json:"maxBytes"`
 	MaxRequests             uint32   `json:"maxRequests"`
@@ -212,12 +220,75 @@ func (d *daemon) issuePeerAssetGrant(request gatewayMessage, now time.Time) (pee
 	return peerResponse{Type: "peer-assets.granted", WorldID: d.world.WorldID, RequestID: request.RequestID, PeerAssetGrant: &document}, nil
 }
 
+// issuePeerAssetUploadGrant lets an admitted visitor seed selected immutable
+// bytes into a different owner-authorized daemon cache. Uploads require an
+// explicit worldd operator flag and remain bound to the browser key, manifest,
+// cache peer, selected assets, and the visitor's admission lifetime.
+func (d *daemon) issuePeerAssetUploadGrant(request gatewayMessage, now time.Time) (peerResponse, error) {
+	if !d.allowVisitorCacheUploads {
+		return peerResponse{}, errors.New("visitor_cache_uploads_disabled")
+	}
+	if request.presenceKey == "" || !d.contentRequestAuthorized(request, now) {
+		return peerResponse{}, errors.New("invite_auth_required")
+	}
+	if len(request.AssetIDs) == 0 || len(request.AssetIDs) > peerAssetUploadMaxAssets || request.ServingPeerID == "" || request.ServingPeerID == d.world.OwnerPeerID {
+		return peerResponse{}, errors.New("peer_asset_upload_grant_request_invalid")
+	}
+	requesterFingerprint, _, _ := d.inviteAdmissionIdentity(request.ContentCapability, request.presenceKey, now)
+	if !validVisitorFingerprint(requesterFingerprint) {
+		return peerResponse{}, errors.New("peer_asset_upload_requires_admitted_browser_key")
+	}
+	for _, assetID := range request.AssetIDs {
+		selectionConfigured, selected := d.inviteContentAssetSelection(request.ContentCapability, request.presenceKey, assetID)
+		if !selectionConfigured || !selected {
+			return peerResponse{}, errors.New("peer_asset_not_selected")
+		}
+	}
+	admissionExpiresAt, authorized := d.inviteContentCapabilityExpiry(request.ContentCapability, request.presenceKey, now)
+	if !authorized {
+		return peerResponse{}, errors.New("invite_auth_required")
+	}
+	document, err := createPeerAssetUploadGrant(d.manifest, d.key, requesterFingerprint, request.ServingPeerID, request.AssetIDs, admissionExpiresAt, now)
+	if err != nil {
+		return peerResponse{}, fmt.Errorf("peer asset upload grant denied: %w", err)
+	}
+	if err := d.reservePeerAssetUploadBudget(request.presenceKey, request.ServingPeerID, request.AssetIDs, admissionExpiresAt, now); err != nil {
+		return peerResponse{}, err
+	}
+	return peerResponse{Type: "peer-assets.granted", WorldID: d.world.WorldID, RequestID: request.RequestID, PeerAssetGrant: &document}, nil
+}
+
 // createPeerAssetGrant binds selected immutable assets to one browser key and
 // one owner-authorized cache peer. The grant cannot outlive either the visitor
 // admission or the cache peer's manifest grant.
 func createPeerAssetGrant(manifestDocument signedDocument, ownerKey crypto.PrivKey, requesterFingerprint, servingPeerID string, assetIDs []string, admissionExpiresAt, now time.Time) (signedDocument, error) {
+	return createPeerAssetTransferGrant(manifestDocument, ownerKey, requesterFingerprint, servingPeerID, peerAssetTransferDownload, assetIDs, admissionExpiresAt, now)
+}
+
+func createPeerAssetUploadGrant(manifestDocument signedDocument, ownerKey crypto.PrivKey, requesterFingerprint, cachePeerID string, assetIDs []string, admissionExpiresAt, now time.Time) (signedDocument, error) {
+	if len(assetIDs) == 0 || len(assetIDs) > peerAssetUploadMaxAssets {
+		return signedDocument{}, errors.New("visitor cache upload requires at most eight selected assets")
+	}
+	document, err := createPeerAssetTransferGrant(manifestDocument, ownerKey, requesterFingerprint, cachePeerID, peerAssetTransferUpload, assetIDs, admissionExpiresAt, now)
+	if err != nil {
+		return signedDocument{}, err
+	}
+	var grant peerAssetGrant
+	if err := decodeStrictPayload(document.Payload, &grant); err != nil {
+		return signedDocument{}, err
+	}
+	if grant.MaxBytes > peerAssetUploadMaxBytes {
+		return signedDocument{}, errors.New("visitor cache upload exceeds the 64 MiB grant limit")
+	}
+	return document, nil
+}
+
+func createPeerAssetTransferGrant(manifestDocument signedDocument, ownerKey crypto.PrivKey, requesterFingerprint, servingPeerID, direction string, assetIDs []string, admissionExpiresAt, now time.Time) (signedDocument, error) {
 	if ownerKey == nil || !keyFingerprintPattern.MatchString(requesterFingerprint) || len(assetIDs) == 0 || len(assetIDs) > peerAssetGrantMaxAssets {
 		return signedDocument{}, errors.New("invalid peer asset grant requester or asset selection")
+	}
+	if direction != peerAssetTransferDownload && direction != peerAssetTransferUpload {
+		return signedDocument{}, errors.New("invalid peer asset transfer direction")
 	}
 	ownerPeerID, err := peerIDForKey(ownerKey.GetPublic())
 	if err != nil {
@@ -241,6 +312,14 @@ func createPeerAssetGrant(manifestDocument signedDocument, ownerKey crypto.PrivK
 	if err != nil {
 		return signedDocument{}, err
 	}
+	if direction == peerAssetTransferUpload {
+		if servingPeerID == manifest.OwnerPeerID {
+			return signedDocument{}, errors.New("visitor assets may be uploaded only to an authorized cache peer")
+		}
+		if len(selected) > peerAssetUploadMaxAssets || totalBytes > peerAssetUploadMaxBytes {
+			return signedDocument{}, errors.New("visitor cache upload exceeds its asset or byte limit")
+		}
+	}
 	if !admissionExpiresAt.After(now) {
 		return signedDocument{}, errors.New("peer asset grant admission has expired")
 	}
@@ -260,6 +339,7 @@ func createPeerAssetGrant(manifestDocument signedDocument, ownerKey crypto.PrivK
 		ManifestDigest:          manifestDigest,
 		RequesterKeyFingerprint: requesterFingerprint,
 		ServingPeerID:           servingPeerID,
+		Direction:               direction,
 		AssetIDs:                selected,
 		MaxBytes:                totalBytes,
 		MaxRequests:             maxRequests,
@@ -303,6 +383,9 @@ func validatePeerAssetGrantDocument(document, manifestDocument signedDocument, r
 	if !keyFingerprintPattern.MatchString(requesterFingerprint) || grant.RequesterKeyFingerprint != requesterFingerprint || grant.ServingPeerID != servingPeerID || servingPeerID == "" {
 		return grant, errors.New("peer asset grant requester or serving peer does not match")
 	}
+	if grant.Direction != peerAssetTransferDownload && grant.Direction != peerAssetTransferUpload {
+		return grant, errors.New("peer asset grant direction is invalid")
+	}
 	if !admissionExpiresAt.After(now) || grant.IssuedAt <= 0 || grant.ExpiresAt <= grant.IssuedAt || grant.IssuedAt > now.Add(peerAssetGrantClockSkew).Unix() || grant.ExpiresAt <= now.Unix() || grant.ExpiresAt-grant.IssuedAt > int64(peerAssetGrantMaxLifetime/time.Second) || grant.ExpiresAt > admissionExpiresAt.Unix() || grant.ExpiresAt > now.Add(peerAssetGrantMaxLifetime+peerAssetGrantClockSkew).Unix() {
 		return grant, errors.New("peer asset grant is expired or outlives admission")
 	}
@@ -316,6 +399,9 @@ func validatePeerAssetGrantDocument(document, manifestDocument signedDocument, r
 	}
 	if grant.MaxBytes != totalBytes || grant.MaxRequests != maxRequests || grant.MaxBytes <= 0 || grant.MaxBytes > peerAssetGrantMaxBytes {
 		return grant, errors.New("peer asset grant transfer limits do not match its asset scope")
+	}
+	if grant.Direction == peerAssetTransferUpload && (servingPeerID == manifest.OwnerPeerID || len(grant.AssetIDs) > peerAssetUploadMaxAssets || grant.MaxBytes > peerAssetUploadMaxBytes) {
+		return grant, errors.New("peer asset upload grant exceeds its cache peer, asset, or byte limits")
 	}
 	return grant, nil
 }
@@ -406,7 +492,7 @@ func (d *daemon) authorizePeerAssetSession(session *worldRTCSession, request gat
 }
 
 func peerAssetProofMessage(grant peerAssetGrant, challengeID, nonce string) []byte {
-	return []byte(fmt.Sprintf("elsemesh.peer-asset-proof/1\n%s\n%s\n%s\n%d\n%d\n%s\n%s\n%s", grant.WorldID, grant.ManifestDigest, grant.ServingPeerID, grant.IssuedAt, grant.ExpiresAt, grant.RequesterKeyFingerprint, challengeID, nonce))
+	return []byte(fmt.Sprintf("elsemesh.peer-asset-proof/1\n%s\n%s\n%s\n%s\n%d\n%d\n%s\n%s\n%s", grant.WorldID, grant.ManifestDigest, grant.ServingPeerID, grant.Direction, grant.IssuedAt, grant.ExpiresAt, grant.RequesterKeyFingerprint, challengeID, nonce))
 }
 
 func (d *daemon) servePeerAssetSessionRequest(session *worldRTCSession, request gatewayMessage, now time.Time) (peerResponse, error) {
@@ -415,7 +501,7 @@ func (d *daemon) servePeerAssetSessionRequest(session *worldRTCSession, request 
 	}
 	session.requestMu.Lock()
 	authorization := session.peerAssetAuthorization
-	if authorization == nil || authorization.Grant.ExpiresAt <= now.Unix() || authorization.Grant.WorldID != session.worldID || authorization.Grant.ServingPeerID != d.host.ID().String() {
+	if authorization == nil || authorization.Grant.Direction != peerAssetTransferDownload || authorization.Grant.ExpiresAt <= now.Unix() || authorization.Grant.WorldID != session.worldID || authorization.Grant.ServingPeerID != d.host.ID().String() {
 		session.requestMu.Unlock()
 		return peerResponse{}, errors.New("peer_asset_grant_expired")
 	}

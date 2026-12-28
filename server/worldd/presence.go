@@ -738,7 +738,7 @@ func (d *daemon) presenceCapsulesOverlap(a, b []float64) bool {
 func bindPresenceRequest(message *gatewayMessage, gatewayID, session string) {
 	message.PresenceSession = ""
 	message.presenceKey = ""
-	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "visitor.challenge" || message.Type == "invite.admit" || message.Type == "portal.issue" || message.Type == "portal.admit" || message.Type == "manifest.get" || message.Type == "role-revocations.get" || message.Type == "asset.get" || message.Type == "world.door.set" || message.Type == "region.get" || message.Type == "peer-assets.grant.get" || message.Type == "peer-assets.candidates.get") && presenceSessionPattern.MatchString(session) {
+	if (strings.HasPrefix(message.Type, "presence.") || message.Type == "visitor.challenge" || message.Type == "invite.admit" || message.Type == "portal.issue" || message.Type == "portal.admit" || message.Type == "manifest.get" || message.Type == "role-revocations.get" || message.Type == "asset.get" || message.Type == "world.door.set" || message.Type == "region.get" || message.Type == "peer-assets.grant.get" || message.Type == "peer-assets.upload.grant.get" || message.Type == "peer-assets.candidates.get") && presenceSessionPattern.MatchString(session) {
 		message.PresenceSession = session
 		message.presenceKey = presenceKey(gatewayID, session)
 	}

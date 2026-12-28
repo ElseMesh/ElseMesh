@@ -1,7 +1,7 @@
 import './core/BenchSeed.js';
 import { App } from './App.js';
 import { UI } from './ui/UI.js';
-import { AppUI } from './ui/AppUI.js';
+import { AppUI, addPeerAssetSharingControls } from './ui/AppUI.js';
 import { defaultHomeWorldURL } from './network/WorldLauncher.js';
 import { createWorldInviteRetryURL, worldLinkFromLocation } from './network/WorldConnector.js';
 import { AccountClient, accountConfiguration } from './network/AccountClient.js';
@@ -157,6 +157,7 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 
 	clearAssetRetryParam();
 	reportConnection();
+	if ( app.backend === 'webgl' && ! app.hostedPackageWorld ) addPeerAssetSharingControls( app, ui );
 	if ( app.backend !== 'webgl' && ! app.hostedPackageWorld ) app.ui = new AppUI( app, ui );
 	ui.setLoading( 1, 'Ready' );
 	await ui.hideLoader();

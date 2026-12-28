@@ -120,6 +120,109 @@ func TestPeerAssetGrantBindsManifestRequesterPeerAndAssets(t *testing.T) {
 	}
 }
 
+func TestPeerAssetUploadGrantIsOwnerSignedAndBounded(t *testing.T) {
+	ownerKey := testKey(t)
+	ownerID := peerIDForTest(t, ownerKey.GetPublic())
+	cacheKey := testKey(t)
+	cacheID := peerIDForTest(t, cacheKey.GetPublic())
+	now := time.Now().Truncate(time.Second)
+	assetID := "sha256:" + strings.Repeat("a", 64)
+	manifest := newStarterManifest("Peer upload grant", ownerID)
+	manifest.WorldID = "elsemesh:peer-asset-upload-grant"
+	manifest.Assets = []assetRef{{ID: assetID, Bytes: 4096, Kind: "glb", Priority: "visible"}}
+	manifest.Hosts = []hostingGrant{{PeerID: cacheID, Scopes: []string{"content-cache"}, ExpiresAt: now.Add(time.Hour).Unix(), Epoch: 1}}
+	manifestDocument, err := signDocument(manifestProtocol, manifest, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requester := "sha256:" + strings.Repeat("c", 64)
+	admissionExpiry := now.Add(time.Hour)
+	document, err := createPeerAssetUploadGrant(manifestDocument, ownerKey, requester, cacheID, []string{assetID}, admissionExpiry, now)
+	if err != nil {
+		t.Fatalf("create visitor upload grant: %v", err)
+	}
+	grant, err := validatePeerAssetGrantDocument(document, manifestDocument, requester, cacheID, admissionExpiry, now)
+	if err != nil {
+		t.Fatalf("validate visitor upload grant: %v", err)
+	}
+	if grant.Direction != peerAssetTransferUpload || grant.MaxBytes != 4096 || grant.MaxRequests != 1 {
+		t.Fatalf("visitor upload grant = %+v", grant)
+	}
+	if _, err := createPeerAssetUploadGrant(manifestDocument, ownerKey, requester, ownerID, []string{assetID}, admissionExpiry, now); err == nil {
+		t.Fatal("visitor upload grant targeted the owner instead of a cache peer")
+	}
+
+	oversized := manifest
+	oversized.Assets = []assetRef{{ID: assetID, Bytes: peerAssetUploadMaxBytes + 1, Kind: "glb", Priority: "visible"}}
+	oversizedDocument, err := signDocument(manifestProtocol, oversized, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createPeerAssetUploadGrant(oversizedDocument, ownerKey, requester, cacheID, []string{assetID}, admissionExpiry, now); err == nil {
+		t.Fatal("visitor upload grant exceeded the fixed 64 MiB cap")
+	}
+}
+
+func TestPeerAssetUploadGrantGatewayRequiresOperatorConsentAdmissionAndSelection(t *testing.T) {
+	ownerKey := testKey(t)
+	ownerID := peerIDForTest(t, ownerKey.GetPublic())
+	cacheKey := testKey(t)
+	cacheID := peerIDForTest(t, cacheKey.GetPublic())
+	now := time.Now().Truncate(time.Second)
+	assetA := "sha256:" + strings.Repeat("a", 64)
+	assetB := "sha256:" + strings.Repeat("b", 64)
+	manifest := newStarterManifest("Peer upload gateway", ownerID)
+	manifest.WorldID = "elsemesh:peer-asset-upload-gateway"
+	manifest.Assets = []assetRef{{ID: assetA, Bytes: 1000, Kind: "glb", Priority: "visible"}, {ID: assetB, Bytes: 2000, Kind: "glb", Priority: "nearby"}}
+	manifest.Hosts = []hostingGrant{{PeerID: cacheID, Scopes: []string{"content-cache"}, ExpiresAt: now.Add(time.Hour).Unix(), Epoch: 1}}
+	manifestDocument, err := signDocument(manifestProtocol, manifest, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, tokenHash, err := newContentCapability()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requester := "sha256:" + strings.Repeat("c", 64)
+	admissionExpiry := now.Add(time.Hour)
+	d := &daemon{
+		manifest: manifestDocument,
+		world:    manifest,
+		key:      ownerKey,
+		inviteContentTokens: map[string]inviteContentToken{
+			tokenHash: {
+				PresenceKey: "presence-session", VisitorKeyFingerprint: requester, ExpiresAt: admissionExpiry,
+				AssetSelection: &worldAssetSelectionSnapshot{Version: 1, Assets: []worldAssetSelectionItem{{AssetID: assetA, Importance: "visible"}}},
+			},
+		},
+	}
+	request := gatewayMessage{
+		Type: "peer-assets.upload.grant.get", WorldID: manifest.WorldID, ContentCapability: token,
+		ServingPeerID: cacheID, AssetIDs: []string{assetA}, presenceKey: "presence-session",
+	}
+	if _, err := d.localRequest(request); err == nil || err.Error() != "visitor_cache_uploads_disabled" {
+		t.Fatalf("disabled visitor upload request error = %v", err)
+	}
+	d.allowVisitorCacheUploads = true
+	response, err := d.localRequest(request)
+	if err != nil {
+		t.Fatalf("issue admitted selected visitor upload grant: %v", err)
+	}
+	grant, err := validatePeerAssetGrantDocument(*response.PeerAssetGrant, manifestDocument, requester, cacheID, admissionExpiry, now)
+	if err != nil || grant.Direction != peerAssetTransferUpload {
+		t.Fatalf("gateway visitor upload grant validation = %+v, %v", grant, err)
+	}
+	request.AssetIDs = []string{assetB}
+	if _, err := d.localRequest(request); err == nil {
+		t.Fatal("visitor upload grant included an asset outside the current selection")
+	}
+	request.AssetIDs = []string{assetA}
+	request.ServingPeerID = ownerID
+	if _, err := d.localRequest(request); err == nil {
+		t.Fatal("visitor upload grant targeted the owner worldd instead of a cache peer")
+	}
+}
+
 func TestPeerAssetGrantGatewayRequestUsesAdmissionAndCurrentSelection(t *testing.T) {
 	ownerKey := testKey(t)
 	ownerID := peerIDForTest(t, ownerKey.GetPublic())
