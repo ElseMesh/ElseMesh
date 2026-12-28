@@ -107,8 +107,11 @@ cache `worldd`, prove the bound browser key against a fresh challenge, download
 bounded chunks, and verify complete assets before caching them. Cache peers
 enforce each grant's byte/request budget across resumed WebRTC sessions. The
 local gateway integration exercises cache-node synchronization and owner-served
-browser asset delivery. The browser-to-cache path is wired in source but has
-not yet been verified in a live browser transfer.
+browser asset delivery. The 2026-12-28 headless Chromium gateway test also
+completed a real browser-to-cache WebRTC transfer, rejected a tampered chunk,
+and recovered through the authorized owner. This proves the protocol path in
+an isolated fixture; it does not verify a transfer across independent networks
+or on Flip7.
 
 ## Authorization and revocation
 
