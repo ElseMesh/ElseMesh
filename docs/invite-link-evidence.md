@@ -1183,3 +1183,12 @@ failure in a current Chrome browser. At this check, host ADB listed no devices
 and the configured Flip7 Termux SSH endpoint failed its handshake. The current
 direct invite and rendering check could not be run; this host-side access
 failure does not establish that the phone is offline.
+
+At 2026-12-28 23:39 UTC, the current source-tree `node test/world-launcher.mjs`
+and `node test/world-rendezvous.mjs` checks passed. The retry cases reconstruct
+the original bearer fragment, preserve the embedded private locator and public
+fallback, and keep the secret out of the website query. The routing cases
+verify that a reachable ZeroTier WebSocket serves the manifest without opening
+WebRTC, and that an unreachable private route is tried before the signed
+public gateway and rendezvous fallback. These are isolated fixtures, not a
+live Flip7 invite or rendering result.
