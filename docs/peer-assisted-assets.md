@@ -82,11 +82,16 @@ authorized cache peers in provider results, and browser provider recovery can
 try another signed provider after the selected one fails.
 
 This gives an operator-controlled daemon cache path without using a public
-CDN. It does not depend on visitor upload, does not create a global peer
-index, and does not prove that a browser has downloaded from a cache peer in a
-live multi-node session. The local gateway integration exercises cache-node
-synchronization and admitted browser asset delivery; a browser transfer
-specifically served by the cache node remains to be verified.
+CDN. It does not depend on visitor upload or create a global peer index.
+However, a private browser invite cannot currently use a cache node directly:
+invite claims and content capabilities are local to the owner `worldd`, and
+the cache node has no independently verifiable admission proof from the
+browser. Provider discovery alone does not grant browser access. A scoped,
+owner-signed peer grant and browser-key proof are still needed before the
+cache node can serve selected assets to a browser. The local gateway
+integration exercises cache-node synchronization and owner-served browser
+asset delivery; a browser transfer specifically served by the cache node has
+not been demonstrated.
 
 ## Authorization and revocation
 
@@ -145,11 +150,13 @@ do not depend on private grants.
 6. Verify cache-priority behavior and the complete invite flow on browsers
    both on and off the shared ElseMesh ZeroTier network.
 
-Implementation is **30% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **25% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
-node can synchronize an owner's signed asset over libp2p. Browser visitors do
-not yet exchange cached bytes directly, and a browser transfer from a cache
-provider still needs an end-to-end test. The browser cache, content-hash
-checks, worldd-selected asset queue, and direct WebRTC channel remain the
-foundations for the remaining work.
+node can synchronize an owner's signed asset over libp2p. Because invite
+content capabilities are owner-local, a cache node cannot yet independently
+admit a browser for private asset delivery. Browser visitors also do not yet
+exchange cached bytes directly. Scoped peer grants, browser-key proof, and a
+browser transfer from a cache provider still need implementation and
+end-to-end tests. The browser cache, content-hash checks, worldd-selected
+asset queue, and direct WebRTC channel remain reusable foundations.
