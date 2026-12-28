@@ -758,3 +758,12 @@ No invalid dynamic-region message was observed, but this run does not prove
 admission, world-data delivery, WebRTC data-channel readiness, or gameplay.
 The Chromium process, isolated profile, and local DevTools tunnel were stopped
 and removed afterward. A current-browser Flip7 run remains necessary.
+
+At 2026-12-28 04:34 UTC, worldd revision `599837ea` was installed with invite
+store pruning every five minutes. The full Go server suite passed before
+deployment. Startup pruning left zero expired invite records and retained
+unexpired records. From Pi3, the signed node record still advertised the
+Tailscale Funnel with `world-data`; Funnel health returned HTTP 200 and an
+unauthenticated manifest request returned HTTP 401. The Player 10 Flip7 ticket
+remained present and unexpired. This verifies expiry cleanup and the admission
+gate after deployment, not browser redemption or gameplay.
