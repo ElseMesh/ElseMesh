@@ -859,6 +859,24 @@ From the external server build tree, `go test ./worldd -run
 '^TestPeerAssetGrantBudget' -count=1` passed. The focused tests verify that
 repeated authorization using the same signed grant consumes one daemon-wide
 byte/request budget, that a full table rejects a new unique grant, and that
-expired replay records are pruned before a new grant is admitted. They do not
-exercise browser-to-cache WebRTC or asset-hash verification; those live and
-integration gates remain open.
+expired replay records are pruned before a new grant is admitted. This Go-only
+check does not exercise browser-to-cache WebRTC or asset-hash verification; a
+later browser integration run is recorded below.
+
+## Browser-to-cache WebRTC integration, 2026-12-28
+
+`npm run test:world-gateway` passed from the external build tree. Its headless
+Chromium visitor used an invite, received the owner's current asset selection,
+requested an authorized cache peer, proved possession of a fresh Ed25519
+browser key, and downloaded the fixture over WebRTC. The connector verified
+the asset SHA-256; diagnostics recorded the full fixture size under `peer`
+and zero asset bytes under `worldd`. The test also ran the invite, resolver,
+presence-capacity, and WSS gateway cases. `go test ./worldd -count=1` passed.
+
+The first browser run exposed two server binding defects that were fixed
+before the passing run: peer candidate/grant requests did not receive the
+gateway-owned presence key, and presence updates minted a second capability
+without the invite selection binding. The fixture is isolated on one host and
+uses a localhost Vite origin plus a local world gateway. It does not prove an
+independent Internet route, public gateway behavior, Flip7 behavior, or
+peer-cache transfer across ZeroTier and non-ZeroTier networks.

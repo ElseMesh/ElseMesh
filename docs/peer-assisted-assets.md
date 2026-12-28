@@ -181,10 +181,11 @@ do not depend on private grants.
    browser opens that session, consumes chunks, and verifies complete assets
    before inserting them into its cache; stale requests abort with the active
    asset download.
-5. **60% done:** test wrong-world/manifest, wrong-key, unselected-asset,
+5. **65% done:** test wrong-world/manifest, wrong-key, unselected-asset,
    expired-grant, cache-authorization, aggregate byte/request budget, replay
-   table capacity, and expired-record pruning. Remaining: test downloaded-byte
-   integrity, active revocation behavior, and visitor upload opt-out.
+   table capacity, expired-record pruning, and a successful browser-key-bound
+   cache transfer. Remaining: test tampered-byte rejection, active revocation
+   behavior, and visitor upload opt-out.
 6. **0% done:** measure source selection and bytes across cold-start and
    warm-peer cases; confirm CDN/worldd fallback when peers are missing or
    direct ICE fails.
@@ -198,13 +199,14 @@ IDs. It declares the selected bytes and 192 KiB chunk-request limits. Its
 two-minute maximum lifetime is shortened further by either the visitor's
 admission expiry or the serving peer's `content-cache` grant expiry. Focused
 tests cover the grant bindings and the gateway's admission, current-selection,
-browser-key, and cache-peer checks. The full Go server-module suite also
-passes when run with host network permissions for libp2p/WebRTC tests. The
-grant and candidate request methods have not yet been exercised against a live
-gateway, no peer has consumed a grant, and the browser has not proved
-possession of the bound key to a cache peer.
+browser-key, and cache-peer checks. `go test ./worldd -count=1` passes. The
+headless Chromium `test:world-gateway` integration also passes: an invitee
+requests the selected asset, proves its browser key to the authorized cache
+peer, verifies the returned asset, and records zero asset bytes from the owner
+`worldd`. This is an isolated same-host integration fixture, not an independent
+Internet or Flip7 run.
 
-Implementation is **75% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **82% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -222,7 +224,8 @@ budgets are shared across resumed sessions, that the live replay table is
 capped, and that expired records are pruned before new grants are admitted.
 The dynamic-region `LocalRegionConnector`
 uses the same owner transport for manifest-selected immutable assets and keeps
-its normal CDN and authorized-provider paths as fallback. No live browser-to-
-cache transfer has yet been exercised. Browser visitors do not yet upload
-cached bytes for other visitors; revocation under active transfer, cache
-priority, and cold/warm measurements also remain open.
+its normal CDN and authorized-provider paths as fallback. The isolated
+headless Chromium e2e now verifies the browser-to-cache path through a real
+WebRTC connection and confirms the owner served no asset bytes. Browser
+visitors do not yet upload cached bytes for other visitors; revocation under
+active transfer, cache priority, and cold/warm measurements also remain open.
