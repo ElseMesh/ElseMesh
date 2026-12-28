@@ -190,9 +190,12 @@ do not depend on private grants.
    cache transfer. Headless Chromium also rejects one altered cache-peer chunk
    and recovers through the authorized owner. Remaining: test active revocation
    behavior and visitor upload opt-out.
-6. **0% done:** measure source selection and bytes across cold-start and
-   warm-peer cases; confirm CDN/worldd fallback when peers are missing or
-   direct ICE fails.
+6. **65% done:** the headless Chromium fixture measures source and payload
+   bytes for a cold browser with a warm cache peer, a tampered peer response,
+   and no online cache peer. It verifies worldd fallback when no peer is
+   available. Remaining: cover direct ICE failure and verify the configured
+   CDN/worldd source choice in that case, then measure over independent
+   networks.
 7. **0% done:** verify cache-priority behavior and the complete invite flow on
    browsers both on and off the shared ElseMesh ZeroTier network.
 
@@ -233,6 +236,8 @@ uses the same owner transport for manifest-selected immutable assets and keeps
 its normal CDN and authorized-provider paths as fallback. The isolated
 headless Chromium e2e now verifies the browser-to-cache path through a real
 WebRTC connection, rejects a tampered chunk, and confirms authorized owner
-fallback. Browser visitors do not yet upload cached bytes for other visitors;
-revocation under active transfer, cache priority, and cold/warm measurements
-also remain open.
+fallback. It also confirms an empty peer candidate list produces zero peer
+bytes and a complete authorized-owner download. Browser visitors do not yet
+upload cached bytes for other visitors; revocation under active transfer,
+cache priority, direct-ICE-failure behavior, and measurements across
+independent networks remain open.

@@ -986,3 +986,13 @@ probe and falls through to the signed public provider. The help-model test
 returns ZeroTier onboarding only after a relevant direct/public path failure
 and only with a valid shared-network ID. This is mocked route/UI-model
 coverage, not a live Flip7 fallback test.
+
+At 2026-12-28 16:16 UTC, `npm run test:world-gateway` passed from the external
+build tree after syncing the committed test files. Headless Chromium measured
+three asset-source cases: a cold browser received the complete fixture from a
+warm cache peer with zero owner-worldd asset bytes; a tampered peer chunk was
+rejected and the owner supplied the complete asset; and with the only cache
+peer stopped, worldd returned no candidates and the browser received zero peer
+bytes before downloading the complete asset from the owner. This is isolated
+same-host evidence; direct-ICE failure, CDN fallback, independent-network
+performance, and Flip7 remain unverified.
