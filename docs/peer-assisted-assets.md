@@ -181,11 +181,12 @@ do not depend on private grants.
    browser opens that session, consumes chunks, and verifies complete assets
    before inserting them into its cache; stale requests abort with the active
    asset download.
-5. **65% done:** test wrong-world/manifest, wrong-key, unselected-asset,
+5. **85% done:** test wrong-world/manifest, wrong-key, unselected-asset,
    expired-grant, cache-authorization, aggregate byte/request budget, replay
    table capacity, expired-record pruning, and a successful browser-key-bound
-   cache transfer. Remaining: test tampered-byte rejection, active revocation
-   behavior, and visitor upload opt-out.
+   cache transfer. Headless Chromium also rejects one altered cache-peer chunk
+   and recovers through the authorized owner. Remaining: test active revocation
+   behavior and visitor upload opt-out.
 6. **0% done:** measure source selection and bytes across cold-start and
    warm-peer cases; confirm CDN/worldd fallback when peers are missing or
    direct ICE fails.
@@ -203,10 +204,12 @@ browser-key, and cache-peer checks. `go test ./worldd -count=1` passes. The
 headless Chromium `test:world-gateway` integration also passes: an invitee
 requests the selected asset, proves its browser key to the authorized cache
 peer, verifies the returned asset, and records zero asset bytes from the owner
-`worldd`. This is an isolated same-host integration fixture, not an independent
-Internet or Flip7 run.
+`worldd`. A second browser run alters a cache-peer chunk, confirms rejection by
+the asset hash check, and recovers the full asset through the authorized owner
+with zero accepted peer bytes. This is an isolated same-host integration
+fixture, not an independent Internet or Flip7 run.
 
-Implementation is **82% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **85% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -226,6 +229,7 @@ The dynamic-region `LocalRegionConnector`
 uses the same owner transport for manifest-selected immutable assets and keeps
 its normal CDN and authorized-provider paths as fallback. The isolated
 headless Chromium e2e now verifies the browser-to-cache path through a real
-WebRTC connection and confirms the owner served no asset bytes. Browser
-visitors do not yet upload cached bytes for other visitors; revocation under
-active transfer, cache priority, and cold/warm measurements also remain open.
+WebRTC connection, rejects a tampered chunk, and confirms authorized owner
+fallback. Browser visitors do not yet upload cached bytes for other visitors;
+revocation under active transfer, cache priority, and cold/warm measurements
+also remain open.

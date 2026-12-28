@@ -873,6 +873,12 @@ the asset SHA-256; diagnostics recorded the full fixture size under `peer`
 and zero asset bytes under `worldd`. The test also ran the invite, resolver,
 presence-capacity, and WSS gateway cases. `go test ./worldd -count=1` passed.
 
+A second invite run altered the first cache-peer asset chunk in the browser
+test harness. The connector rejected the peer payload by SHA-256, recorded no
+accepted peer bytes, and fetched the complete asset from the owner `worldd`
+fallback. Both browser runs used separate profiles and the full test process
+exited cleanly after stopping its owned Chromium and daemons.
+
 The first browser run exposed two server binding defects that were fixed
 before the passing run: peer candidate/grant requests did not receive the
 gateway-owned presence key, and presence updates minted a second capability
