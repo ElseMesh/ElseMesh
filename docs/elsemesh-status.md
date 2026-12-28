@@ -33,14 +33,15 @@ still require destination visitor capacity. The source and runtime document
 protocols are now `elsemesh.world-source/1` and `elsemesh.world/1`; these
 versions describe structure, not authored world-content revisions.
 
-## Private hosted-world admission
+## Invite- and portal-gated world admission
 
 - **60% done — Closed-by-default invite and portal admission:** `worldd` now treats every
-  hosted world as private, including worlds with no invite file. Gateway
-  manifest and asset requests require an invite content capability; HTTP
-  manifest and asset routes do too. Dynamic-world descriptor and scoped
-  catalog requests can run after content admission but before first presence;
-  spatial cells and leases still require active presence and view checks.
+  hosted world as invite- or portal-gated, including worlds with no invite
+  file. Gateway manifest and asset requests require an invite content
+  capability; HTTP manifest and asset routes do too. Dynamic-world descriptor
+  and scoped catalog requests can run after content admission but before first
+  presence; spatial cells and leases still require active presence and view
+  checks.
   Gameplay presence requires a valid invite admission or recognized identity.
   For ZeroTier TCP gateway connections, libzt attaches the authenticated
   remote NodeID to the accepted socket; `worldd` binds a WorldID-scoped hash of
