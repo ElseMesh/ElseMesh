@@ -482,7 +482,16 @@ export class WorldConnector {
 		if ( reply.assetSelection !== undefined ) {
 			this.assetSelection = validateWorldAssetSelectionSnapshot( reply.assetSelection, this.manifest, this.assetSelectionVersion );
 			this.assetSelectionVersion = this.assetSelection.version;
-			for ( const item of this.assetSelection.assets ) this.assets.get( item.assetId, worldAssetImportanceRank( item.importance ) );
+			const selectedAssetIDs = new Set();
+			for ( const item of this.assetSelection.assets ) {
+				selectedAssetIDs.add( item.assetId );
+				this.assets.get( item.assetId, worldAssetImportanceRank( item.importance ) );
+			}
+			for ( const [ assetID, pending ] of this.assetDownloads ) {
+				if ( ! selectedAssetIDs.has( assetID ) && ! pending.controller.signal.aborted ) {
+					pending.controller.abort( new DOMException( 'Worldd no longer selects this asset', 'AbortError' ) );
+				}
+			}
 		}
 		this.pendingInviteTicket = '';
 		this.inviteIdentityBindingPending = false;

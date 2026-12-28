@@ -171,6 +171,7 @@ let transportMode = 'interrupted-chunk';
 let releaseSharedChunk;
 const jsonReadable = ( value ) => new ReadableStream( { start( controller ) { controller.enqueue( new TextEncoder().encode( JSON.stringify( value ) ) ); controller.close(); } } );
 let transportStream = 0;
+let presenceSelectionReply = null;
 class FakeWebTransport {
 	static instances = [];
 	constructor() { this.state = 'connected'; this.worldId = ''; this.ready = transportMode === 'blocked-ready' ? new Promise( () => {} ) : Promise.resolve(); this.closed = new Promise( () => {} ); FakeWebTransport.instances.push( this ); }
@@ -209,6 +210,13 @@ class FakeWebSocket {
 	send( message ) {
 		const request = JSON.parse( message );
 		if ( request.type === 'connect' ) { queueMicrotask( () => this.#dispatch( 'message', { data: JSON.stringify( { type: 'connected', worldId: request.worldId } ) } ) ); return; }
+		if ( request.type === 'presence.update' && presenceSelectionReply ) {
+			queueMicrotask( () => this.#dispatch( 'message', { data: JSON.stringify( {
+				type: 'presence', requestId: request.requestId, worldId: presenceSelectionReply.worldId,
+				playerId: `player:${'a'.repeat( 64 )}`, players: [], assetSelection: presenceSelectionReply.assetSelection,
+			} ) } ) );
+			return;
+		}
 		webSocketRequests.push( request );
 		const chunk = bytes.slice( request.offset, request.offset + request.length );
 		queueMicrotask( () => this.#dispatch( 'message', { data: JSON.stringify( { type: 'asset.chunk', requestId: request.requestId, assetId, offset: request.offset, total: bytes.length, chunk: btoa( String.fromCharCode( ...chunk ) ) } ) } ) );
@@ -219,6 +227,34 @@ class FakeWebSocket {
 try {
 	globalThis.WebTransport = FakeWebTransport;
 	globalThis.WebSocket = FakeWebSocket;
+	const selectionWorldID = 'elsemesh:selection-cancel';
+	const staleAssetID = `sha256:${'a'.repeat( 64 )}`;
+	const retainedAssetID = `sha256:${'b'.repeat( 64 )}`;
+	const selectionConnector = new WorldConnector( { worldId: selectionWorldID, gateway: 'https://example.test' } );
+	selectionConnector.manifest = { version: 1, assets: [ { id: staleAssetID, bytes: 1 }, { id: retainedAssetID, bytes: 1 } ], objects: [], components: [] };
+	selectionConnector.socket = new FakeWebSocket();
+	const staleDownload = new AbortController();
+	const retainedDownload = new AbortController();
+	selectionConnector.assetDownloads.set( staleAssetID, { controller: staleDownload, waiters: 1 } );
+	selectionConnector.assetDownloads.set( retainedAssetID, { controller: retainedDownload, waiters: 1 } );
+	presenceSelectionReply = {
+		worldId: selectionWorldID,
+		assetSelection: {
+			version: 1, manifestVersion: 1,
+			assets: [ { assetId: retainedAssetID, importance: 'visible' } ],
+			objectIds: [], componentIds: [],
+		},
+	};
+	await selectionConnector.updatePresence( {
+		protocol: 'elsemesh.player-presence/4', sequence: 1, position: [ 0, 1.38, 8 ], yaw: 0, pitch: 0,
+		moving: false, mode: 'walk', avatarProfileId: 'elsemesh.avatar.stock-male/1',
+		appearance: { style: 'male', shirt: '#7194aa', trousers: '#27313d', skin: '#c68c67', hair: '#33251c' },
+	} );
+	presenceSelectionReply = null;
+	assert.equal( staleDownload.signal.aborted, true, 'a newer worldd selection cancels an in-flight download that is no longer selected' );
+	assert.equal( staleDownload.signal.reason?.name, 'AbortError', 'superseded asset downloads use cancellation semantics' );
+	assert.equal( retainedDownload.signal.aborted, false, 'a download that remains selected continues across a selection update' );
+	selectionConnector.close();
 	const retryConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', gatewayDataPolicy: 'world-data', chunkBytes: 3 } );
 	retryConnector.manifest = { assets: [ { id: assetId, bytes: bytes.length } ] };
 	const downloaded = await retryConnector.getAsset( assetId );
