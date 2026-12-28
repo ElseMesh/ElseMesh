@@ -1049,3 +1049,14 @@ system ZeroTierOne address. The host-level ZeroTierOne client was briefly
 joined during diagnosis and then returned to its prior disconnected state.
 This verifies the direct overlay route and health response only, not bearer
 admission, asset delivery, or gameplay.
+
+On 2026-12-28, source revision `540887a7` added priority metadata and bounded
+eviction to the shared immutable CDN CacheStorage. Its focused unit test passed
+from both the source and external build trees. The test verifies lower-priority
+eviction, equal-priority protection, importance promotion, and handling of
+legacy entries without priority metadata. Headless Chromium in the external
+build tree verified that two world loads reuse one digest URL and that real
+CacheStorage evicts a background asset to retain a visible asset. The
+world-streaming, local-region connector, and local-region disk-cache tests also
+passed from the external build tree. These checks do not verify a live moving
+visitor, portal approach, or behavior under real browser storage pressure.
