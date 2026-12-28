@@ -996,3 +996,10 @@ peer stopped, worldd returned no candidates and the browser received zero peer
 bytes before downloading the complete asset from the owner. This is isolated
 same-host evidence; direct-ICE failure, CDN fallback, independent-network
 performance, and Flip7 remain unverified.
+
+At 2026-12-28 16:24 UTC, the external-build-tree `npm run
+test:world-gateway` integration passed with an additional browser case for an
+advertised cache peer whose WebRTC negotiation fails. The browser accepted
+zero peer bytes and downloaded the complete fixture from the admitted owner.
+This verifies setup-failure fallback in the local fixture, not an actual ICE
+connection failure or an independent-network route.

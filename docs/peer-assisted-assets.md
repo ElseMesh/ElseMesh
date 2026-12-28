@@ -190,12 +190,13 @@ do not depend on private grants.
    cache transfer. Headless Chromium also rejects one altered cache-peer chunk
    and recovers through the authorized owner. Remaining: test active revocation
    behavior and visitor upload opt-out.
-6. **65% done:** the headless Chromium fixture measures source and payload
+6. **75% done:** the headless Chromium fixture measures source and payload
    bytes for a cold browser with a warm cache peer, a tampered peer response,
-   and no online cache peer. It verifies worldd fallback when no peer is
-   available. Remaining: cover direct ICE failure and verify the configured
-   CDN/worldd source choice in that case, then measure over independent
-   networks.
+   an advertised peer whose WebRTC negotiation fails, and no online cache
+   peer. It verifies worldd fallback for peer unavailability and negotiation
+   failure. Remaining: cover a connection that fails during ICE, verify the
+   configured CDN/worldd source choice in that case, then measure over
+   independent networks.
 7. **0% done:** verify cache-priority behavior and the complete invite flow on
    browsers both on and off the shared ElseMesh ZeroTier network.
 
@@ -237,7 +238,9 @@ its normal CDN and authorized-provider paths as fallback. The isolated
 headless Chromium e2e now verifies the browser-to-cache path through a real
 WebRTC connection, rejects a tampered chunk, and confirms authorized owner
 fallback. It also confirms an empty peer candidate list produces zero peer
-bytes and a complete authorized-owner download. Browser visitors do not yet
-upload cached bytes for other visitors; revocation under active transfer,
-cache priority, direct-ICE-failure behavior, and measurements across
-independent networks remain open.
+bytes and a complete authorized-owner download, and that an advertised cache
+peer whose WebRTC negotiation fails produces zero peer bytes before the
+authorized owner supplies the full asset. Browser visitors do not yet upload
+cached bytes for other visitors; revocation under active transfer, cache
+priority, ICE connection failure, and measurements across independent
+networks remain open.
