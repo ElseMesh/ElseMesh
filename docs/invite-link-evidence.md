@@ -108,6 +108,15 @@ delivery, tampered peer-chunk rejection, and authorized-provider recovery.
 Those tests use local fixtures and do not verify the live Flip7 invite or
 rendering.
 
+Also on 2026-12-28, local CDN checks passed for `test/world-asset-cdn.mjs`,
+`test/world-provider-cdn-export.mjs`, `test/world-cdn-publisher.mjs`, and
+`test/world-asset-cdn-browser.mjs`. They cover digest-addressed URLs, provider
+revision pinning, verified local publication output, browser hash validation,
+shared CacheStorage reuse, and priority retention. The publisher test used a
+fake Wrangler executable; there was no remote publication or Cloudflare
+credential access. Live first-visit delivery from an operator-controlled
+static host remains unverified.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
