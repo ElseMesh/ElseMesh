@@ -472,7 +472,7 @@ func (d *daemon) handleWebRTCRequest(session *worldRTCSession, channel *webrtc.D
 		}
 		session.idleMu.Unlock()
 		switch request.Type {
-		case "manifest.get", "role-revocations.get", "asset.get", "region.get", "visitor.challenge", "invite.admit", "portal.issue", "portal.admit", "presence.update", "presence.leave", "world.door.set", "peer-assets.challenge.get", "peer-assets.authorize", "peer-assets.asset.get":
+		case "manifest.get", "role-revocations.get", "asset.get", "region.get", "visitor.challenge", "invite.admit", "portal.issue", "portal.admit", "presence.update", "presence.leave", "world.door.set", "peer-assets.grant.get", "peer-assets.candidates.get", "peer-assets.challenge.get", "peer-assets.authorize", "peer-assets.asset.get":
 		default:
 			_ = channel.Close()
 			return
