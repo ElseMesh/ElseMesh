@@ -1060,3 +1060,11 @@ CacheStorage evicts a background asset to retain a visible asset. The
 world-streaming, local-region connector, and local-region disk-cache tests also
 passed from the external build tree. These checks do not verify a live moving
 visitor, portal approach, or behavior under real browser storage pressure.
+
+After syncing that source, `npm run test:world-gateway` passed from the
+external build tree. Headless Chromium verified browser-key-authorized cache
+delivery, tampered-chunk rejection and owner recovery, WebRTC negotiation
+failure fallback, no-peer owner fallback, default-off visitor seeding,
+successful opt-in seeding, and a live fixture WSS invite, resolver, and asset
+flow. This remains an isolated same-host integration test, not a remote-network
+ICE failure or a Flip7 invite session.
