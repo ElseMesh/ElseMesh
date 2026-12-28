@@ -791,6 +791,15 @@ confirmed promotion of an already cached progressive range and its parent
 asset's disk-cache priority update request. This does not verify a live moving
 visitor or browser-managed shared-CDN CacheStorage eviction.
 
+On 2026-12-28, source revision `62fec264` made a newer worldd region-selection
+snapshot abort an older in-flight dynamic-region catalog request before stale
+selection metadata can be applied. From the external build tree,
+`node test/local-region-connector.mjs` and
+`node test/world-presence-session.mjs` passed. The connector regression
+verified the old request was aborted and the newer region set remained active.
+This verifies the client-side supersession behavior, not a live moving visitor,
+portal approach, or rendered-world transition.
+
 On 2026-12-28, source revision `bcd4a789` added importance-aware eviction to
 the dynamic provider's in-memory progressive byte-range cache. A focused test
 confirmed that a visible range can displace nearby data, background data is
