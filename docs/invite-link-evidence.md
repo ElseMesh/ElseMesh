@@ -820,3 +820,16 @@ tree, `node test/local-region-connector.mjs`, `node test/world-streaming.mjs`,
 test printed its expected WebTransport-to-WebSocket fallback diagnostic. These
 checks do not verify a moving visitor, live portal approach, rendered content,
 or the browser-managed persistent shared-CDN cache.
+
+On 2026-12-28 at 10:09 UTC, the active friend-invite `worldd` created a fresh
+24-hour invite for the next available player number, with its embedded direct
+ZeroTier locator and the configured public Funnel fallback. The bearer URL is
+not recorded here. At 10:28 UTC, Pi3 fetched the Funnel's signed node-record
+endpoint and received HTTP 200. No `tailscale` CLI was found on Pi3's PATH,
+and Pi3 was still joined to the ElseMesh ZeroTier network, so membership alone
+does not establish the request path. A route lookup for the public Funnel
+hostname selected Pi3's `wlan0` interface and local source address, showing
+that the HTTP request used Pi3's ordinary network interface rather than its
+ZeroTier interface. This verifies public node-record reachability from Pi3,
+not invite admission, asset delivery, gameplay, or Flip7's Modest Henry egress
+route; Flip7 has not yet redeemed this invite.
