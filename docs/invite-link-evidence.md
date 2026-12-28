@@ -711,3 +711,9 @@ or direct-gateway connections were present at restart. The invite store was
 preserved, and local checks confirmed health 200 and unauthenticated manifest
 401. The Player 3 test invite remained in its existing store; its bearer URL
 is still omitted from repository evidence.
+
+At 2026-12-28 02:45 UTC, `node test/world-gateway-e2e.mjs` passed from the
+external build tree. It selected a temporary WorldID provider, completed WSS
+invite admission, verified the signed resolver record, and delivered and
+integrity-checked an asset. The resolver/gateway fixture was local; this does
+not replace the pending Flip7 test or prove a public-internet browser session.
