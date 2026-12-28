@@ -35,6 +35,44 @@ stopPreload();
 await new Promise( resolve => setImmediate( resolve ) );
 assert.equal( state.loading, false );
 
+const selectedAssetID = `sha256:${'a'.repeat( 64 )}`;
+let selectionLoadSignal;
+const selectionRoot = { userData: { worldPackage: { loadedObjects: new Set() }, installedWorldComponentIDs: new Set() } };
+const selectionState = {
+	root: selectionRoot, controller: new AbortController(), lastUpdate: - 1000, loading: false,
+	coveragePose: [ 0, 0, 0, 0, 0, 0, 1 ],
+};
+const selectionConnector = {
+	localOnly: false, dynamicRegions: false, worldId: 'selection-abort',
+	manifest: {
+		assets: [ { id: selectedAssetID, priority: 'nearby' } ], components: [],
+		objects: [ { id: 'elsemesh-object:predicted', assetId: selectedAssetID, priority: 'nearby' } ],
+	},
+	assetSelection: {
+		version: 1, manifestVersion: 1, objectIds: [ 'elsemesh-object:predicted' ], componentIds: [],
+		assets: [ { assetId: selectedAssetID, importance: 'nearby' } ],
+	},
+	preload( options ) {
+		selectionLoadSignal = options.signal;
+		return new Promise( ( _resolve, reject ) => options.signal.addEventListener( 'abort', () => reject( options.signal.reason ), { once: true } ) );
+	},
+};
+const selectionApp = Object.assign( Object.create( App.prototype ), {
+	worldConnector: selectionConnector, linkedWorldRoot: selectionRoot,
+	worldStreamState: new Map( [ [ selectionConnector.worldId, selectionState ] ] ),
+	remoteWorldActive: true, camera: new PerspectiveCamera(), vegetationEnabled: true,
+	updateWorldCoarseCoverage() {},
+} );
+selectionApp.updateWorldStreaming();
+await new Promise( resolve => setImmediate( resolve ) );
+assert.equal( selectionState.loading, true, 'server-selected predicted asset starts a view batch' );
+selectionConnector.assetSelection = { version: 2, manifestVersion: 1, objectIds: [], componentIds: [], assets: [] };
+selectionState.lastUpdate = - 1000;
+selectionApp.updateWorldStreaming();
+assert.equal( selectionLoadSignal.aborted, true, 'a worldd selection change aborts an in-flight batch for content no longer selected' );
+await new Promise( resolve => setImmediate( resolve ) );
+assert.equal( selectionState.loading, false, 'selection-driven cancellation releases the view loader for newly selected content' );
+
 const local = new LocalRegionConnector( { localProvider: 'http://127.0.0.1:1234', localMap: 'test' } );
 local.manifest = {
 	assets: [ { id: 'far', kind: 'descriptor' }, { id: 'near', kind: 'descriptor' }, { id: 'collision', kind: 'collision' } ],
