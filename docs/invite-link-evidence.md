@@ -62,10 +62,19 @@ overlay. Rethink then reported Modest Henry `OK`, with its IPv4 default route
 via Pi3. Pi3 has IPv4 forwarding enabled and an SNAT rule for the Modest Henry
 subnet on its internet interface. A public-IP probe from Pi3 succeeded, but
 Flip7's public egress was not independently observed. After the route change,
-ADB continued to list Flip7 but shell commands timed out, and the headless
-scrcpy client could not push its server. No browser invite was opened and no
-phone display was used. The configured route and Pi3 forwarding are verified;
-public egress and invite redemption remain open checks.
+host ADB shell commands timed out. A temporary SSH-forwarded ADB attempt via
+Pi3 failed, and bounded TCP probes from Pi3 to Flip7's ADB port failed on both
+the management and Modest Henry addresses. The headless scrcpy client also
+could not push its server. No browser invite was opened and no phone display
+was used. The configured route and Pi3 forwarding are verified; public egress
+and invite redemption remain open checks.
+
+At 2026-12-28 16:06 UTC, a fresh 24-hour Player 6 test invite was created
+with the current private ZeroTier locator and Tailscale Funnel fallback. The
+invite store confirms it is active and unrevoked through 2026-12-29 16:06 UTC.
+Its bearer URL was provided directly to the user and is not recorded here.
+This is for the Flip7 Modest Henry public-fallback test; it does not exercise
+direct access from the shared ElseMesh ZeroTier network.
 
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
