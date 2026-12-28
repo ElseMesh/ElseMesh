@@ -946,3 +946,11 @@ current source tree. It covered a chunked 200 response and a 304 response with
 omitted optional headers, plus rejection of a malformed HTTP status field.
 This verifies the current protocol fixture; the original phone response was
 not captured, so its specific invalid-response cause remains unconfirmed.
+
+At 2026-12-28 14:56 UTC, `node test/connection-help.mjs` and
+`node test/world-directory.mjs` passed from the current source tree. The route
+fixture verifies that denied Local Network Access prevents the private identity
+probe and falls through to the signed public provider. The help-model test
+returns ZeroTier onboarding only after a relevant direct/public path failure
+and only with a valid shared-network ID. This is mocked route/UI-model
+coverage, not a live Flip7 fallback test.
