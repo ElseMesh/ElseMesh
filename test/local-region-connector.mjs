@@ -718,7 +718,7 @@ try {
 	await waitForDiskWriteQueue( diskCacheConnector );
 	const cacheMetadata = [ ...opfsFiles.entries() ].filter( ( [ name ] ) => name.endsWith( '.meta' ) ).map( ( [ , data ] ) => JSON.parse( new TextDecoder().decode( data ) ) );
 	assert.ok( cacheMetadata.some( metadata => metadata.priorityRank === 0 ), 'collision content is stored with the highest cache priority' );
-	assert.ok( cacheMetadata.some( metadata => metadata.priorityRank === 2 ), 'visible content keeps its authored view priority in the persistent cache' );
+	assert.ok( cacheMetadata.some( metadata => metadata.priorityRank === 1 ), 'visible content keeps its highest authored cache priority in the persistent cache' );
 	const cellIndexFetchesAfterDiskCache = cellIndexRequests.length;
 	assert.equal( diskCacheConnector.releaseAsset( visualAssetID ), true, 'unloading evicts the response from browser RAM' );
 	assert.equal( diskCacheConnector.assets.has( visualAssetID ), false, 'unloaded response is no longer held in the connector memory cache' );

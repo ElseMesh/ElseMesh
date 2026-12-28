@@ -14,6 +14,7 @@ import { PriorityRequestQueue } from './PriorityRequestQueue.js';
 import { worldViewCellCoordinates } from './WorldViewCells.js';
 import { WorldConnector } from './WorldConnector.js';
 import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL, worldAssetCDNURL } from './WorldAssetCDN.js';
+import { PriorityAssetCache, worldAssetMemoryCacheBudgetBytes } from './PriorityAssetCache.js';
 
 const MAX_LOCAL_REGION_BYTES = 768 * 1024 * 1024;
 // Reuse a full verified CDN object only for small range-backed region assets.
@@ -27,13 +28,9 @@ const MAX_LOCAL_REGION_DISK_WRITE_BATCH_ENTRIES = 64;
 // large assets continue through the single-asset path.
 const LOCAL_REGION_CACHE_READ_CONCURRENCY = 3;
 const LOCAL_REGION_CACHE_READ_BATCH_BYTES = 16 * 1024 * 1024;
-const DEFAULT_LOCAL_REGION_CACHE_BYTES = 128 * 1024 * 1024;
-const MAX_LOCAL_REGION_CACHE_BYTES = 1024 * 1024 * 1024;
 const REGION_ASSET_FORBIDDEN_RETRY_INITIAL_MS = 1000;
 const REGION_ASSET_FORBIDDEN_RETRY_MAX_MS = 30000;
 const MAX_REGION_ASSET_FORBIDDEN_RETRIES = 4096;
-const MIN_LOCAL_REGION_CACHE_BYTES = 64 * 1024 * 1024;
-const LOCAL_REGION_CACHE_BYTES_PER_GIB = 64 * 1024 * 1024;
 const REGION_LEASE_RENEW_MS = 10000;
 // Provisional shared request budget: browsers do not expose their per-origin
 // connection limit. Two data requests leave control headroom in Chromium.
@@ -115,11 +112,7 @@ function externalTextureAssetIDs( bytes ) {
 }
 
 function localRegionCacheBudgetBytes() {
-	// deviceMemory is a coarse, browser-bounded physical-memory hint, not a
-	// free-RAM measurement. Use a conservative ceiling when unavailable.
-	const deviceMemory = globalThis.navigator?.deviceMemory;
-	if ( ! Number.isFinite( deviceMemory ) || deviceMemory <= 0 ) return DEFAULT_LOCAL_REGION_CACHE_BYTES;
-	return Math.min( MAX_LOCAL_REGION_CACHE_BYTES, Math.max( MIN_LOCAL_REGION_CACHE_BYTES, Math.floor( deviceMemory * LOCAL_REGION_CACHE_BYTES_PER_GIB ) ) );
+	return worldAssetMemoryCacheBudgetBytes();
 }
 
 function cellCoordinate( position, sizeMeters ) {
@@ -243,9 +236,9 @@ export class LocalRegionConnector {
 		this.nodeId = nodeId;
 		this.providers = providers.map( provider => ( { ...provider } ) );
 		const memoryCacheBudgetBytes = localRegionCacheBudgetBytes();
-		this.assets = new Map();
-		this.assetBytes = 0;
 		this.assetCacheBudgetBytes = Math.floor( memoryCacheBudgetBytes * 0.8 );
+		this.assets = new PriorityAssetCache( this.assetCacheBudgetBytes );
+		this.assetBytes = 0;
 		this.assetRanges = new Map();
 		this.assetRangeBytes = 0;
 		this.assetRangeCacheBudgetBytes = memoryCacheBudgetBytes - this.assetCacheBudgetBytes;
@@ -930,12 +923,10 @@ export class LocalRegionConnector {
 	async getAsset( assetId, { signal } = {} ) {
 		abortIfNeeded( signal );
 		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
-		if ( this.assets.has( assetId ) ) {
-			const bytes = this.assets.get( assetId );
-			this.assets.delete( assetId );
-			this.assets.set( assetId, bytes );
+		const cached = this.assets.get( assetId, cachePriorityRank );
+		if ( cached ) {
 			await this.diskCache?.touch( assetId, cachePriorityRank );
-			return bytes;
+			return cached;
 		}
 		const assetURL = this.regionAssets.get( assetId );
 		const syntheticAssetLoader = this.syntheticAssetLoaders.get( assetId );
@@ -1130,10 +1121,8 @@ export class LocalRegionConnector {
 				if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region range disk cache read failed:', error );
 			}
 		}
-		const fullAsset = this.assets.get( assetId );
+		const fullAsset = this.assets.get( assetId, cachePriorityRank );
 		if ( fullAsset ) {
-			this.assets.delete( assetId );
-			this.assets.set( assetId, fullAsset );
 			await this.diskCache?.touch( assetId, cachePriorityRank );
 			let fullETag = textureAssetETag( assetId );
 			if ( ! fullETag ) {
@@ -1403,15 +1392,8 @@ export class LocalRegionConnector {
 	}
 
 	#cacheAsset( assetId, bytes ) {
-		if ( bytes.byteLength > this.assetCacheBudgetBytes ) return bytes;
-		this.assets.set( assetId, bytes );
-		this.assetBytes += bytes.byteLength;
-		while ( this.assetBytes > this.assetCacheBudgetBytes && this.assets.size > 1 ) {
-			const oldest = this.assets.keys().next().value;
-			const evicted = this.assets.get( oldest );
-			this.assets.delete( oldest );
-			this.assetBytes -= evicted.byteLength;
-		}
+		this.assets.set( assetId, bytes, this.#assetCachePriorityRank( assetId ) );
+		this.assetBytes = this.assets.cachedBytes;
 		return bytes;
 	}
 
@@ -1419,7 +1401,7 @@ export class LocalRegionConnector {
 		const bytes = this.assets.get( assetId );
 		if ( bytes ) {
 			this.assets.delete( assetId );
-			this.assetBytes -= bytes.byteLength;
+			this.assetBytes = this.assets.cachedBytes;
 		}
 		let releasedRange = false;
 		for ( const [ key, entry ] of this.assetRanges ) {

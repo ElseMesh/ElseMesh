@@ -11,6 +11,7 @@ import { loadWorldManifestProviders } from './WorldProviderLoader.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isCompactWorldID, isWorldInviteTicketCode, worldInviteCodesFromLocation, worldInviteOwnerMatches, WORLD_INVITE_ROUTE_KEYS } from './WorldInvite.js';
 import { fetchWorldAssetFromCDN, isValidWorldAssetCDNURL, normalizeWorldAssetCDNBase } from './WorldAssetCDN.js';
 import { ConnectionDiagnostics } from './ConnectionDiagnostics.js';
+import { PriorityAssetCache, worldAssetImportanceRank, worldAssetMemoryCacheBudgetBytes } from './PriorityAssetCache.js';
 
 export { verifySignedDocument } from './SignedDocument.js';
 
@@ -30,6 +31,7 @@ const ZERO_TIER_PRIVATE_ROUTE_TIMEOUT_MS = 2500;
 // Let visitors answer the browser's Local Network Access prompt before the
 // shorter connection timeout begins.
 const LOCAL_NETWORK_PERMISSION_TIMEOUT_MS = 60_000;
+const sharedWorldAssetCache = new PriorityAssetCache( worldAssetMemoryCacheBudgetBytes() );
 
 function invariant( value, message ) { if ( ! value ) throw new Error( message ); }
 
@@ -296,7 +298,7 @@ export class WorldConnector {
 		this.contentCapabilityExpiresAt = contentCapabilityExpiresAt;
 		this.regionSelectionVersion = 0;
 		this.inviteIdentityAuthenticated = inviteIdentityAuthenticated;
-		this.assets = new Map();
+		this.assets = sharedWorldAssetCache;
 		this.assetDownloads = new Map();
 		this.unavailableProviders = new Set();
 		this.providerRecovery = null;
@@ -478,6 +480,7 @@ export class WorldConnector {
 		if ( reply.assetSelection !== undefined ) {
 			this.assetSelection = validateWorldAssetSelectionSnapshot( reply.assetSelection, this.manifest, this.assetSelectionVersion );
 			this.assetSelectionVersion = this.assetSelection.version;
+			for ( const item of this.assetSelection.assets ) this.assets.get( item.assetId, worldAssetImportanceRank( item.importance ) );
 		}
 		this.pendingInviteTicket = '';
 		this.inviteIdentityBindingPending = false;
@@ -754,13 +757,15 @@ export class WorldConnector {
 		const asset = this.manifest.assets.find( ( entry ) => entry.id === assetId );
 		invariant( asset && /^sha256:[0-9a-f]{64}$/.test( asset.id ), 'Asset is not declared by this world' );
 		invariant( Number.isSafeInteger( asset.bytes ) && asset.bytes >= 0 && asset.bytes <= MAX_ASSET_BYTES, 'Asset size is outside the supported range' );
-		if ( this.assets.has( assetId ) ) return this.assets.get( assetId );
+		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
+		const cached = this.assets.get( assetId, cachePriorityRank );
+		if ( cached ) return cached;
 		if ( this.assetSelection && ! this.assetSelection.assets.some( item => item.assetId === assetId ) ) throw new Error( 'World asset is outside the current worldd selection' );
 		let pending = this.assetDownloads.get( assetId );
 		if ( ! pending || pending.controller.signal.aborted ) {
 			pending = { controller: new AbortController(), waiters: 0, settled: false };
 			pending.promise = this.#downloadAsset( assetId, asset, pending.controller.signal ).then( ( bytes ) => {
-				this.assets.set( assetId, bytes );
+				this.assets.set( assetId, bytes, this.#assetCachePriorityRank( assetId ) );
 				pending.settled = true;
 				return bytes;
 			}, ( error ) => { pending.settled = true; throw error; } ).finally( () => {
@@ -769,6 +774,15 @@ export class WorldConnector {
 			this.assetDownloads.set( assetId, pending );
 		}
 		return waitForAssetDownload( pending, signal );
+	}
+
+	#assetCachePriorityRank( assetId ) {
+		if ( this.manifest?.experience?.extensions?.some( extension => extension.assetId === assetId ) ) return 0;
+		if ( this.manifest?.objects?.some( object => object.assetId === assetId && object.collisionPayload ) ) return 0;
+		const selected = this.assetSelection?.assets.find( item => item.assetId === assetId );
+		if ( selected ) return worldAssetImportanceRank( selected.importance );
+		const asset = this.manifest?.assets?.find( item => item.id === assetId );
+		return worldAssetImportanceRank( asset?.priority, 4 );
 	}
 
 	async #downloadAsset( assetId, asset, signal ) {

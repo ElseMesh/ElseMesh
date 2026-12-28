@@ -200,6 +200,7 @@ try {
 	assert.equal( connector.getConnectionDiagnostics().transfers.payloadBytes.worldd, assetBytes.get( 'mesh' ).byteLength, 'provider asset bytes are included in the redacted payload total' );
 	assert.equal( connector.authorityLease.grantEpoch, grantEpoch, 'signed temporary authority lease binds to its owner grant revision' );
 	connector.close();
+	for ( const assetID of assetIDs.values() ) connector.assets.delete( assetID );
 	failoverProviderReachable = true;
 	directoryProviders = [ providers[ 1 ], providers[ 0 ], providers[ 2 ] ];
 	const recoveredOwner = new WorldConnector( { worldId: 'elsemesh:directory-test', directory: 'https://thruhold.org' } );
@@ -213,6 +214,7 @@ try {
 	assert.deepEqual( await failoverConnector.getAsset( assetIDs.get( 'mesh' ) ), assetBytes.get( 'mesh' ), 'a failover-only gateway falls back to a separate authorized asset provider' );
 	assert.equal( failoverConnector.nodeId, second.peerId, 'asset fallback selects the owner after the failover node denies content access' );
 	failoverConnector.close();
+	for ( const assetID of assetIDs.values() ) failoverConnector.assets.delete( assetID );
 	failoverProviderReachable = false;
 	const invitedReplicas = new WorldConnector( { worldId: 'elsemesh:directory-test', providers: [ { nodeId: first.peerId, gateway: 'https://offline.example' }, { nodeId: second.peerId, gateway: 'https://online.example' } ] } );
 	await invitedReplicas.getManifest();

@@ -5,7 +5,28 @@ import { isVegetationWorldComponent, selectWorldComponentsForView, selectWorldOb
 import { PerspectiveCamera } from '../src/engine/scene/Camera.js';
 import { projectedBoundsScreenFraction } from '../src/network/WorldPackage.js';
 import { mapPortalCamera } from '../src/network/PortalHandoff.js';
+import { PriorityAssetCache } from '../src/network/PriorityAssetCache.js';
 await import( '../worlds/tidewater/register-components.js' );
+
+const priorityCache = new PriorityAssetCache( 6 );
+priorityCache.set( 'current-visible', new Uint8Array( 3 ), 1 );
+priorityCache.set( 'nearby-current', new Uint8Array( 2 ), 2 );
+priorityCache.set( 'background-next', new Uint8Array( 2 ), 3 );
+assert.equal( priorityCache.has( 'background-next' ), false, 'a background prefetch cannot evict equal- or higher-importance entries to fit' );
+assert.equal( priorityCache.has( 'current-visible' ), true, 'a lower-priority cache miss cannot evict current visible data' );
+assert.equal( priorityCache.has( 'nearby-current' ), true, 'a rejected low-priority insertion leaves nearby data intact' );
+priorityCache.set( 'new-visible', new Uint8Array( 3 ), 1 );
+assert.equal( priorityCache.has( 'nearby-current' ), false, 'a visible asset may evict lower-priority nearby data when the byte budget requires it' );
+assert.equal( priorityCache.has( 'current-visible' ), true, 'a visible asset does not evict equally important current content' );
+priorityCache.set( 'another-visible', new Uint8Array( 2 ), 1 );
+assert.equal( priorityCache.has( 'another-visible' ), false, 'equal-priority content is declined instead of evicting current visible data' );
+assert.equal( priorityCache.cachedBytes, 6, 'priority admission keeps retained bytes within the shared budget' );
+const partialPriorityCache = new PriorityAssetCache( 10 );
+partialPriorityCache.set( 'important-content', new Uint8Array( 8 ), 1 );
+partialPriorityCache.set( 'small-background', new Uint8Array( 1 ), 3 );
+partialPriorityCache.set( 'new-visible', new Uint8Array( 4 ), 1 );
+assert.equal( partialPriorityCache.has( 'new-visible' ), false, 'a visible asset that cannot fit without evicting equal-priority data is declined' );
+assert.equal( partialPriorityCache.has( 'small-background' ), true, 'failed cache admission does not evict lower-priority data when reclaiming it still cannot fit' );
 
 const connector = new WorldConnector( { worldId: 'elsemesh:stream-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
 const selectionGuardConnector = new WorldConnector( { worldId: 'elsemesh:selection-guard', gateway: 'https://example.test' } );
@@ -208,6 +229,7 @@ try {
 	assert.deepEqual( webTransportRequests.filter( ( request ) => request.type === 'asset.get' ).map( ( request ) => request.offset ), [ 0, 3 ], 'WebTransport delivered the first chunk before failing on the second' );
 	assert.deepEqual( webSocketRequests.map( ( request ) => request.offset ), [ 3 ], 'WebSocket retries only the interrupted chunk' );
 	assert.equal( webSocketRequests[ 0 ].requestId, webTransportRequests[ 1 ].requestId, 'transport fallback preserves the original idempotent request id' );
+	retryConnector.assets.delete( assetId );
 	retryConnector.close();
 	transportStream = 0;
 	webTransportRequests.length = 0;
@@ -225,6 +247,7 @@ try {
 	assert.deepEqual( await secondCaller, bytes, 'remaining consumers keep the shared transfer alive to completion' );
 	assert.equal( webTransportRequests.filter( ( request ) => request.type === 'asset.get' ).length, 2, 'the shared transfer requests each asset chunk once' );
 	assert.equal( webSocketRequests.length, 1, 'a remaining consumer completes over the shared WebTransport session' );
+	sharedConnector.assets.delete( assetId );
 	sharedConnector.close();
 	transportStream = 0;
 	transportMode = 'gateway-error';
