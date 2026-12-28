@@ -100,6 +100,14 @@ The exact browser failure stage was not captured, so this does not establish
 whether the public fallback was attempted or whether it failed during invite
 admission. Chrome's Android Local Network permission remained off.
 
+On 2026-12-28, after syncing the committed source to the external build tree,
+`node test/world-directory.mjs` passed its signed-provider and private-route
+fallback checks. `node test/world-gateway-e2e.mjs` passed the local headless
+Chromium integration for signed resolver lookup, invite admission, asset
+delivery, tampered peer-chunk rejection, and authorized-provider recovery.
+Those tests use local fixtures and do not verify the live Flip7 invite or
+rendering.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
