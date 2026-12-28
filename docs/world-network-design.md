@@ -222,9 +222,10 @@ not used for CDN publication. A real upload and fetch through a deployed CDN,
 including reuse by two world manifests, remain unverified. The current Pages
 build does not publish the world package asset tree. This section is the
 single design reference for the distribution path.
-First-time delivery of generated regions through a shared CDN, and a later
-evaluation of peer-assisted transfer, are tracked in the
-[implementation roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors).
+First-time delivery of generated regions through a shared CDN and peer-assisted
+immutable asset delivery are tracked in the
+[implementation roadmap](elsemesh-status.md#shared-cdn-for-first-time-region-visitors)
+and the [peer-assisted delivery design](peer-assisted-assets.md).
 
 Generated region delivery must keep selection and bytes as separate layers.
 `worldd` authenticates the visitor, evaluates the accepted pose and nearby
