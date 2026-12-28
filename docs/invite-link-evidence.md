@@ -746,3 +746,15 @@ and existing Player 10 ticket survived; the ticket remained unclaimed and
 valid through its original expiry. This enables asset bytes over the
 authenticated Funnel fallback but does not yet verify browser redemption or
 successful gameplay on Flip7.
+
+At 2026-12-28 04:15 UTC, a separate short-lived invite was exercised from
+headless Chromium 92 on Pi3 with `default_public_interface_only` ICE. The
+browser attempted the embedded ZeroTier node-record route first; that request
+failed from Pi3, then the signed node record through Tailscale returned HTTP
+200. The Funnel WebSocket upgraded with HTTP 101, and signaling exchanged a
+WebRTC offer and answer. Chromium did not reach the game start screen within
+90 seconds; DevTools evaluations timed out while the loader remained visible.
+No invalid dynamic-region message was observed, but this run does not prove
+admission, world-data delivery, WebRTC data-channel readiness, or gameplay.
+The Chromium process, isolated profile, and local DevTools tunnel were stopped
+and removed afterward. A current-browser Flip7 run remains necessary.
