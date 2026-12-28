@@ -628,11 +628,13 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		}
 		contentCapabilityHash := old.contentCapabilityHash
 		if !exists || contentCapabilityHash == "" {
-			var err error
-			contentCapability, contentCapabilityHash, err = newContentCapability()
-			if err != nil {
-				return peerResponse{}, errors.New("content_capability_unavailable")
-			}
+			// The admission capability is already fresh, random, and bound to this
+			// server-owned presence session. Keep it as the presence capability so
+			// its invite identity and selected-asset scope remain attached to the
+			// same token; minting a second token here loses those admission bindings.
+			contentCapability = request.ContentCapability
+			digest := sha256.Sum256([]byte(contentCapability))
+			contentCapabilityHash = hex.EncodeToString(digest[:])
 		}
 		if exists && invitePlayerNumber == nil {
 			invitePlayerNumber = old.invitePlayerNumber
