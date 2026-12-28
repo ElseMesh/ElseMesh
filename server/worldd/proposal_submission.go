@@ -324,7 +324,7 @@ func (d *daemon) handleWorldProposalSubmission(w http.ResponseWriter, r *http.Re
 		http.Error(w, "only the world owner node accepts edit proposals", http.StatusForbidden)
 		return
 	}
-	if !d.gatewayLimitState().allowProposalSubmission(requestClientKey(r), time.Now()) {
+	if !d.gatewayLimitState().allowSignedWorldWrite(requestClientKey(r), time.Now()) {
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "too many proposal submissions", http.StatusTooManyRequests)
 		return

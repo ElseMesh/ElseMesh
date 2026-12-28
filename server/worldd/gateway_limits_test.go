@@ -54,16 +54,16 @@ func TestProposalSubmissionLimitUsesSocketIdentityAndBoundsProxyAggregate(t *tes
 	request.RemoteAddr = "127.0.0.1:45465"
 	request.Header.Set("X-Forwarded-For", "198.51.100.10")
 	proxyKey := requestClientKey(request)
-	for i := 0; i < maxWorldProposalSubmissionsPerMinute; i++ {
-		if !limits.allowProposalSubmission(proxyKey, now) {
+	for i := 0; i < maxSignedWorldWritesPerMinute; i++ {
+		if !limits.allowSignedWorldWrite(proxyKey, now) {
 			t.Fatalf("proxied proposal %d was rate limited early", i+1)
 		}
 	}
 	request.Header.Set("X-Forwarded-For", "198.51.100.11")
-	if limits.allowProposalSubmission(requestClientKey(request), now) {
+	if limits.allowSignedWorldWrite(requestClientKey(request), now) {
 		t.Fatal("changing X-Forwarded-For bypassed the aggregate proposal limit")
 	}
-	if !limits.allowProposalSubmission("192.0.2.5", now) {
+	if !limits.allowSignedWorldWrite("192.0.2.5", now) {
 		t.Fatal("a direct peer incorrectly shared the proxy proposal limit")
 	}
 }

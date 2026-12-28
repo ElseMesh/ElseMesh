@@ -102,3 +102,24 @@ func TestRoleRevocationsPersistMonotonicOwnerStateAcrossRestart(t *testing.T) {
 		t.Fatalf("expired persisted serial = %d, want 3", staleRestart.roleStateSerial)
 	}
 }
+
+func TestRoleRevocationPutIsRateLimitedBeforeReadingDocument(t *testing.T) {
+	d := &daemon{}
+	for i := 0; i < maxSignedWorldWritesPerMinute; i++ {
+		request := httptest.NewRequest(http.MethodPut, "/api/world/roles/revocations", bytes.NewReader(nil))
+		request.RemoteAddr = "198.51.100.10:43210"
+		response := httptest.NewRecorder()
+		d.handleRoleRevocations(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("role-revocation request %d returned status %d, want empty-body rejection", i+1, response.Code)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodPut, "/api/world/roles/revocations", bytes.NewReader(nil))
+	request.RemoteAddr = "198.51.100.10:43210"
+	limited := httptest.NewRecorder()
+	d.handleRoleRevocations(limited, request)
+	if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") != "60" || limited.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("limited role-revocation response = status %d, headers %v", limited.Code, limited.Header())
+	}
+}

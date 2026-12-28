@@ -119,6 +119,11 @@ func (d *daemon) handleRoleRevocations(w http.ResponseWriter, r *http.Request) {
 		// authenticated libp2p streams instead.
 		http.NotFound(w, r)
 	case http.MethodPut:
+		if !d.gatewayLimitState().allowSignedWorldWrite(requestClientKey(r), time.Now()) {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "too many role revocation updates", http.StatusTooManyRequests)
+			return
+		}
 		if r.Body == nil {
 			http.Error(w, "missing signed role revocation document", http.StatusBadRequest)
 			return
