@@ -127,29 +127,40 @@ try {
 		if ( state.result?.value === 'complete' ) break;
 		await wait( 50 );
 	}
-	const expression = `(async () => {
+	const sharedExpression = `(async () => {
 		const { fetchWorldAssetFromCDN, worldAssetCDNURL } = await import('/WorldAssetCDN.js');
 		const asset = { id: 'sha256:${digest}', bytes: ${assetBytes.byteLength}, kind: 'glb', priority: 'visible' };
-		const background = { id: 'sha256:${backgroundDigest}', bytes: ${backgroundBytes.byteLength}, kind: 'glb', priority: 'background' };
 		const sharedBase = location.origin;
 		const worldA = { worldId: 'elsemesh:cache-world-a', asset: { ...asset, cdnURL: worldAssetCDNURL(sharedBase, asset.id) } };
 		const worldB = { worldId: 'elsemesh:cache-world-b', asset: { ...asset, cdnURL: worldAssetCDNURL(sharedBase, asset.id) } };
 		const first = await fetchWorldAssetFromCDN(worldA.asset);
 		const second = await fetchWorldAssetFromCDN(worldB.asset);
-		await caches.delete('elsemesh-world-assets-v1');
+		return { sameURL: worldA.asset.cdnURL === worldB.asset.cdnURL, firstBytes: first.length, secondBytes: second.length, equal: first.every((value, index) => value === second[index]), assetURL: worldA.asset.cdnURL };
+	})()`;
+	const sharedResult = await evaluate( sharedExpression );
+	assert.equal( sharedResult.exceptionDetails, undefined, `browser CDN sharing failed: ${JSON.stringify( sharedResult.exceptionDetails )}` );
+	assert.deepEqual( sharedResult.result?.value, { sameURL: true, firstBytes: assetBytes.byteLength, secondBytes: assetBytes.byteLength, equal: true, assetURL: `https://127.0.0.1:${port}/sha256/${digest}` }, 'both worlds load the same verified asset URL' );
+	assert.equal( requests.get( `/sha256/${digest}` ), 1, `the browser HTTP cache transfers the shared immutable URL once across world loads; requests=${JSON.stringify( assetRequests )}` );
+
+	const priorityExpression = `(async () => {
+		const { fetchWorldAssetFromCDN, worldAssetCDNURL } = await import('/WorldAssetCDN.js');
+		const asset = { id: 'sha256:${digest}', bytes: ${assetBytes.byteLength}, kind: 'glb', priority: 'visible' };
+		const background = { id: 'sha256:${backgroundDigest}', bytes: ${backgroundBytes.byteLength}, kind: 'glb', priority: 'background' };
+		const sharedBase = location.origin;
+		const worldA = { asset: { ...asset, cdnURL: worldAssetCDNURL(sharedBase, asset.id) } };
 		background.cdnURL = worldAssetCDNURL(sharedBase, background.id);
+		await caches.delete('elsemesh-world-assets-v1');
 		await fetchWorldAssetFromCDN(background, { priorityRank: 3, cacheBudgetBytes: background.bytes });
 		await fetchWorldAssetFromCDN(worldA.asset, { priorityRank: 1, cacheBudgetBytes: worldA.asset.bytes });
 		const storage = await caches.open('elsemesh-world-assets-v1');
 		const evictedBackground = await storage.match(background.cdnURL) === undefined;
 		const retainedVisible = await storage.match(worldA.asset.cdnURL) !== undefined;
-		return { sameURL: worldA.asset.cdnURL === worldB.asset.cdnURL, firstBytes: first.length, secondBytes: second.length, equal: first.every((value, index) => value === second[index]), evictedBackground, retainedVisible };
+		return { evictedBackground, retainedVisible };
 	})()`;
-	const result = await evaluate( expression );
-	assert.equal( result.exceptionDetails, undefined, `browser CDN verification failed: ${JSON.stringify( result.exceptionDetails )}` );
-	assert.deepEqual( result.result?.value, { sameURL: true, firstBytes: assetBytes.byteLength, secondBytes: assetBytes.byteLength, equal: true, evictedBackground: true, retainedVisible: true }, 'both worlds share verified content and real CacheStorage evicts only lower-priority data' );
-	assert.equal( requests.get( `/sha256/${digest}` ), 1, `the browser HTTP cache transfers the shared immutable URL once across world loads; requests=${JSON.stringify( assetRequests )}` );
-	console.log( 'headless Chromium reused one immutable CDN response across two world asset loads' );
+	const priorityResult = await evaluate( priorityExpression );
+	assert.equal( priorityResult.exceptionDetails, undefined, `browser CacheStorage priority check failed: ${JSON.stringify( priorityResult.exceptionDetails )}` );
+	assert.deepEqual( priorityResult.result?.value, { evictedBackground: true, retainedVisible: true }, 'real CacheStorage evicts lower-priority content and retains visible content' );
+	console.log( 'headless Chromium reused shared CDN content and preserved CacheStorage priority' );
 } finally {
 	await stopBrowser();
 	await new Promise( resolveClose => server.close( resolveClose ) );
