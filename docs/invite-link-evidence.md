@@ -852,3 +852,13 @@ The signed profile manifest contains no static assets and declares a dynamic
 region provider; its configured loopback `/healthz` returned 200 after restart.
 This verifies provider liveness only, not a successful region response or
 rendered scene.
+
+## Peer asset grant replay-budget checks, 2026-12-28
+
+From the external server build tree, `go test ./worldd -run
+'^TestPeerAssetGrantBudget' -count=1` passed. The focused tests verify that
+repeated authorization using the same signed grant consumes one daemon-wide
+byte/request budget, that a full table rejects a new unique grant, and that
+expired replay records are pruned before a new grant is admitted. They do not
+exercise browser-to-cache WebRTC or asset-hash verification; those live and
+integration gates remain open.
