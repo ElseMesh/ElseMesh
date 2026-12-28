@@ -553,7 +553,7 @@ export class WorldConnector {
 	}
 
 	async #ensureInviteAuthorization( signal ) {
-		if ( ! this.inviteTicket && ! this.identityRequired || this.contentCapability && this.contentCapabilityExpiresAt > Date.now() + 15000 && this.inviteIdentityAuthenticated && ! this.inviteIdentityBindingPending ) return;
+		if ( ! this.inviteTicket && ! this.identityRequired || this.contentCapability && this.contentCapabilityExpiresAt > Date.now() + 15000 && ! this.inviteIdentityBindingPending ) return;
 		invariant( isWorldID( this.worldId ), 'Invite authentication requires a resolved world ID' );
 		if ( this.identityRequired || this.accountSessionToken || this.inviteIdentityBindingPending ) {
 			await this.visitorIdentity?.configureForConnector?.( this );
