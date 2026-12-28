@@ -1093,3 +1093,6 @@ out. This is not a successful invite/admission test: Pi3's host-level ZeroTier
 route works, but this old headless browser did not complete graphics startup.
 The browser mixed-content block is separate from the earlier TAP-interface
 state and must not be reported as a ZeroTier membership failure.
+Chromium also logged that WebAssembly code generation was disallowed by its
+embedder and fell back to JavaScript movement support. This message does not
+identify why graphics-backend initialization remained stalled.

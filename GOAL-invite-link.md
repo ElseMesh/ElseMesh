@@ -27,6 +27,8 @@ See [the browser WebRTC Pi3 proof of concept](docs/browser-webrtc-pi3-poc.md) fo
 
 Use the Flip7 as an additional real-device invite client: open and test the actual invite link on Flip7 while it is connected to the `modest-henry` ZeroTier network (shown by the local CLI as `modest_henry`). Verify that the advertised default IPv4 route and observed public egress both route through Pi3, which is on a different part of the internet, then compare the invite result with a client that is not using ZeroTier. Network membership alone does not prove that traffic used the Pi3 route. Run visual checks only in a Flip7 virtual display. Current device and route observations are recorded in [invite-link evidence](docs/invite-link-evidence.md).
 
+If Flip7 is unavailable, use Pi3 as a secondary test client. Distinguish Pi3 host-level ZeroTier route checks from browser invite checks, and confirm the browser's selected transport and successful admission before calling the invite flow tested. A healthy route from Pi3 alone does not satisfy the Flip7 Modest Henry egress and real-device gates.
+
 ## Implementation status (updated 2026-12-28)
 
 | Work item | Done | Progress summary and remaining work |
