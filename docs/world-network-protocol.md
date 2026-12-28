@@ -808,10 +808,11 @@ current worldd selection, and the serving PeerID has an active owner-signed
 owner-signed grant. The browser may also request `peer-assets.candidates.get`
 for the same bounded list of currently selected asset IDs. The reply returns
 at most four currently connected cache PeerIDs that have an active signed
-`content-cache` grant; it omits a total-candidate count and does not claim each
-peer has every requested asset. Candidate discovery is a reachability hint,
-not an authorization result. The request sends no asset bytes, and browser-to-
-cache transfer is not yet implemented.
+`content-cache` grant and confirm every requested asset is locally verified.
+The owner probes at most sixteen connected caches with a short timeout. The
+reply omits a total-candidate count. Availability is not reserved, so a peer
+may still go offline before transfer; the request sends no asset bytes, and
+browser-to-cache transfer is not yet implemented.
 
 Portal adjacency is never a hosting grant. A neighbouring world/worldd may
 replicate, cache or serve destination content only when that destination

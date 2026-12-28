@@ -2032,6 +2032,7 @@ type gatewayMessage struct {
 	AssetSelectionVersion       uint64                   `json:"assetSelectionVersion,omitempty"`
 	CancelRequestID             string                   `json:"cancelRequestId,omitempty"`
 	requestContext              context.Context
+	fromPeerStream              bool
 	authenticatedZeroTierNodeID uint64
 }
 
@@ -2049,7 +2050,8 @@ type peerResponse struct {
 	RequestID                  string                       `json:"requestId,omitempty"`
 	Document                   *signedDocument              `json:"document,omitempty"`
 	PeerAssetGrant             *signedDocument              `json:"peerAssetGrant,omitempty"`
-	PeerAssetCandidates        []string                     `json:"peerAssetCandidates"`
+	PeerAssetCandidates        []string                     `json:"peerAssetCandidates,omitempty"`
+	AvailableAssetIDs          []string                     `json:"availableAssetIds,omitempty"`
 	RoleRevocations            *signedDocument              `json:"roleRevocations,omitempty"`
 	AuthorityLease             *signedDocument              `json:"authorityLease,omitempty"`
 	AssetID                    string                       `json:"assetId,omitempty"`
@@ -2256,6 +2258,7 @@ func (d *daemon) handlePeerStream(stream network.Stream) {
 	}
 	presenceSession := envelope.PresenceSession
 	bindPresenceRequest(&envelope, stream.Conn().RemotePeer().String(), presenceSession)
+	envelope.fromPeerStream = true
 	envelope.gatewayPeerID = stream.Conn().RemotePeer().String()
 	if envelope.Type == "webrtc.offer" && presenceSessionPattern.MatchString(presenceSession) {
 		envelope.PresenceSession = presenceSession
@@ -2331,6 +2334,8 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 		return d.issuePeerAssetGrant(request, time.Now())
 	case "peer-assets.candidates.get":
 		return d.peerAssetCandidates(request, time.Now())
+	case "peer-assets.availability.get":
+		return d.peerAssetAvailability(request, time.Now())
 	case "region.get":
 		if !d.contentRequestAuthorized(request, time.Now()) {
 			return peerResponse{}, errors.New("invite_auth_required")
@@ -2358,6 +2363,7 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 func (d *daemon) gatewayRequest(ctx context.Context, request gatewayMessage) (peerResponse, error) {
 	if request.TargetPeerID == d.host.ID().String() && request.WorldID == d.world.WorldID {
 		request.gatewayPeerID = d.host.ID().String()
+		request.requestContext = ctx
 		return d.localRequest(request)
 	}
 	if session := d.browserHostSession(request.WorldID, request.TargetPeerID); session != nil {
@@ -2368,6 +2374,7 @@ func (d *daemon) gatewayRequest(ctx context.Context, request gatewayMessage) (pe
 	}
 	if request.TargetPeerID == d.host.ID().String() {
 		request.gatewayPeerID = d.host.ID().String()
+		request.requestContext = ctx
 		return d.localRequest(request)
 	}
 	peerID, err := peer.Decode(request.TargetPeerID)
