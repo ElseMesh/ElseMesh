@@ -833,3 +833,10 @@ that the HTTP request used Pi3's ordinary network interface rather than its
 ZeroTier interface. This verifies public node-record reachability from Pi3,
 not invite admission, asset delivery, gameplay, or Flip7's Modest Henry egress
 route; Flip7 has not yet redeemed this invite.
+
+At 10:37 UTC, Pi3 attempted the invite's direct private locator. Its route
+lookup selected the WLAN default gateway and the node-record request timed out.
+`zerotier-cli` reported the ElseMesh network as `OK` with an assigned
+`172.22.0.0/16` address, but the corresponding interface was `DOWN` and no
+active `172.22.0.0/16` route was installed. This is a failed Pi3 direct-route
+check; it does not establish how the locator behaves on a connected client.
