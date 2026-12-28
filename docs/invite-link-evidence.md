@@ -800,6 +800,15 @@ verified the old request was aborted and the newer region set remained active.
 This verifies the client-side supersession behavior, not a live moving visitor,
 portal approach, or rendered-world transition.
 
+On 2026-12-28, source revision `ced4f5f4` added the `peer-assets.grant.get`
+worldd gateway request. It returns an owner-signed short-lived peer grant only
+when the presence capability is active, the browser key was proved during
+admission, requested assets remain selected for that visitor, and the serving
+peer has an active owner-signed `content-cache` grant. The full `worldd`
+package suite passed from the external build tree. No browser currently
+requests or consumes the grant, so this does not verify peer discovery,
+browser-to-cache key proof, or asset transfer.
+
 On 2026-12-28, source revision `bcd4a789` added importance-aware eviction to
 the dynamic provider's in-memory progressive byte-range cache. A focused test
 confirmed that a visible range can displace nearby data, background data is
