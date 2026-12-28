@@ -899,3 +899,11 @@ public Funnel endpoint returned HTTP 200 for the signed node record. The
 existing Player 5 invite remains active and unclaimed. These checks verify
 deployment, public route liveness, and admission gating, not a browser invite
 redemption or rendered world.
+
+At 2026-12-28 14:18 UTC, `node test/world-directory.mjs` passed from the
+current source tree. Its invite-route assertions verify that the embedded
+ZeroTier locator is attempted first without a resolver lookup, that a
+successful ZeroTier session stays on that route, and that a failed private
+attempt proceeds to signed directory discovery and a public provider. This
+confirms route-selection behavior in the mocked provider fixture, not a live
+Flip7 connection.
