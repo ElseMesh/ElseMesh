@@ -2,12 +2,17 @@
 
 ## Goal and boundary
 
-Use already cached immutable assets from nearby visitors to reduce downloads
-from `worldd`, a gateway, or a CDN. `worldd` remains authoritative for visitor
+Use already cached immutable assets from peers to reduce downloads from the
+owner `worldd`, a gateway, or a CDN. `worldd` remains authoritative for visitor
 admission, world and portal transitions, asset selection, and selection
-priority. Peer availability is an optional source for an asset that
-`worldd` has already selected for the visitor. A peer must not choose the
-world, reveal an unselected asset inventory, or grant access to a world.
+priority. Peer availability is an optional source for an asset that `worldd`
+has already selected for the visitor. A peer must not choose the world, reveal
+an unselected asset inventory, or grant access to a world.
+
+There are two peer roles. Authorized `worldd` cache nodes already synchronize
+owner-declared assets over libp2p and can be listed as provider candidates.
+Browser visitors do not yet advertise or serve their browser caches; that is
+the browser-to-browser feature described below.
 
 Asset identity remains the existing `sha256:<digest>` plus declared byte
 length. The receiver verifies the complete assembled asset against both values
@@ -66,6 +71,23 @@ copies. The peer protocol does not create a separate content classification.
 Peer asset delivery is a data source after admission; it must not change the
 invite's ZeroTier-first connection-attempt order.
 
+## Existing daemon cache peers
+
+Owner-authorized `worldd` nodes can use an owner-signed `content-cache` grant
+to synchronize immutable assets from the owner over libp2p. The cache node
+checks the owner-signed manifest, transfers bounded 192 KiB chunks, verifies
+the declared byte count and SHA-256 digest before installing each asset, and
+syncs the owner's signed role-revocation state. The directory can include
+authorized cache peers in provider results, and browser provider recovery can
+try another signed provider after the selected one fails.
+
+This gives an operator-controlled daemon cache path without using a public
+CDN. It does not depend on visitor upload, does not create a global peer
+index, and does not prove that a browser has downloaded from a cache peer in a
+live multi-node session. The local gateway integration exercises cache-node
+synchronization and admitted browser asset delivery; a browser transfer
+specifically served by the cache node remains to be verified.
+
 ## Authorization and revocation
 
 The current `contentCapability` is an opaque bearer value backed by
@@ -123,6 +145,11 @@ do not depend on private grants.
 6. Verify cache-priority behavior and the complete invite flow on browsers
    both on and off the shared ElseMesh ZeroTier network.
 
-Implementation has not started. The existing immutable browser cache,
-content-hash checks, worldd-selected asset queue, and direct WebRTC channel are
-reusable foundations, not proof of peer-assisted delivery.
+Implementation is **30% done**. The daemon-to-daemon `content-cache` path,
+owner-signed hosting grant, provider discovery, and digest-verified cache
+installation exist. Focused integration coverage confirms an authorized cache
+node can synchronize an owner's signed asset over libp2p. Browser visitors do
+not yet exchange cached bytes directly, and a browser transfer from a cache
+provider still needs an end-to-end test. The browser cache, content-hash
+checks, worldd-selected asset queue, and direct WebRTC channel remain the
+foundations for the remaining work.

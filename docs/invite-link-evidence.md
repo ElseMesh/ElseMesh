@@ -678,3 +678,11 @@ At 2026-12-28 00:52 UTC, `https://elsemesh.org/` showed build stamp
 invite was still unexpired through 2026-12-29 00:47 UTC. The Flip7 result has
 not yet been reported, so neither the public fallback nor successful direct
 ZeroTier gameplay is verified on that device.
+
+At 2026-12-28 01:01 UTC, the external-build-tree
+`npm run test:world-gateway` integration passed. Its fixture started an owner
+and an owner-authorized `content-cache` worldd, waited for the cache node to
+download and digest-verify the owner's asset over libp2p, then verified invite
+admission and browser-side asset integrity through the owner gateway. This
+confirms daemon cache synchronization and owner-served browser delivery; it
+does not establish that the browser received bytes from the cache node.
