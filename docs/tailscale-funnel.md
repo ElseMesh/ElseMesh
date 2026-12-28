@@ -101,7 +101,11 @@ address and the same fixed `--p2p-port` when generating the invite. The compact
 ticket carries the private IPv4 suffix and port; the URL also carries the
 public HTTPS gateway. The browser tries the private route first and falls
 through to Funnel when the player is not on the shared ElseMesh network or the
-private attempt fails. The ticket does not contain a Tailscale auth key,
+private attempt fails. It does not race Funnel against ZeroTier. If ZeroTier
+connects, the session stays on that route. If it fails, the browser tries the
+public gateway and can use direct WebRTC through its signaling connection
+before falling back to gateway data transports allowed by the signed policy.
+The ticket does not contain a Tailscale auth key,
 tailnet ID, or Tailscale device identity.
 
 For resolver fallback, start the long-running `worldd` with

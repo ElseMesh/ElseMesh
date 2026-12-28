@@ -66,12 +66,16 @@ flowchart LR
 
 The invite route order is sequential: embedded ZeroTier locator first, then
 the invite's public gateway, then resolver-discovered provider routes if
-needed. Each selected gateway may provide WebSocket or WebTransport; WebRTC is
-another direct data path available after the primary ZeroTier route fails.
-Setup and signaling may use the selected world gateway or a configured
-rendezvous service; neither one carries WebRTC asset bytes. The resolver is a
-discovery mechanism, not a transport, and is contacted only when an explicit
-route cannot provide the world.
+needed. Once the direct ZeroTier connection succeeds, it remains the session
+transport. Only after it fails does the browser try public alternatives. For a
+public gateway, the browser uses its signaling WebSocket to attempt a direct
+WebRTC data channel first; if that cannot be established, it falls back to
+WebTransport and then WebSocket, subject to the gateway's signed data policy.
+Additional signed provider routes are considered only when the current route
+cannot connect. Setup and signaling may use the selected world gateway or a
+configured rendezvous service; neither one carries WebRTC asset bytes. The
+resolver is a discovery mechanism, not a transport, and is contacted only
+when the invite's explicit routes cannot provide the world.
 
 ## Data and identity boundaries
 
