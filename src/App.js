@@ -784,26 +784,49 @@ export class App {
 			this.player.yaw = spawn.yaw;
 			this.player.pitch = spawn.pitch;
 			this.camera.quaternion.setFromEuler( new Euler( spawn.pitch, spawn.yaw, 0, 'YXZ' ) );
+			let admissionSession;
+			if ( connector.presenceEnabled ) {
+				admissionSession = new WorldPresenceSession( { connector, parent: scene, appearance: entryAppearance, avatarOptionId: entrySelection?.avatarOptionId || '', entryPointId: entrySelection?.id || '', onDoorStates: createWorldDoorAudioObserver( this.audio, connector ) } );
+				this.pendingWorldPresenceSession = admissionSession;
+				try {
+					const admitted = await admissionSession.admitAtSpawn( spawn );
+					admissionSession.startBootstrapHeartbeat();
+					this.player.setHostedWorldPose( new Vector3( admitted.position[ 0 ], admitted.position[ 1 ] + 1.62, admitted.position[ 2 ] ), spawn.yaw, spawn.pitch );
+					this.camera.position.copy( this.player.camera.position );
+					window.addEventListener( 'pagehide', () => admissionSession.dispose(), { once: true } );
+				} catch ( error ) {
+					admissionSession.dispose();
+					this.pendingWorldPresenceSession = null;
+					throw new Error( `Unable to enter this ThruHold: ${error.message}` );
+				}
+			}
 			const selectedObjects = connector.dynamicRegions
 				? selectLocalRegionStartupObjects( connector, connector.manifest, this.camera, spawn )
 				: selectWorldObjectsForView( connector.manifest, this.camera, { nearbyDistance: 0, maxPriority: 'background', maxDistance: 500 } );
-			const initialObjects = connector.dynamicRegions
+			const candidateInitialObjects = connector.dynamicRegions
 				? selectLocalRegionEntryObjects( connector, connector.manifest, selectedObjects, this.camera )
 				: selectedObjects;
+			const packageSelection = connector.assetSelection;
+			const selectedObjectIDs = packageSelection ? new Set( packageSelection.objectIds ) : null;
+			const selectedComponentIDs = packageSelection ? new Set( packageSelection.componentIds ) : null;
+			const selectedAssetIDs = packageSelection ? new Set( packageSelection.assets.map( item => item.assetId ) ) : null;
+			const initialObjects = selectedObjectIDs ? candidateInitialObjects.filter( object => selectedObjectIDs.has( object.id ) ) : candidateInitialObjects;
 			const initialComponents = selectWorldEntryComponentsForConnectorView( connector, connector.manifest, this.camera, {
 				nearbyDistance: 0,
 				maxDistance: connector.dynamicRegions ? localRegionStartupDistanceMeters( connector ) : 500,
 				maxPriority: 'background',
-			} ).filter( ( component ) => this.vegetationEnabled || ! isVegetationWorldComponent( component ) );
+			} ).filter( ( component ) => ( this.vegetationEnabled || ! isVegetationWorldComponent( component ) ) && ( ! selectedComponentIDs || selectedComponentIDs.has( component.id ) ) );
 			const initialObjectIDs = new Set( initialObjects.map( ( object ) => object.id ) );
 			if ( ! connector.dynamicRegions ) for ( const objectID of connector.initialRegionCellObjectIDs || [] ) initialObjectIDs.add( objectID );
 			if ( ! connector.dynamicRegions ) {
 				for ( const objectID of worldSpawnCollisionObjectIDs( connector.manifest, spawn, connector.manifest.rules.spawnRadius, connector.manifest.rules.playerCapsule ) ) initialObjectIDs.add( objectID );
 			}
+			if ( selectedObjectIDs ) for ( const objectID of initialObjectIDs ) if ( ! selectedObjectIDs.has( objectID ) ) initialObjectIDs.delete( objectID );
 			const initialComponentIDs = new Set( initialComponents.map( ( component ) => component.id ) );
 			const initialAssetIDs = new Set( connector.manifest.objects.filter( ( object ) => initialObjectIDs.has( object.id ) && object.assetId ).map( ( object ) => object.assetId ) );
 			for ( const component of initialComponents ) for ( const id of componentAssetIDs( component ) ) initialAssetIDs.add( id );
 			for ( const extension of connector.manifest.experience?.extensions || [] ) initialAssetIDs.add( extension.assetId );
+			if ( selectedAssetIDs ) for ( const assetID of initialAssetIDs ) if ( ! selectedAssetIDs.has( assetID ) ) initialAssetIDs.delete( assetID );
 			const progressiveAssets = new Map();
 			const initialViewPriorityByAsset = worldViewPriorityByAsset( initialObjects, initialComponents, this.camera );
 			const visibleAssets = await connector.preload( {
@@ -820,14 +843,13 @@ export class App {
 			registerWorldPackageCollisions( this.linkedWorldRoot, this.hostedColliders );
 			this.prepareHostedWorld( connector );
 			this.player.setHostedWorldPose( this.camera.position, this.player.yaw, this.player.pitch );
-			let admissionSession;
 			try {
 				if ( connector.presenceEnabled ) {
-					const candidates = worldSpawnCandidates( spawn, connector.manifest.rules.spawnRadius, this.hostedColliders, { playerCapsule: connector.manifest.rules.playerCapsule } );
-					if ( ! candidates.length ) throw new Error( 'No free player position exists within this ThruHold’s spawn radius' );
-					admissionSession = new WorldPresenceSession( { connector, parent: this.linkedWorldRoot, appearance: entryAppearance, avatarOptionId: entrySelection?.avatarOptionId || '', entryPointId: entrySelection?.id || '', onDoorStates: createWorldDoorAudioObserver( this.audio, connector ) } );
-					const admitted = await admissionSession.admit( this.player, candidates );
-					this.player.setHostedWorldPose( new Vector3( admitted.position[ 0 ], admitted.position[ 1 ] + 1.62, admitted.position[ 2 ] ), this.player.yaw, this.player.pitch );
+					const admittedPosition = admissionSession?.lastAcceptedPose?.position;
+					if ( ! admittedPosition ) throw new Error( 'Owner admission did not establish a hosted player pose' );
+					if ( ! worldSpawnCandidates( spawn, 0, this.hostedColliders, { playerCapsule: connector.manifest.rules.playerCapsule } ).length ) throw new Error( 'The world-authored spawn is obstructed by loaded collision; entry is blocked' );
+					admissionSession.stopBootstrapHeartbeat();
+					this.player.setHostedWorldPose( new Vector3( admittedPosition[ 0 ], admittedPosition[ 1 ] + 1.62, admittedPosition[ 2 ] ), this.player.yaw, this.player.pitch );
 					this.camera.position.copy( this.player.camera.position );
 				}
 			} catch ( error ) {

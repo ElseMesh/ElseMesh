@@ -44,6 +44,7 @@ try {
 	assert.equal( await app.init(), app );
 	assert.equal( selectedHostedBootstrap, true, 'remote WebGPU launches select the hosted package bootstrap' );
 	assert.equal( app.hostedPackageWorld, undefined, 'the bootstrap is the only method that marks hosted package runtime state' );
+	assert.match( App.prototype.init.toString(), /admitAtSpawn\( spawn \)[\s\S]*selectedAssetIDs[\s\S]*connector\.preload/, 'the WebGL hosted path admits at its authored spawn and applies worldd selection before package preload' );
 	assert.match( App.prototype.initHostedPackageWorld.toString(), /installDebugViews\( this \)/, 'hosted WebGPU worlds install the shared camera review controls' );
 	assert.match( App.prototype.initHostedPackageWorld.toString(), /candidateInitialObjects[\s\S]*selectedObjectIDs[\s\S]*selectedComponentIDs[\s\S]*selectedAssetIDs/, 'hosted WebGPU startup applies worldd package selection before loading package assets' );
 	assert.match( App.prototype.initHostedPackageWorld.toString(), /new RefractionPass\([\s\S]*sceneRenderer\.onBeforeWater = \(\) => this\.refraction\.render\( G\.seaLevel\.value \)/, 'hosted WebGPU water captures the below-water scene before rendering the surface' );
