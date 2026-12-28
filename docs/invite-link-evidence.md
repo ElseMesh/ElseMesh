@@ -781,3 +781,15 @@ deployment for the same source revision completed successfully. A fresh
 24-hour bearer invite with both the embedded direct locator and public Funnel
 fallback was prepared; its bearer URL is omitted here. Flip7 has not yet
 redeemed it, and its Modest Henry route through Pi3 has not been verified.
+
+On 2026-12-28, source revision `bcd4a789` added importance-aware eviction to
+the dynamic provider's in-memory progressive byte-range cache. A focused test
+confirmed that a visible range can displace nearby data, background data is
+not admitted when it would displace visible ranges, and a cached range is
+promoted when its parent asset becomes more important. From the external build
+tree, `node test/local-region-connector.mjs`, `node test/world-streaming.mjs`,
+`node test/world-directory.mjs`, and
+`node test/world-streaming-incremental-components.mjs` passed. The streaming
+test printed its expected WebTransport-to-WebSocket fallback diagnostic. These
+checks do not verify a moving visitor, live portal approach, rendered content,
+or the browser-managed persistent shared-CDN cache.
