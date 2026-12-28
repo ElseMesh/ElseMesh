@@ -109,9 +109,11 @@ func TestAuthorizedNeighborFetchesSignedManifestAndAssetOverLibp2p(t *testing.T)
 	if err := persistSignedRoleDocument(ownerStatePath, revocationDocument); err != nil {
 		t.Fatal(err)
 	}
-	owner := &daemon{host: ownerHost, manifest: document, world: ownerWorld, key: ownerKey, assetsDir: ownerAssets, verifiedAssets: make(map[string]assetFileStamp), roleState: revocationDocument, roleStateSerial: 1, roleStatePath: ownerStatePath}
+	owner := &daemon{ctx: context.Background(), host: ownerHost, manifest: document, world: ownerWorld, key: ownerKey, assetsDir: ownerAssets, verifiedAssets: make(map[string]assetFileStamp), roleState: revocationDocument, roleStateSerial: 1, roleStatePath: ownerStatePath}
 	ownerHost.SetStreamHandler(worldProtocol, owner.handlePeerStream)
 	cache := &daemon{ctx: context.Background(), host: cacheHost, manifest: document, world: cacheWorld, key: cacheKey, assetsDir: cacheAssets, verifiedAssets: make(map[string]assetFileStamp), roleStatePath: cacheStatePath}
+	cacheHost.SetStreamHandler(worldProtocol, cache.handlePeerStream)
+	ownerHost.Peerstore().AddAddrs(cacheHost.ID(), cacheHost.Addrs(), peerstore.PermanentAddrTTL)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -140,5 +142,49 @@ func TestAuthorizedNeighborFetchesSignedManifestAndAssetOverLibp2p(t *testing.T)
 	}
 	if !bytes.Equal(got, content) {
 		t.Fatal("neighbor cache bytes differ from the owner asset")
+	}
+
+	token, tokenHash, err := newContentCapability()
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimKey := "cache-integration-bearer-claim"
+	requester := "sha256:" + string(bytes.Repeat([]byte{'a'}, 64))
+	owner.inviteContentTokens = map[string]inviteContentToken{
+		tokenHash: {PresenceKey: "visitor-presence", InviteClaimKey: claimKey, VisitorKeyFingerprint: requester, ExpiresAt: time.Now().Add(time.Hour)},
+	}
+	uploadGrant, err := createPeerAssetUploadGrant(document, ownerKey, requester, cacheID.String(), []string{assetID}, time.Now().Add(time.Hour), time.Now())
+	if err != nil {
+		t.Fatalf("create upload grant for revocation integration: %v", err)
+	}
+	if err := owner.registerPeerAssetUploadGrant(token, "visitor-presence", uploadGrant, time.Now()); err != nil {
+		t.Fatalf("register upload grant for revocation integration: %v", err)
+	}
+	grantID, err := peerAssetGrantDocumentID(uploadGrant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uploadAuthorization peerAssetGrant
+	if err := decodeStrictPayload(uploadGrant.Payload, &uploadAuthorization); err != nil {
+		t.Fatal(err)
+	}
+	activeUpload := &worldRTCSession{
+		id: "cache-integration-upload", worldID: manifest.WorldID,
+		peerAssetAuthorization: &peerAssetSessionAuthorization{Grant: uploadAuthorization, GrantID: grantID},
+	}
+	cache.webrtcSessions = map[string]*worldRTCSession{activeUpload.id: activeUpload}
+	owner.revokeInviteBearerCapabilities(claimKey)
+	revocationDeadline := time.Now().Add(5 * time.Second)
+	for !cache.peerAssetUploadGrantRevoked(grantID, time.Now()) && time.Now().Before(revocationDeadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !cache.peerAssetUploadGrantRevoked(grantID, time.Now()) {
+		t.Fatal("owner bearer-claim revocation did not reach the authorized cache over libp2p")
+	}
+	cache.webrtcMu.Lock()
+	_, stillActive := cache.webrtcSessions[activeUpload.id]
+	cache.webrtcMu.Unlock()
+	if stillActive {
+		t.Fatal("owner bearer-claim revocation left the cache upload session active")
 	}
 }
