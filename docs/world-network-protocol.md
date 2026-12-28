@@ -75,12 +75,14 @@ ElseMesh rendering remains browser-side WebGL/WebGPU.
 
 ## Spatial package selection
 
-**Roadmap — 35% done.** Dynamic-region providers already return per-visitor
-selection snapshots based on accepted presence, bounded movement lookahead,
-and world-authored portal-proximity zones. Static signed packages do not yet
-follow the same authority: the browser currently chooses object/component
-assets from the full manifest, and an admitted `asset.get` request is not
-restricted to that visitor's current selection.
+**Roadmap — 60% done.** Dynamic-region providers and static signed packages
+now return versioned per-visitor selections based on admitted presence,
+bounded movement lookahead, and world-authored portal-proximity zones. Static
+package selection is bound to the visitor capability, private asset requests
+outside it are rejected, and WebGL/WebGPU startup applies its initial
+selection before package preload. The browser validates snapshots and filters
+later object/component streaming. Cache-capacity-aware selection and
+cancellation of stale predicted transfers remain incomplete.
 
 The target protocol applies to every world type and provider. After admission,
 `worldd` chooses the current and predicted-nearby content from the accepted
@@ -108,7 +110,9 @@ Higher-importance cached content must not be evicted to make room for
 predicted-next-location data. A small world may select all required content
 when the priority/cache budget allows it; a large world streams progressively.
 When a visitor moves, worldd replaces the selection snapshot and the browser
-cancels stale predicted transfers while preserving useful cached data.
+uses it for later requests. The browser must cancel stale predicted transfers
+while preserving useful cached data; that behavior remains to be implemented
+and verified.
 
 ## Owner-signed browser behavior events
 
