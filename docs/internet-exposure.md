@@ -530,3 +530,15 @@ or 45465 (`worldd` HTTP). The address itself was not recorded. This is
 consistent with their loopback-only binds and the Pi3 route observed at that
 time; it does not test the ZeroTier UDP transport, every possible port, or
 manual/upstream router mappings.
+
+## Independent public-ingress recheck (2026-12-28)
+
+A later read-only probe checked 17 sampled TCP ports corresponding to current
+non-loopback listeners from Pi3. Every connection timed out. The host and Pi3
+reported different public egress addresses, so this was not a same-NAT
+hairpin check. The native host input policy remains `drop`, and `upnpc -l`
+reported no UPnP IGD. This supports that the sampled TCP listeners were not
+reachable through that public path at that time; it does not prove that no
+manual router mapping exists, and it does not assess UDP reachability. The
+worldd ZeroTier UDP allowance remains intentional and needs a protocol-aware
+external test if direct public UDP reachability must be established.
