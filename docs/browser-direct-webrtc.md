@@ -3,12 +3,17 @@
 ## Purpose and boundary
 
 The browser should be able to send world requests directly to the selected
-`worldd` after the HTTPS/WSS gateway has introduced the peers. The gateway
-remains the signaling path and the compatibility transport. A direct data
-channel is an optimization and a path for peers whose gateway is not a content
-relay; it is not a new identity system or an authorization grant. The client
-continues to verify the owner-signed manifest and content hashes, and
-`worldd` continues to enforce its world and host rules.
+`worldd` after the HTTPS/WSS gateway has introduced the peers, when the primary
+route cannot be used. For invites, the embedded ElseMesh ZeroTier IPv4-plus-port
+locator is always the first route attempted. If that direct route works, keep
+the world session on ZeroTier; do not probe a public gateway or upgrade the
+session to WebRTC. Only after ZeroTier fails or browser local-network access is
+denied may the client try public gateways, WebRTC, or resolver-discovered
+providers. The gateway remains the signaling path and an allowed compatibility
+transport for these fallback routes. A direct data channel is not a new
+identity system or an authorization grant. The client continues to verify the
+owner-signed manifest and content hashes, and `worldd` continues to enforce its
+world and host rules.
 
 The browser client and daemon now implement this initial path. A real headless
 Chromium test uses a loopback signaling gateway separate from the target
@@ -20,10 +25,12 @@ deployment.
 
 ## Connection sequence
 
-1. The client opens the selected gateway and completes the existing `connect`
-   handshake for a world and target PeerID. The gateway returns configured
-   STUN URLs. If WebRTC is unavailable or the selected target rejects the offer,
-   the client keeps the current transport.
+1. The invite's direct ZeroTier route has already failed or been denied before
+   this sequence begins. The client opens the selected public fallback gateway
+   and completes the existing `connect` handshake for a world and target
+   PeerID. The gateway returns configured STUN URLs. If WebRTC is unavailable
+   or the selected target rejects the offer, the client keeps the current
+   fallback transport when its signed gateway data policy permits world data.
 2. The browser creates an ordered, reliable `elsemesh` data channel
    and a WebRTC offer. It sends the offer when ICE gathering completes or as
    soon as a server-reflexive/relay candidate is available. This keeps the
@@ -49,7 +56,8 @@ deployment.
    use the existing `peerResponse` shape and must match both `worldId` and
    `requestId`.
 6. The browser may use an explicitly approved direct WebTransport or WebSocket
-   path if WebRTC setup fails. It must not fall back to a Cloudflare Tunnel for
+   path if WebRTC setup fails. This fallback sequence does not change the
+   ZeroTier-first invite rule. It must not fall back to a Cloudflare Tunnel for
    world assets. If the only available gateway is a control-only Tunnel, fail
    asset requests clearly when direct data transport is unavailable. Mutating
    presence updates are never retried after an ambiguous disconnect; this
