@@ -654,3 +654,21 @@ Modest Henry address `192.168.194.7:8022` timed out. The configured `flip7`
 SSH alias still points to the earlier `192.168.192.7` address. No network
 membership or device display was changed; the current Flip7 network route and
 live invite result remain unverified.
+
+At 2026-12-28 00:48 UTC, the ZeroTier-primary transport regression passed in
+`test/world-rendezvous.mjs`: a reachable private route carried manifest data
+over its ZeroTier WebSocket and did not open WebRTC. The invite retry
+regression passed in `test/world-launcher.mjs`: retry rebuilt the original
+bearer ticket in the URL fragment and restored its embedded private locator.
+The production browser bundle also built successfully in the external build
+tree. Commit `d7319f5b` was visible in the public site's build stamp. The
+follow-up retry-helper commit `9cde05c0` had a GitHub Pages run in progress;
+the public site still served the earlier inline retry handler at this check,
+which already restored the same ticket fragment.
+
+The friend-invite worldd service was active. Its previous Quick Tunnel hostname
+did not resolve, while the configured Tailscale Funnel health endpoint returned
+HTTP 200. A separate 24-hour Player 2 test invite was created with the direct
+ZeroTier locator plus that Funnel fallback; its bearer URL is intentionally not
+stored here. Flip7 redemption, selected transport, and rendered gameplay still
+need a live phone check.
