@@ -1017,3 +1017,16 @@ matching SHA-256 digests. The selection-change case verifies that an in-flight
 asset download is aborted when a newer `worldd` snapshot no longer selects it,
 while a still-selected download continues. This is focused client-fixture
 coverage, not live movement or browser cache behavior.
+
+At 2026-12-28 16:57 UTC, the external-build-tree `npm run
+test:world-gateway` passed with elevated localhost access. Its isolated headless
+Chromium cases verified browser-key-authorized cache-peer delivery, tampered
+peer-chunk rejection with owner recovery, WebRTC negotiation-failure recovery,
+no-peer owner fallback, and an isolated live WSS invite/resolver/asset flow.
+From the source tree, `node test/world-rendezvous.mjs` passed the chunked 200,
+headerless 200, and headerless 304 region-response cases and rejected a
+malformed HTTP status. `go test ./worldd -run 'Test.*Region' -count=1` also
+passed in the external build tree; the compared `main.go`, `region_provider.go`,
+`webrtc_response.go`, and `webrtc_response_test.go` files had matching source
+and build SHA-256 digests. These are isolated fixtures, not a reproduction of
+the original phone session or a rendered-world check.
