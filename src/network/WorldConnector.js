@@ -2168,7 +2168,7 @@ function decodeBase64( value ) {
 function encodeBase64( bytes ) {
 	let binary = '';
 	for ( const byte of bytes ) binary += String.fromCharCode( byte );
-	return btoa( binary );
+	return btoa( binary ).replace( /=+$/, '' );
 }
 
 function concatenate( parts, length ) {
