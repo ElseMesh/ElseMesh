@@ -56,6 +56,17 @@ this was an interface-state issue, not a missing network authorization or
 resolver failure. This confirms Pi3's direct private route is working now;
 recheck after a reboot before treating interface recovery as persistent.
 
+Also on 2026-12-28, Rethink on Flip7 showed its remembered Modest Henry network
+disabled. The network was enabled without disabling the existing management
+overlay. Rethink then reported Modest Henry `OK`, with its IPv4 default route
+via Pi3. Pi3 has IPv4 forwarding enabled and an SNAT rule for the Modest Henry
+subnet on its internet interface. A public-IP probe from Pi3 succeeded, but
+Flip7's public egress was not independently observed. After the route change,
+ADB continued to list Flip7 but shell commands timed out, and the headless
+scrcpy client could not push its server. No browser invite was opened and no
+phone display was used. The configured route and Pi3 forwarding are verified;
+public egress and invite redemption remain open checks.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
