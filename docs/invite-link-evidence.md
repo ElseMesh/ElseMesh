@@ -889,6 +889,7 @@ bundled build's `libzt.so` SHA-256 matched the installed library; the service
 was stopped before replacing `worldd` and restarted at 13:18 UTC. The running
 binary reports revision `397f9397`. Post-restart checks returned HTTP 200 from
 `/healthz` and HTTP 401 from unauthenticated `/api/world/manifest`. The
+public Funnel endpoint returned HTTP 200 for the signed node record. The
 existing Player 5 invite remains active and unclaimed. These checks verify
-deployment and admission gating, not a browser invite redemption or rendered
-world.
+deployment, public route liveness, and admission gating, not a browser invite
+redemption or rendered world.
