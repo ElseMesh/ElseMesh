@@ -686,3 +686,21 @@ download and digest-verify the owner's asset over libp2p, then verified invite
 admission and browser-side asset integrity through the owner gateway. This
 confirms daemon cache synchronization and owner-served browser delivery; it
 does not establish that the browser received bytes from the cache node.
+
+At 2026-12-28 02:12 UTC, the friend-invite service was running an older
+`worldd` binary (`0b180bd3`) that predated the required invite locator and the
+current ZeroTier-first route fixes. The current Linux/amd64 ZeroTier-enabled
+build (`c593af0b`) was built and installed; the existing invite store was
+preserved. There were no established HTTP or direct-gateway connections at
+restart. After restart, `worldd --version` reported `c593af0b`, local
+`/healthz` returned 200, and an unauthenticated manifest request returned 401.
+From Pi3, the active Tailscale Funnel returned 200 for health and the signed
+node record, and 401 for the unauthenticated manifest.
+
+A fresh 24-hour Player 3 test invite was created with the current direct
+ZeroTier IPv4-plus-port locator and the Tailscale Funnel fallback. Its bearer
+URL is intentionally not stored in the repository. Flip7 must first try it on
+the Modest Henry network to exercise the public fallback; a separate run on
+the shared ElseMesh ZeroTier network is still needed to verify the primary
+private route. Neither browser redemption nor rendered world content has yet
+been observed for this invite.
