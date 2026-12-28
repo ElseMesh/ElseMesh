@@ -51,7 +51,7 @@ try {
 		const fallback = Object.create( WebGLFallback.prototype );
 		const reachedWorldLoading = new Error( 'lighting initialized' );
 		fallback.THREE = three;
-		fallback.app = { qs: new URLSearchParams(), settings: { timeOfDay: 12, exposure: 1 }, worldManifestPromise: Promise.resolve( { manifest: { experience: { environment } } } ) };
+		fallback.app = { qs: new URLSearchParams(), settings: { timeOfDay: 12, exposure: 1 }, getWorldTimeOfDay: () => 12, worldManifestPromise: Promise.resolve( { manifest: { experience: { environment } } } ) };
 		fallback.worldLink = {};
 		fallback.renderer = { shadowMap: {} };
 		fallback.scene = new three.Scene();
