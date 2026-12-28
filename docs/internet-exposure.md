@@ -57,6 +57,33 @@ edge router. A listening socket alone does not establish that it is reachable
 from the public Internet; verify the host firewall, router/NAT, and public
 address separately.
 
+## Current worldd HTTP route inventory (source review, 2026-12-28)
+
+These routes are mounted by `server/worldd/main.go`. Route presence does not
+imply public access to world content; every hosted world enables invite
+protection.
+
+| Route | Methods | Exposure and checks |
+| --- | --- | --- |
+| `/healthz` | no explicit method restriction | Public, no-store, returns only `status: ok`. |
+| `/.well-known/elsemesh/node` | `GET`, `OPTIONS` | Public signed node record; lookup rate-limited. Other methods return 405. |
+| `/api/lookup?worldId=…` | `GET`, `OPTIONS` | Public provider discovery for the requested WorldID; rate-limited and bounded. It returns provider IDs and authority metadata, not a manifest or asset list. |
+| `/api/world/manifest` | `GET` | Requires a valid world content capability and a node authorized to serve the manifest. Response is `private, no-store`. |
+| `/api/assets/<sha256>` | `GET`, `HEAD` | Requires a valid world content capability, an owner or active content-cache grant, a manifest-declared asset, and a verified local asset file. Responses are private and immutable for up to 30 days. |
+| `/api/world/roles/revocations` | `GET`, `PUT`, `OPTIONS` | Browser `GET` returns 404. `PUT` is rate-limited and accepts only a bounded, strictly decoded, owner-signed, current-serial revocation document. |
+| `/api/world/proposals` | `POST`, `OPTIONS` | Always mounted; returns 503 when the owner proposal inbox is not configured. When enabled, owner node only, with bounded body, signed submission validation, and shared signed-write rate limit. |
+| `/gateway` | WebSocket upgrade | Exact allowed browser Origin, connection and message limits. Establishes a session; manifest, asset, region, and gameplay requests still pass their own admission and scope checks. |
+| `/browser-host` | WebSocket upgrade | Exact allowed browser Origin and connection/message limits. A nonce challenge and signed world registration are required before the host is installed. |
+| `/api/provider-config`, `/api/challenge`, `/api/session`, `/api/session/facebook`, `/api/auth/telegram/start`, `/api/auth/telegram/callback`, `/api/me`, `/api/world-identity`, `/api/me/key`, `/api/logout`, `/api/account` | delegated to accountd | Mounted only when `--accountd-url` is configured, using an explicit path allowlist. Provider-token verification and account/session policy remain in accountd. |
+| `/v1/*` | region-provider methods | Mounted on this listener only when a region provider is configured without a directory URL, public gateway, or ZeroTier network. Enforces path/method limits, exact Origin policy when an Origin is supplied, content-capability checks, and admitted presence/selection checks for region content. |
+| `/gateway-webtransport` | WebTransport | Mounted only when the separate WebTransport listener is configured; shares the world gateway's connection and application admission limits. |
+| `/debug/zerotier/paths` | `GET` | Mounted only with `--zerotier-path-diagnostics`; rejects non-loopback peers, non-loopback Host values, and forwarded-address headers. |
+
+This inventory describes source-level route registration and guards. It is not
+proof that every optional route is enabled or reachable on a particular host.
+For deployment, compare the effective `worldd` command line and listeners,
+reverse-proxy routes, host firewall, and router/NAT rules against this table.
+
 ## Live audit snapshot (2026-12-24)
 
 The public website returned HTTP 200 with one-year HSTS, the documented CSP,
