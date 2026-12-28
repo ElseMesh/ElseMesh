@@ -487,5 +487,7 @@ browser-host and rendezvous writes have five-second deadlines. After restart,
 local health returned 200, the signed node record retained the same private
 locator, unauthenticated manifest access returned 401, and Pi3 fetched the
 public Funnel node record with HTTP 200. The existing player-5 invite remained
-active and unclaimed. The build succeeded, but saturation/slow-reader behavior,
-invite redemption, and admitted asset transfer were not exercised here.
+active and unclaimed. The build succeeded, but invite redemption and admitted
+asset transfer were not exercised here. Focused Go tests verify per-client,
+global, and shared-proxy limiter accounting and capacity release; they do not
+simulate slow readers or assert a live HTTP 429 under server saturation.
