@@ -913,3 +913,13 @@ HTTPS: the signed node record returned 200, the unauthenticated world manifest
 returned 401, and `/healthz` returned 200. This confirms remote public-gateway
 reachability and the unauthenticated manifest gate; it does not exercise an
 invite redemption or browser transport selection.
+
+At 2026-12-28 14:34 UTC, Pi3 fetched the public `/api/provider-config` through
+Funnel. It returned `elsemesh.account-provider-config/1` with non-empty
+Google, Facebook, and Telegram client configuration. A local check of the
+running `accountd` process confirmed non-empty environment values for the
+Google client ID, Facebook app ID and secret, and Telegram client ID and
+secret without reading or printing their values. The accountd config directory
+is mode 700 and both secret files are mode 600. This verifies deployed
+configuration presence and file permissions, not provider token validity or
+successful Google, Facebook, or Telegram sign-in.
