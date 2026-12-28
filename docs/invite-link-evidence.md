@@ -1192,3 +1192,12 @@ verify that a reachable ZeroTier WebSocket serves the manifest without opening
 WebRTC, and that an unreachable private route is tried before the signed
 public gateway and rendezvous fallback. These are isolated fixtures, not a
 live Flip7 invite or rendering result.
+
+At 2026-12-28 23:42 UTC, the live signed node record advertised private
+locator `172.22.251.0:42901` and the configured public Tailscale Funnel. Pi3's
+route lookup selected its ElseMesh ZeroTier interface `ztk4jkpbgv` with source
+address `172.22.80.141`; a request from Pi3 to the private locator's
+`/healthz` returned HTTP 200. This confirms current host-level route and
+service reachability from Pi3. It does not show whether the ZeroTier packets
+used a direct physical path or a relay, nor does it test browser admission or
+rendering.
