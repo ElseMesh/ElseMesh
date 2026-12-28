@@ -1108,7 +1108,7 @@ func (d *daemon) maintainWorldInviteExpiry(ctx context.Context) {
 		}
 	}
 	prune()
-	ticker := time.NewTicker(time.Hour)
+	ticker := time.NewTicker(worldInvitePruneInterval)
 	defer ticker.Stop()
 	for {
 		select {

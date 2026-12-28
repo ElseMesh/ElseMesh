@@ -35,6 +35,7 @@ const (
 	worldInviteCodeChars      = 66
 	worldInviteMaxBytes       = 4 << 20
 	worldInviteMaxLifetime    = 24 * time.Hour
+	worldInvitePruneInterval  = 5 * time.Minute
 )
 
 func worldInviteURL(baseURL, code, gateway string) (string, error) {
