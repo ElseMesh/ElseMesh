@@ -523,3 +523,10 @@ libzt transport. No UPnP IGD was discovered. Pi3 again received 200 from the
 signed node record and health endpoint and 401 from the unauthenticated world
 manifest. Upstream/manual router mappings and an admitted Flip7 session remain
 unverified, so this is not a complete Internet-exposure audit.
+
+At 2026-12-28 14:45 UTC, a targeted TCP probe from Pi3 to the host's public
+egress address could not connect to ports 39102 (`accountd`), 42901 (libp2p),
+or 45465 (`worldd` HTTP). The address itself was not recorded. This is
+consistent with their loopback-only binds and the Pi3 route observed at that
+time; it does not test the ZeroTier UDP transport, every possible port, or
+manual/upstream router mappings.
