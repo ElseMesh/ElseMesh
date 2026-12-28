@@ -27,6 +27,33 @@ func TestWorldLookupAllowsCredentialFreeCrossOriginReads(t *testing.T) {
 	}
 }
 
+func TestNodeRecordRateLimitLeavesPreflightAvailable(t *testing.T) {
+	d := presenceTestDaemon(t)
+	preflight := httptest.NewRecorder()
+	d.handleNodeRecord(preflight, httptest.NewRequest(http.MethodOptions, "/.well-known/elsemesh/node", nil))
+	if preflight.Code != http.StatusNoContent || preflight.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("node-record CORS preflight = status %d, headers %v", preflight.Code, preflight.Header())
+	}
+
+	for i := 0; i < maxWorldLookupRequestsPerMinute; i++ {
+		request := httptest.NewRequest(http.MethodGet, "/.well-known/elsemesh/node", nil)
+		request.RemoteAddr = "198.51.100.10:43210"
+		response := httptest.NewRecorder()
+		d.handleNodeRecord(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("node-record request %d returned status %d, want 200", i+1, response.Code)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/.well-known/elsemesh/node", nil)
+	request.RemoteAddr = "198.51.100.10:43210"
+	limited := httptest.NewRecorder()
+	d.handleNodeRecord(limited, request)
+	if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") != "60" || limited.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("limited node-record response = status %d, headers %v, want 429 with Retry-After and CORS", limited.Code, limited.Header())
+	}
+}
+
 func TestWorldLookupPrioritizesLiveBrowserHostsWithoutDuplicates(t *testing.T) {
 	got := appendBrowserHostProviders(nil, []string{"browser-owner", "shared"}, 3)
 	got = appendBrowserHostProviders(got, []string{"local", "shared", "dht"}, 3)

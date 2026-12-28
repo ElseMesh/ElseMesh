@@ -264,3 +264,15 @@ This verifies the boundary in the tested Chromium build only. Other browser
 engines remain unverified, and the worker deadline is still needed to bound
 extension CPU use. This does not claim isolation from browser-engine
 vulnerabilities.
+
+## Signed node-record request limit (2026-12-28)
+
+Source review found that `/.well-known/elsemesh/node` signed a fresh public
+record for every GET without applying a request limit. GETs now share the
+existing bounded world-lookup budget: 60 requests per minute per directly
+observed client IP, or 600 per minute across loopback-proxied requests.
+Excess requests receive HTTP 429 and `Retry-After: 60`. CORS preflight remains
+available and does not consume the GET budget. Focused `worldd` HTTP tests
+verify successful signed responses through the limit, the 429 response and
+headers, and the preflight behavior. This limits repeated signing work; it is
+not a general volumetric denial-of-service defense.

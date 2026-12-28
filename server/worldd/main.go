@@ -1551,6 +1551,11 @@ func (d *daemon) handleNodeRecord(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if !d.gatewayLimitState().allowLookup(requestClientKey(r), time.Now()) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "too many node-record requests", http.StatusTooManyRequests)
+		return
+	}
 	doc, err := signDocument("elsemesh.node/1", d.nodeRecordPayload(), d.key)
 	if err != nil {
 		http.Error(w, "could not sign node record", http.StatusInternalServerError)
