@@ -26,6 +26,9 @@ const helperPath = resolve( fileURLToPath( new URL( '../src/network/WorldAssetCD
 const priorityCachePath = resolve( fileURLToPath( new URL( '../src/network/PriorityAssetCache.js', import.meta.url ) ) );
 const assetBytes = Buffer.from( 'one shared CDN asset fetched by two worlds' );
 const digest = createHash( 'sha256' ).update( assetBytes ).digest( 'hex' );
+const backgroundBytes = Buffer.from( 'background predicted asset' );
+const backgroundDigest = createHash( 'sha256' ).update( backgroundBytes ).digest( 'hex' );
+const assetPayloads = new Map( [ [ digest, assetBytes ], [ backgroundDigest, backgroundBytes ] ] );
 const requests = new Map();
 const assetRequests = [];
 const html = '<!doctype html><meta charset="utf-8"><title>ElseMesh shared CDN cache check</title><p>Isolated cache check</p>';
@@ -40,17 +43,19 @@ const server = createServer( { key: readFileSync( key ), cert: readFileSync( cer
 	} else if ( pathname === '/PriorityAssetCache.js' ) {
 		response.writeHead( 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } );
 		response.end( readFileSync( priorityCachePath ) );
-	} else if ( pathname === `/sha256/${digest}` ) {
+	} else if ( pathname.startsWith( '/sha256/' ) && assetPayloads.has( pathname.slice( '/sha256/'.length ) ) ) {
+		const requestedDigest = pathname.slice( '/sha256/'.length );
+		const payload = assetPayloads.get( requestedDigest );
 		requests.set( pathname, ( requests.get( pathname ) || 0 ) + 1 );
-		assetRequests.push( { method: request.method, cacheControl: request.headers[ 'cache-control' ] || '', pragma: request.headers.pragma || '', ifNoneMatch: request.headers[ 'if-none-match' ] || '' } );
+		assetRequests.push( { method: request.method, requestedDigest, cacheControl: request.headers[ 'cache-control' ] || '', pragma: request.headers.pragma || '', ifNoneMatch: request.headers[ 'if-none-match' ] || '' } );
 		response.writeHead( 200, {
 			'Content-Type': 'application/octet-stream',
-			'Content-Length': assetBytes.byteLength,
+			'Content-Length': payload.byteLength,
 			'Cache-Control': 'public, max-age=31536000, immutable',
 			'Access-Control-Allow-Origin': '*',
-			'ETag': `"${digest}"`,
+			'ETag': `"${requestedDigest}"`,
 		} );
-		response.end( assetBytes );
+		response.end( payload );
 	} else {
 		response.writeHead( 404, { 'Cache-Control': 'no-store' } );
 		response.end();
@@ -125,16 +130,24 @@ try {
 	const expression = `(async () => {
 		const { fetchWorldAssetFromCDN, worldAssetCDNURL } = await import('/WorldAssetCDN.js');
 		const asset = { id: 'sha256:${digest}', bytes: ${assetBytes.byteLength}, kind: 'glb', priority: 'visible' };
+		const background = { id: 'sha256:${backgroundDigest}', bytes: ${backgroundBytes.byteLength}, kind: 'glb', priority: 'background' };
 		const sharedBase = location.origin;
 		const worldA = { worldId: 'elsemesh:cache-world-a', asset: { ...asset, cdnURL: worldAssetCDNURL(sharedBase, asset.id) } };
 		const worldB = { worldId: 'elsemesh:cache-world-b', asset: { ...asset, cdnURL: worldAssetCDNURL(sharedBase, asset.id) } };
 		const first = await fetchWorldAssetFromCDN(worldA.asset);
 		const second = await fetchWorldAssetFromCDN(worldB.asset);
-		return { sameURL: worldA.asset.cdnURL === worldB.asset.cdnURL, firstBytes: first.length, secondBytes: second.length, equal: first.every((value, index) => value === second[index]) };
+		await caches.delete('elsemesh-world-assets-v1');
+		background.cdnURL = worldAssetCDNURL(sharedBase, background.id);
+		await fetchWorldAssetFromCDN(background, { priorityRank: 3, cacheBudgetBytes: background.bytes });
+		await fetchWorldAssetFromCDN(worldA.asset, { priorityRank: 1, cacheBudgetBytes: worldA.asset.bytes });
+		const storage = await caches.open('elsemesh-world-assets-v1');
+		const evictedBackground = await storage.match(background.cdnURL) === undefined;
+		const retainedVisible = await storage.match(worldA.asset.cdnURL) !== undefined;
+		return { sameURL: worldA.asset.cdnURL === worldB.asset.cdnURL, firstBytes: first.length, secondBytes: second.length, equal: first.every((value, index) => value === second[index]), evictedBackground, retainedVisible };
 	})()`;
 	const result = await evaluate( expression );
 	assert.equal( result.exceptionDetails, undefined, `browser CDN verification failed: ${JSON.stringify( result.exceptionDetails )}` );
-	assert.deepEqual( result.result?.value, { sameURL: true, firstBytes: assetBytes.byteLength, secondBytes: assetBytes.byteLength, equal: true }, 'both worlds load the same verified asset URL' );
+	assert.deepEqual( result.result?.value, { sameURL: true, firstBytes: assetBytes.byteLength, secondBytes: assetBytes.byteLength, equal: true, evictedBackground: true, retainedVisible: true }, 'both worlds share verified content and real CacheStorage evicts only lower-priority data' );
 	assert.equal( requests.get( `/sha256/${digest}` ), 1, `the browser HTTP cache transfers the shared immutable URL once across world loads; requests=${JSON.stringify( assetRequests )}` );
 	console.log( 'headless Chromium reused one immutable CDN response across two world asset loads' );
 } finally {
