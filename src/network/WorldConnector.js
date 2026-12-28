@@ -308,6 +308,7 @@ export class WorldConnector {
 		this.completedVisitorCacheUploads = new Set();
 		this.visitorCacheUploadRunning = false;
 		this.visitorCacheUploadBytes = 0;
+		this.visitorCacheUploadLastError = '';
 		this.visitorCacheVisibilityHandler = null;
 		this.unavailableProviders = new Set();
 		this.providerRecovery = null;
@@ -674,7 +675,9 @@ export class WorldConnector {
 				return true;
 			} catch ( error ) {
 				if ( signal?.aborted ) throw signal.reason || error;
-				if ( error?.code === 'visitor_cache_uploads_disabled' ) return;
+				this.visitorCacheUploadLastError = error?.message || String( error );
+				this.connectionDiagnostics.recordTransferFailure( 'peer', error );
+				if ( error?.code === 'visitor_cache_uploads_disabled' ) return false;
 			} finally {
 				peer?.close();
 			}

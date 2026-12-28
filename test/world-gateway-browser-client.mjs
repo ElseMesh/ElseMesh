@@ -109,7 +109,7 @@ try {
 			stage = 'seed verified asset into the authorized cache peer';
 			const deadline = Date.now() + 15000;
 			while ( ! connector.completedVisitorCacheUploads.has( assetId ) && Date.now() < deadline ) await new Promise( resolve => setTimeout( resolve, 50 ) );
-			if ( ! connector.completedVisitorCacheUploads.has( assetId ) ) throw new Error( `browser did not complete its authorized visitor cache upload: ${JSON.stringify( { enabled: connector.visitorCacheUploadEnabled, uploads: [ ...connector.assetUploads.keys() ], pending: [ ...connector.pendingVisitorCacheUploads.keys() ], diagnostics: connector.getConnectionDiagnostics() } )}` );
+			if ( ! connector.completedVisitorCacheUploads.has( assetId ) ) throw new Error( `browser did not complete its authorized visitor cache upload: ${JSON.stringify( { enabled: connector.visitorCacheUploadEnabled, uploads: [ ...connector.assetUploads.keys() ], pending: [ ...connector.pendingVisitorCacheUploads.keys() ], lastError: connector.visitorCacheUploadLastError, diagnostics: connector.getConnectionDiagnostics() } )}` );
 		}
 		const diagnostics = connector.getConnectionDiagnostics();
 		const report = {
