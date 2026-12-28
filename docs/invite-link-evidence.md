@@ -848,3 +848,7 @@ returned 200, unauthenticated manifest access returned 401, and Pi3 fetched
 the public Funnel node record with HTTP 200. After startup cleanup, the
 player-5 invite remained active and unclaimed. This confirms deployment and
 ticket-store persistence, not invite admission, asset delivery, or gameplay.
+The signed profile manifest contains no static assets and declares a dynamic
+region provider; its configured loopback `/healthz` returned 200 after restart.
+This verifies provider liveness only, not a successful region response or
+rendered scene.
