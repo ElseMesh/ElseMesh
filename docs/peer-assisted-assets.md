@@ -86,25 +86,27 @@ CDN. It does not depend on visitor upload or create a global peer index.
 However, a private browser invite cannot currently use a cache node directly:
 invite claims and content capabilities are local to the owner `worldd`, and
 the cache node has no independently verifiable admission proof from the
-browser. Provider discovery alone does not grant browser access. A scoped,
-owner-signed peer grant and browser-key proof are still needed before the
-cache node can serve selected assets to a browser. The local gateway
-integration exercises cache-node synchronization and owner-served browser
-asset delivery; a browser transfer specifically served by the cache node has
-not been demonstrated.
+browser. Provider discovery alone does not grant browser access. The owner
+`worldd` can now exchange a current admitted presence capability for a
+short-lived owner-signed peer grant over its gateway. It issues the grant only
+for assets in that visitor's current selection, a browser key proved during
+admission, and a peer authorized by the signed manifest. This gives a cache
+peer independently verifiable admission scope, but no browser-to-cache
+transfer consumes the grant yet. The local gateway integration exercises
+cache-node synchronization and owner-served browser asset delivery; a browser
+transfer specifically served by the cache node has not been demonstrated.
 
 ## Authorization and revocation
 
 The current `contentCapability` is an opaque bearer value backed by
-worldd-local state, so another browser cannot independently verify it. Private
-peer transfer therefore needs a short-lived signed grant from an
-owner-authorized world provider. Bind the grant to the WorldID, manifest
-digest, requester browser-key fingerprint, selected asset IDs, serving peer
-identity, transfer limits, and expiry. The requester proves possession of its
-non-extractable browser key when opening the peer channel. Peers verify the
-grant against the signed provider identity already checked by the client and
-reject another world, another requester key, an unlisted asset, or an expired
-grant.
+worldd-local state, so another browser cannot independently verify it. The
+owner `worldd` can issue a short-lived signed grant for an admitted browser.
+The grant binds the WorldID, manifest digest, requester browser-key
+fingerprint, selected asset IDs, serving peer identity, transfer limits, and
+expiry. The requester must still prove possession of its non-extractable
+browser key when opening the peer channel. Peers verify the grant against the
+signed provider identity already checked by the client and reject another
+world, another requester key, an unlisted asset, or an expired grant.
 
 Keep grants short enough to bound revocation delay and never outlive the
 underlying invite, portal, or identity authorization. When `worldd` revokes a
@@ -138,8 +140,9 @@ do not depend on private grants.
 
 ## Implementation gates
 
-1. **100% done:** define and test signed peer-grant encoding, scope, expiry,
-   and key binding.
+1. **100% done:** define, test, and issue owner-signed peer grants through
+   admitted `worldd` gateway requests, bound to active asset selection and
+   serving-peer authorization.
 2. **0% done:** add bounded cache advertisements and candidate selection to the
    per-world admission/presence path; do not introduce a global peer index.
 3. **0% done:** add a direct browser-to-browser WebRTC data-channel protocol
@@ -149,8 +152,8 @@ do not depend on private grants.
 5. **0% done:** measure source selection and bytes across cold-start and
    warm-peer cases; confirm CDN/worldd fallback when peers are missing or
    direct ICE fails.
-6. **0% done:** verify cache-priority behavior and the complete invite flow on browsers
-   both on and off the shared ElseMesh ZeroTier network.
+6. **0% done:** verify cache-priority behavior and the complete invite flow on
+   browsers both on and off the shared ElseMesh ZeroTier network.
 
 The `elsemesh.peer-asset-grant/1` document is signed by the world owner and
 binds the signed manifest payload digest, requester browser-key fingerprint,
@@ -158,18 +161,19 @@ authorized serving peer, and a sorted bounded list of selected SHA-256 asset
 IDs. It declares the selected bytes and 192 KiB chunk-request limits. Its
 two-minute maximum lifetime is shortened further by either the visitor's
 admission expiry or the serving peer's `content-cache` grant expiry. Focused
-tests cover these bindings and bounds. The full Go server-module suite also
-passes when run with host network permissions for libp2p/WebRTC tests. This
-grant format is not yet issued or consumed by a live transfer path, and the
-browser has not yet proved possession of the bound key to a cache peer.
+tests cover the grant bindings and the gateway's admission, current-selection,
+browser-key, and cache-peer checks. The full Go server-module suite also
+passes when run with host network permissions for libp2p/WebRTC tests. The
+browser has not yet requested or consumed a grant in a live transfer, and it
+has not proved possession of the bound key to a cache peer.
 
-Implementation is **30% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **35% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
-node can synchronize an owner's signed asset over libp2p. Because invite
-content capabilities are owner-local, a cache node cannot yet independently
-admit a browser for private asset delivery. Browser visitors also do not yet
-exchange cached bytes directly. Scoped peer grants, browser-key proof, and a
-browser transfer from a cache provider still need implementation and
-end-to-end tests. The browser cache, content-hash checks, worldd-selected
-asset queue, and direct WebRTC channel remain reusable foundations.
+node can synchronize an owner's signed asset over libp2p. The owner `worldd`
+also issues a two-minute maximum grant through the admitted gateway, scoped to
+selected assets and an authorized serving peer. Browser-to-cache WebRTC and
+cache-side grant verification still need implementation and end-to-end tests.
+Browser visitors also do not yet exchange cached bytes directly. The browser
+cache, content-hash checks, worldd-selected asset queue, and direct WebRTC
+channel remain reusable foundations.

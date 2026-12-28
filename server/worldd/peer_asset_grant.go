@@ -33,6 +33,38 @@ type peerAssetGrant struct {
 	ExpiresAt               int64    `json:"expiresAt"`
 }
 
+// issuePeerAssetGrant lets an admitted browser obtain an owner-signed,
+// short-lived grant for one manifest-authorized cache peer. The request can
+// name only assets in this visitor's current worldd selection, and the grant
+// is bound to the browser key proved during admission.
+func (d *daemon) issuePeerAssetGrant(request gatewayMessage, now time.Time) (peerResponse, error) {
+	if request.presenceKey == "" || !d.contentRequestAuthorized(request, now) {
+		return peerResponse{}, errors.New("invite_auth_required")
+	}
+	if len(request.AssetIDs) == 0 || len(request.AssetIDs) > peerAssetGrantMaxAssets || request.ServingPeerID == "" {
+		return peerResponse{}, errors.New("peer_asset_grant_request_invalid")
+	}
+	requesterFingerprint, _, _ := d.inviteAdmissionIdentity(request.ContentCapability, request.presenceKey, now)
+	if !validVisitorFingerprint(requesterFingerprint) {
+		return peerResponse{}, errors.New("peer_asset_grant_requires_admitted_browser_key")
+	}
+	for _, assetID := range request.AssetIDs {
+		selectionConfigured, selected := d.inviteContentAssetSelection(request.ContentCapability, request.presenceKey, assetID)
+		if !selectionConfigured || !selected {
+			return peerResponse{}, errors.New("peer_asset_not_selected")
+		}
+	}
+	admissionExpiresAt, authorized := d.inviteContentCapabilityExpiry(request.ContentCapability, request.presenceKey, now)
+	if !authorized {
+		return peerResponse{}, errors.New("invite_auth_required")
+	}
+	document, err := createPeerAssetGrant(d.manifest, d.key, requesterFingerprint, request.ServingPeerID, request.AssetIDs, admissionExpiresAt, now)
+	if err != nil {
+		return peerResponse{}, fmt.Errorf("peer asset grant denied: %w", err)
+	}
+	return peerResponse{Type: "peer-assets.granted", WorldID: d.world.WorldID, RequestID: request.RequestID, PeerAssetGrant: &document}, nil
+}
+
 // createPeerAssetGrant binds selected immutable assets to one browser key and
 // one owner-authorized cache peer. The grant cannot outlive either the visitor
 // admission or the cache peer's manifest grant.

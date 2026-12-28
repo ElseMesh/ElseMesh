@@ -56,6 +56,84 @@ func TestPeerAssetGrantBindsManifestRequesterPeerAndAssets(t *testing.T) {
 	}
 }
 
+func TestPeerAssetGrantGatewayRequestUsesAdmissionAndCurrentSelection(t *testing.T) {
+	ownerKey := testKey(t)
+	ownerID := peerIDForTest(t, ownerKey.GetPublic())
+	cacheKey := testKey(t)
+	cacheID := peerIDForTest(t, cacheKey.GetPublic())
+	now := time.Now().Truncate(time.Second)
+	assetA := "sha256:" + strings.Repeat("a", 64)
+	assetB := "sha256:" + strings.Repeat("b", 64)
+	manifest := newStarterManifest("Peer grant request", ownerID)
+	manifest.WorldID = "elsemesh:peer-asset-gateway"
+	manifest.Assets = []assetRef{
+		{ID: assetA, Bytes: 1000, Kind: "glb", Priority: "visible"},
+		{ID: assetB, Bytes: 2000, Kind: "glb", Priority: "nearby"},
+	}
+	manifest.Hosts = []hostingGrant{{PeerID: cacheID, Scopes: []string{"content-cache"}, ExpiresAt: now.Add(time.Hour).Unix(), Epoch: 1}}
+	manifestDocument, err := signDocument(manifestProtocol, manifest, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, tokenHash, err := newContentCapability()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requester := "sha256:" + strings.Repeat("c", 64)
+	admissionExpiry := now.Add(time.Hour)
+	d := &daemon{
+		manifest: manifestDocument,
+		world:    manifest,
+		key:      ownerKey,
+		inviteContentTokens: map[string]inviteContentToken{
+			tokenHash: {
+				PresenceKey: "presence-session", VisitorKeyFingerprint: requester, ExpiresAt: admissionExpiry,
+				AssetSelection: &worldAssetSelectionSnapshot{Version: 1, Assets: []worldAssetSelectionItem{{AssetID: assetA, Importance: "visible"}}},
+			},
+		},
+	}
+	request := gatewayMessage{
+		Type: "peer-assets.grant.get", WorldID: manifest.WorldID, ContentCapability: token,
+		ServingPeerID: cacheID, AssetIDs: []string{assetA}, presenceKey: "presence-session",
+	}
+	response, err := d.localRequest(request)
+	if err != nil {
+		t.Fatalf("issue peer grant for selected asset: %v", err)
+	}
+	if response.Type != "peer-assets.granted" || response.PeerAssetGrant == nil {
+		t.Fatalf("peer grant response = %+v", response)
+	}
+	grant, err := validatePeerAssetGrant(*response.PeerAssetGrant, manifestDocument, requester, cacheID, assetA, admissionExpiry, now)
+	if err != nil {
+		t.Fatalf("validate gateway-issued peer grant: %v", err)
+	}
+	if len(grant.AssetIDs) != 1 || grant.AssetIDs[0] != assetA {
+		t.Fatalf("gateway-issued peer asset scope = %v", grant.AssetIDs)
+	}
+	request.AssetIDs = []string{assetB}
+	if _, err := d.localRequest(request); err == nil {
+		t.Fatal("peer grant request authorized an asset outside the visitor's current worldd selection")
+	}
+	request.AssetIDs = []string{assetA}
+	request.ServingPeerID = peerIDForTest(t, testKey(t).GetPublic())
+	if _, err := d.localRequest(request); err == nil {
+		t.Fatal("peer grant request authorized a serving peer without an owner cache grant")
+	}
+	request.ServingPeerID = cacheID
+	tokenRecord := d.inviteContentTokens[tokenHash]
+	tokenRecord.VisitorKeyFingerprint = ""
+	d.inviteContentTokens[tokenHash] = tokenRecord
+	if _, err := d.localRequest(request); err == nil {
+		t.Fatal("peer grant request accepted an admitted session without a proved browser key")
+	}
+	tokenRecord.VisitorKeyFingerprint = requester
+	tokenRecord.ExpiresAt = now.Add(-time.Second)
+	d.inviteContentTokens[tokenHash] = tokenRecord
+	if _, err := d.localRequest(request); err == nil {
+		t.Fatal("peer grant request accepted an expired world admission")
+	}
+}
+
 func TestPeerAssetGrantCannotOutliveAdmissionOrCacheAuthorization(t *testing.T) {
 	ownerKey := testKey(t)
 	ownerID := peerIDForTest(t, ownerKey.GetPublic())

@@ -798,6 +798,16 @@ that delegate also needs `content-cache` to serve assets. Owner recovery takes
 priority over an active delegate. The delegate cannot sign a replacement world
 manifest, accept edits, or take over presence/simulation authority.
 
+An admitted browser may request an owner-signed peer asset grant from the
+owner's `worldd` gateway with `peer-assets.grant.get`, supplying a serving
+PeerID and bounded asset-ID list. The request is tied to the active presence
+session and content capability. `worldd` accepts it only when the browser key
+was proved during admission, all requested assets remain in the visitor's
+current worldd selection, and the serving PeerID has an active owner-signed
+`content-cache` grant. The `peer-assets.granted` reply carries the short-lived
+owner-signed grant. Cache discovery and browser-to-cache transfer are not yet
+implemented; the message does not send asset bytes or grant access by itself.
+
 Portal adjacency is never a hosting grant. A neighbouring world/worldd may
 replicate, cache or serve destination content only when that destination
 owner's signed manifest names that exact worldd PeerID with explicit,

@@ -2015,6 +2015,8 @@ type gatewayMessage struct {
 	Type                        string                   `json:"type"`
 	WorldID                     string                   `json:"worldId,omitempty"`
 	AssetID                     string                   `json:"assetId,omitempty"`
+	AssetIDs                    []string                 `json:"assetIds,omitempty"`
+	ServingPeerID               string                   `json:"servingPeerId,omitempty"`
 	TargetPeerID                string                   `json:"targetPeerId,omitempty"`
 	RequestID                   string                   `json:"requestId,omitempty"`
 	SDP                         string                   `json:"sdp,omitempty"`
@@ -2046,6 +2048,7 @@ type peerResponse struct {
 	WorldID                    string                       `json:"worldId,omitempty"`
 	RequestID                  string                       `json:"requestId,omitempty"`
 	Document                   *signedDocument              `json:"document,omitempty"`
+	PeerAssetGrant             *signedDocument              `json:"peerAssetGrant,omitempty"`
 	RoleRevocations            *signedDocument              `json:"roleRevocations,omitempty"`
 	AuthorityLease             *signedDocument              `json:"authorityLease,omitempty"`
 	AssetID                    string                       `json:"assetId,omitempty"`
@@ -2323,6 +2326,8 @@ func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
 			return peerResponse{}, errors.New("content_cache_not_authorized")
 		}
 		return d.assetChunk(request)
+	case "peer-assets.grant.get":
+		return d.issuePeerAssetGrant(request, time.Now())
 	case "region.get":
 		if !d.contentRequestAuthorized(request, time.Now()) {
 			return peerResponse{}, errors.New("invite_auth_required")
