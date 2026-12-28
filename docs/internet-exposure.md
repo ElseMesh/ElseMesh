@@ -321,3 +321,20 @@ with `Cache-Control: no-store`; non-loopback, forwarded, and public-host
 requests are denied before the path query. The full `worldd` package test run
 includes checks for those denials. This remains available to other local
 processes and is not an authenticated user-facing API.
+
+## Tailscale Funnel checks from Pi3 (2026-12-28 01:55 UTC)
+
+The active Tailscale Funnel status mapped `https://hpenvy.fossa-walleye.ts.net`
+to `http://127.0.0.1:45465`. The current `worldd` and `accountd` listeners
+were both loopback-only (`127.0.0.1:45465` and `127.0.0.1:39102`). The friend-
+invite user service still launches the Cloudflare Quick Tunnel supervisor as
+well, so both public ingress mechanisms are currently active; this check did
+not alter or restart either one.
+
+From Pi3 over SSH, the Tailscale Funnel returned 200 for `/healthz` and the
+signed node record, 401 for unauthenticated manifest, asset, and account
+session requests. The provider-config endpoint was checked only from the
+hosting machine and returned 200; its body was not printed. These checks
+confirm the external HTTPS path and selected admission gates from Pi3, not
+invite redemption, asset delivery after admission, exhaustive endpoint
+coverage, or the Pi3 ZeroTier egress route.
