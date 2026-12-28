@@ -14,23 +14,37 @@ const SANDBOX_DOCUMENT = `<!doctype html>
 (() => {
 	const protocol = '${WORLD_JAVASCRIPT_EXTENSION_SANDBOX_PROTOCOL}';
 	let worker = null;
+	let workerURL = null;
 	const relay = ( type, data ) => parent.postMessage( { protocol, type, data }, '*' );
 	addEventListener( 'message', ( event ) => {
 		if ( event.source !== parent || event.data?.protocol !== protocol ) return;
-		if ( event.data.type === 'terminate' ) { worker?.terminate(); worker = null; return; }
+		if ( event.data.type === 'terminate' ) {
+			worker?.terminate(); worker = null;
+			if ( workerURL ) URL.revokeObjectURL( workerURL );
+			workerURL = null;
+			return;
+		}
 		if ( event.data.type !== 'send' || ! event.data.message ) return;
 		try {
 			if ( ! worker ) {
 				if ( typeof event.data.workerSource !== 'string' ) throw new Error( 'sandbox worker source is missing' );
-				const url = URL.createObjectURL( new Blob( [ event.data.workerSource ], { type: 'text/javascript' } ) );
-				worker = new Worker( url, { type: 'module' } );
-				URL.revokeObjectURL( url );
-				worker.onmessage = ( reply ) => relay( 'message', reply.data );
-				worker.onerror = ( error ) => relay( 'error', { message: error.message || 'sandbox worker error' } );
+				workerURL = URL.createObjectURL( new Blob( [ event.data.workerSource ], { type: 'text/javascript' } ) );
+				worker = new Worker( workerURL, { type: 'module' } );
+				worker.onmessage = ( reply ) => {
+					if ( reply.data?.type === 'ready' && workerURL ) { URL.revokeObjectURL( workerURL ); workerURL = null; }
+					relay( 'message', reply.data );
+				};
+				worker.onerror = ( error ) => {
+					if ( workerURL ) URL.revokeObjectURL( workerURL );
+					workerURL = null;
+					relay( 'error', { message: error.message || error.type || 'sandbox worker error at ' + ( error.filename || 'unknown' ) + ':' + ( error.lineno || 0 ) } );
+				};
 				worker.onmessageerror = () => relay( 'messageerror', {} );
 			}
 			worker.postMessage( event.data.message );
 		} catch ( error ) {
+			if ( workerURL ) URL.revokeObjectURL( workerURL );
+			workerURL = null;
 			relay( 'error', { message: String( error?.message || error ).slice( 0, 240 ) } );
 		}
 	} );
