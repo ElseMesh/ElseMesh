@@ -109,8 +109,7 @@ the direct WebRTC session, verifies the owner grant and a signature from its
 bound browser key, and serves only grant-scoped byte ranges while enforcing
 the grant's byte and request budgets. The local gateway integration exercises
 cache-node synchronization and owner-served browser asset delivery; a browser
-transfer specifically served by the cache node has not been demonstrated, and
-the browser connector does not yet invoke the cache challenge or chunk API.
+transfer specifically served by the cache node has not yet been exercised.
 
 ## Authorization and revocation
 
@@ -171,11 +170,12 @@ do not depend on private grants.
    admission path. The owner probes a bounded set of connected caches for the
    exact selected IDs and returns only peers that confirm all requested bytes
    are locally verified. Do not introduce a global peer index.
-4. **50% done:** the cache `worldd` accepts a direct WebRTC session challenge,
+4. **100% done:** the cache `worldd` accepts a direct WebRTC session challenge,
    owner-signed grant plus fresh browser-key proof, and bounded grant-scoped
-   byte-range requests without routing asset bytes through the owner. Add the
-   browser connector that opens this session, consumes chunks, cancels stale
-   requests, and verifies complete assets before caching them.
+   byte-range requests without routing asset bytes through the owner. The
+   browser opens that session, consumes chunks, and verifies complete assets
+   before inserting them into its cache; stale requests abort with the active
+   asset download.
 5. **0% done:** add integrity, wrong-world, wrong-key, unselected-asset,
    expired-grant, revocation, capacity, and upload-opt-out tests.
 6. **0% done:** measure source selection and bytes across cold-start and
@@ -197,7 +197,7 @@ grant and candidate request methods have not yet been exercised against a live
 gateway, no peer has consumed a grant, and the browser has not proved
 possession of the bound key to a cache peer.
 
-Implementation is **55% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **65% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -207,11 +207,13 @@ validate that grant against its current admission, browser key, world, peer,
 and selected assets. Candidate discovery uses the owner daemon's active
 libp2p connections and signed cache-host grants, then probes each candidate
 for the exact selected assets and returns only confirmed local copies.
-Cache-side WebRTC grant verification and bounded chunk serving are implemented
-but not yet exercised by a browser. The browser connector still needs to open
-the cache channel, complete the challenge, download chunks, and verify the
-assembled asset before caching it.
-Browser visitors also do not yet exchange cached bytes directly. The browser
-cache, content-hash checks, worldd-selected asset queue, and direct WebRTC
-channel remain reusable foundations. The cache-side WebRTC authorization and
-bounded chunk endpoint compile, but no browser currently invokes them.
+The browser asset loader now queries candidates, obtains a scoped grant from
+the owner, opens a direct WebRTC channel to a cache peer through owner-side
+signaling, proves its browser key, downloads bounded chunks, and verifies the
+assembled SHA-256 before caching. CDN and owner-worldd delivery remain the
+fallbacks. No live peer transfer has yet been exercised, and visitor uploads,
+revocation under active transfer, cache priority, and cold/warm measurements
+remain open.
+Browser visitors do not yet upload cached bytes for other visitors. The
+browser download path is wired to the cache-side WebRTC authorization and
+bounded chunk endpoint, but no live transfer has been verified.

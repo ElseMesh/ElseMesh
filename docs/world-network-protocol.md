@@ -811,9 +811,10 @@ at most four currently connected cache PeerIDs that have an active signed
 `content-cache` grant and confirm every requested asset is locally verified.
 The owner probes at most sixteen connected caches with a short timeout. The
 reply omits a total-candidate count. Availability is not reserved, so a peer
-may still go offline before transfer; the request sends no asset bytes, and
-browser-to-cache transfer is not yet wired into the browser loader. On a direct
-WebRTC session targeted to a cache peer, the cache exposes
+may still go offline before transfer; the request sends no asset bytes. The
+browser loader obtains a grant and uses the returned peer IDs to open a direct
+WebRTC data channel through owner-side signaling. On that cache-targeted
+session, the cache exposes
 `peer-assets.challenge.get`, `peer-assets.authorize`, and
 `peer-assets.asset.get`. Authorization consumes a fresh session challenge,
 checks the owner's signed grant against the cache's local manifest, verifies

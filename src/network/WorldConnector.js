@@ -21,6 +21,7 @@ const MAX_WEBRTC_REGION_RESPONSE_BYTES = 1 << 20;
 const MAX_WEBRTC_REGION_RESPONSE_CHUNK_CHARS = 32 << 10;
 const MAX_WEBRTC_REGION_RESPONSE_BASE64_CHARS = Math.ceil( MAX_WEBRTC_REGION_RESPONSE_BYTES / 3 ) * 4;
 const MAX_ASSET_BYTES = 2 * 1024 * 1024 * 1024;
+const PEER_ASSET_TRANSFER_TIMEOUT_MS = 20_000;
 const PRIORITY_ORDER = Object.freeze( [ 'visible', 'nearby', 'background' ] );
 const DIRECT_WORLD_PATH_ERROR_CODE = 'DIRECT_WORLD_PATH_UNAVAILABLE';
 export const DEFAULT_ZEROTIER_NETWORK_ID = 'e3918db4832a3056';
@@ -252,7 +253,7 @@ export function createWorldInviteRetryURL( { pageURL = globalThis.location?.href
 }
 
 export class WorldConnector {
-	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, gatewayDataPolicy = 'control-only', providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null } = {} ) {
+	constructor( { worldId, zeroTierNodeId = '', zeroTierNetworkId = DEFAULT_ZEROTIER_NETWORK_ID, zeroTierGateway = '', zeroTierNodeRecord = null, inviteTicket = null, inviteGateway = '', identityRequired = false, ownerNodeId = '', accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, requestLocalNetworkAccess = null, nodeId, gateway = globalThis.location?.origin, gatewayDataPolicy = 'control-only', providers = [], directory = '', chunkBytes = ASSET_CHUNK_BYTES, loadWorldProviders = null, peerAssetTransfer = false, connectionDiagnostics = null } = {} ) {
 		invariant( isWorldID( worldId ) || ! worldId && /^[0-9a-f]{10}$/.test( zeroTierNodeId ), 'A valid worldId or ZeroTier node locator is required' );
 		invariant( Number.isInteger( chunkBytes ) && chunkBytes > 0 && chunkBytes <= 192 * 1024, 'Invalid asset chunk size' );
 		invariant( ! directory || validSecureOrigin( directory ), 'Directory must be an HTTPS origin' );
@@ -290,7 +291,8 @@ export class WorldConnector {
 		this.directory = directory;
 		this.chunkBytes = chunkBytes;
 		this.loadWorldProviders = loadWorldProviders;
-		this.connectionDiagnostics = new ConnectionDiagnostics();
+		this.peerAssetTransfer = peerAssetTransfer === true;
+		this.connectionDiagnostics = connectionDiagnostics || new ConnectionDiagnostics();
 		this.manifest = null;
 		this.assetSelectionVersion = 0;
 		this.assetSelection = null;
@@ -494,7 +496,7 @@ export class WorldConnector {
 
 	async requestPeerAssetGrant( servingPeerId, assetIDs, { signal } = {} ) {
 		await this.#ensureInviteAuthorization( signal );
-		invariant( this.manifest && this.manifest.ownerPeerId && this.contentCapability && this.contentCapabilityExpiresAt > Date.now(), 'Peer asset grants require current world admission' );
+		invariant( this.manifest && this.manifest.ownerPeerId === this.nodeId && this.contentCapability && this.contentCapabilityExpiresAt > Date.now(), 'Peer asset grants require current owner-world admission' );
 		invariant( typeof servingPeerId === 'string' && /^[A-Za-z0-9]{20,256}$/.test( servingPeerId ), 'Peer asset grant requires a valid serving peer' );
 		invariant( Array.isArray( assetIDs ) && assetIDs.length > 0 && assetIDs.length <= 256 && assetIDs.every( assetID => typeof assetID === 'string' && /^sha256:[0-9a-f]{64}$/.test( assetID ) ), 'Peer asset grant requires a bounded asset list' );
 		const servingPeer = servingPeerId === this.manifest.ownerPeerId
@@ -526,7 +528,7 @@ export class WorldConnector {
 
 	async getPeerAssetCandidates( assetIDs, { signal } = {} ) {
 		await this.#ensureInviteAuthorization( signal );
-		invariant( this.manifest && this.manifest.ownerPeerId && this.contentCapability && this.contentCapabilityExpiresAt > Date.now(), 'Peer asset candidates require current world admission' );
+		invariant( this.manifest && this.manifest.ownerPeerId === this.nodeId && this.contentCapability && this.contentCapabilityExpiresAt > Date.now(), 'Peer asset candidates require current owner-world admission' );
 		invariant( Array.isArray( assetIDs ) && assetIDs.length > 0 && assetIDs.length <= 256 && assetIDs.every( assetID => typeof assetID === 'string' && /^sha256:[0-9a-f]{64}$/.test( assetID ) ), 'Peer asset candidate request requires a bounded asset list' );
 		invariant( this.assetSelection?.assets && assetIDs.every( assetID => this.assetSelection.assets.some( item => item.assetId === assetID ) ), 'Peer asset candidates may be requested only for the current worldd selection' );
 		const requestedAssetIDs = [ ...new Set( assetIDs ) ].sort();
@@ -850,6 +852,31 @@ export class WorldConnector {
 				lastError = error;
 			}
 		}
+		if ( asset.bytes > 0 && this.nodeId === this.manifest?.ownerPeerId && this.visitorIdentity?.createPeerAssetProof && this.assetSelection?.assets.some( item => item.assetId === assetId ) ) {
+			const peerDeadline = createTimeoutSignal( signal, PEER_ASSET_TRANSFER_TIMEOUT_MS, 'Peer asset transfer timed out' );
+			try {
+				const candidates = await this.getPeerAssetCandidates( [ assetId ], { signal: peerDeadline.signal } );
+				for ( const servingPeerId of candidates ) {
+					if ( peerDeadline.signal.aborted ) break;
+					try {
+						const grant = await this.requestPeerAssetGrant( servingPeerId, [ assetId ], { signal: peerDeadline.signal } );
+						const bytes = await this.#downloadAssetFromPeer( servingPeerId, asset, grant, peerDeadline.signal );
+						this.connectionDiagnostics.recordTransfer( 'peer', bytes.byteLength );
+						return bytes;
+					} catch ( error ) {
+						if ( signal?.aborted ) throw signal.reason || error;
+						this.connectionDiagnostics.recordTransferFailure( 'peer', error );
+						lastError = error;
+					}
+				}
+			} catch ( error ) {
+				if ( signal?.aborted ) throw signal.reason || error;
+				this.connectionDiagnostics.recordTransferFailure( 'peer', error );
+				lastError = error;
+			} finally {
+				peerDeadline.dispose();
+			}
+		}
 		for ( ;; ) {
 			throwIfAborted( signal );
 			const providerKey = `${this.nodeId}\n${this.gateway}`;
@@ -873,6 +900,42 @@ export class WorldConnector {
 					throw lastError;
 				}
 			}
+		}
+	}
+
+	async #downloadAssetFromPeer( servingPeerId, asset, grantDocument, signal ) {
+		invariant( this.visitorIdentity?.createPeerAssetProof && grantDocument?.payload, 'Peer asset transfer requires the saved browser key and owner grant' );
+		const privateGateway = validZeroTierGateway( this.gateway ) ? this.gateway : '';
+		const peer = new WorldConnector( {
+			worldId: this.worldId, nodeId: servingPeerId, gateway: this.gateway,
+			zeroTierNetworkId: this.zeroTierNetworkId, zeroTierGateway: privateGateway,
+			gatewayDataPolicy: 'control-only', chunkBytes: 192 * 1024,
+			visitorIdentity: this.visitorIdentity, peerAssetTransfer: true,
+			connectionDiagnostics: this.connectionDiagnostics,
+		} );
+		peer.manifest = this.manifest;
+		try {
+			const challenge = await peer.#request( { type: 'peer-assets.challenge.get' }, { signal, directOnly: true } );
+			invariant( challenge.type === 'peer-assets.challenge' && challenge.worldId === this.worldId && /^[0-9a-f]{32}$/.test( challenge.peerAssetChallengeId || '' ) && typeof challenge.peerAssetNonce === 'string', 'Cache peer returned an invalid browser-key challenge' );
+			const proof = await this.visitorIdentity.createPeerAssetProof( this.worldId, grantDocument.payload, challenge );
+			const authorization = await peer.#request( { type: 'peer-assets.authorize', peerAssetGrant: grantDocument, ...proof }, { signal, directOnly: true } );
+			invariant( authorization.type === 'peer-assets.authorized' && authorization.worldId === this.worldId, 'Cache peer rejected the browser-key proof or owner grant' );
+			const parts = [];
+			for ( let offset = 0; offset < asset.bytes; offset += 192 * 1024 ) {
+				throwIfAborted( signal );
+				const length = Math.min( 192 * 1024, asset.bytes - offset );
+				const reply = await peer.#request( { type: 'peer-assets.asset.get', assetId: asset.id, offset, length }, { signal, directOnly: true } );
+				invariant( reply.type === 'asset.chunk' && reply.worldId === this.worldId && reply.assetId === asset.id && reply.offset === offset && reply.total === asset.bytes, 'Cache peer returned an invalid asset chunk' );
+				const bytes = decodeBase64( reply.chunk );
+				invariant( bytes.byteLength === length, 'Cache peer returned an incomplete asset chunk' );
+				parts.push( bytes );
+			}
+			const bytes = concatenate( parts, asset.bytes );
+			const digest = hex( await crypto.subtle.digest( 'SHA-256', bytes ) );
+			invariant( `sha256:${digest}` === asset.id, 'Peer-downloaded asset failed its content hash check' );
+			return bytes;
+		} finally {
+			peer.close();
 		}
 	}
 
@@ -1015,6 +1078,26 @@ export class WorldConnector {
 
 	async #connection( signal ) {
 		throwIfAborted( signal );
+		if ( this.peerAssetTransfer ) {
+			if ( this.rtcChannel?.readyState === 'open' ) return this.#recordConnection( { kind: 'webrtc', channel: this.rtcChannel } );
+			if ( typeof globalThis.RTCPeerConnection !== 'function' ) throw directWorldPathError( 'Cache peer asset delivery requires browser WebRTC', 'WEBRTC_UNSUPPORTED' );
+			if ( this.socketPromise ) return waitWithAbort( this.socketPromise, signal );
+			const promise = ( async () => {
+				const socket = this.socket?.readyState === WebSocket.OPEN ? this.socket : await this.#openWebSocket( this.#httpBaseURL(), signal );
+				try {
+					await this.#openRTC( socket, signal );
+					invariant( this.rtcChannel?.readyState === 'open', 'Cache peer did not open a direct WebRTC data channel' );
+					return this.#recordConnection( { kind: 'webrtc', channel: this.rtcChannel } );
+				} catch ( error ) {
+					if ( signal?.aborted ) throw signal.reason || error;
+					this.connectionDiagnostics.recordTransportFailure( 'webrtc', error );
+					throw directWorldPathError( `Direct WebRTC to the cache peer failed: ${error.message}`, 'ICE_FAILED', error );
+				}
+			} )();
+			this.socketPromise = promise;
+			try { return await promise; }
+			finally { if ( this.socketPromise === promise ) this.socketPromise = null; }
+		}
 		// Keep the embedded ElseMesh ZeroTier route as the primary transport.
 		// WebRTC and public gateways are fallbacks when this overlay route fails,
 		// not opportunistic upgrades that silently move a working session away.

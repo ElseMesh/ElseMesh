@@ -1,7 +1,7 @@
 const ROUTES = new Set( [ 'invite-gateway', 'private-zerotier', 'signed-provider', 'directory-provider', 'rendezvous' ] );
 const TRANSPORTS = new Set( [ 'webrtc', 'webtransport', 'websocket' ] );
 const MESSAGE_DIRECTIONS = new Set( [ 'sent', 'received' ] );
-const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd' ] );
+const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd', 'peer' ] );
 const LOCAL_NETWORK_STATES = new Set( [ 'prompt', 'granted', 'denied', 'declined', 'unavailable' ] );
 const FAILURE_REASONS = new Set( [ 'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE' ] );
 const MAX_EVENTS = 64;
@@ -70,6 +70,7 @@ export class ConnectionDiagnostics {
 
 	recordTransfer( source, bytes ) {
 		if ( ! TRANSFER_SOURCES.has( source ) || ! Number.isSafeInteger( bytes ) || bytes < 0 ) return;
+		if ( ! Object.prototype.hasOwnProperty.call( this.payloadBytes, source ) ) this.payloadBytes[ source ] = 0;
 		this.payloadBytes[ source ] += bytes;
 		this.#event( { type: 'payload-transfer', source, bytes } );
 	}
@@ -82,6 +83,7 @@ export class ConnectionDiagnostics {
 
 	recordTransferFailure( source, error ) {
 		if ( ! TRANSFER_SOURCES.has( source ) ) return;
+		if ( ! Object.prototype.hasOwnProperty.call( this.transferFailures, source ) ) this.transferFailures[ source ] = 0;
 		this.transferFailures[ source ] ++;
 		this.#event( { type: 'transfer-failed', source, reason: connectionFailureReason( error ) } );
 	}
