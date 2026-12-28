@@ -361,6 +361,13 @@ evidence; no live proposal was submitted through the public gateway.
 At 2026-12-28 02:24 UTC, a zero-byte POST from Pi3 returned HTTP 400 before
 any proposal body or signature was supplied.
 
+## Live account challenge Origin check (2026-12-28 02:37 UTC)
+
+At 2026-12-28 02:37 UTC, account challenge requests through the Tailscale
+Funnel returned 403 with an untrusted Origin and 200 with the configured
+`https://elsemesh.org` Origin. The successful challenge body was discarded;
+this verifies the live origin gate and proxy route, not provider sign-in.
+
 ## Signed role-update request limit (2026-12-28 02:33 UTC)
 
 Source review found that the public `PUT /api/world/roles/revocations` route
