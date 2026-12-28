@@ -9,6 +9,7 @@ const expectedBytes = Number( params.get( 'expectedBytes' ) );
 const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
 const tamperPeerAsset = params.get( 'tamperPeerAsset' ) === '1';
 const failPeerTransport = params.get( 'failPeerTransport' ) === '1';
+const visitorUpload = params.get( 'visitorUpload' ) === '1';
 let tamperedPeerChunks = 0;
 let presenceActive = false;
 
@@ -85,7 +86,7 @@ try {
 		},
 	};
 	const connector = new WorldConnector( {
-		...worldLinkFromLocation(), visitorIdentity,
+		...worldLinkFromLocation(), visitorIdentity, visitorCacheUploadEnabled: visitorUpload,
 		requestLocalNetworkAccess: async () => null,
 	} );
 	try {
@@ -104,6 +105,12 @@ try {
 		const candidates = await connector.getPeerAssetCandidates( [ assetId ] );
 		stage = 'download asset through candidate cache peer';
 		const bytes = await connector.getAsset( assetId );
+		if ( visitorUpload ) {
+			stage = 'seed verified asset into the authorized cache peer';
+			const deadline = Date.now() + 15000;
+			while ( ! connector.completedVisitorCacheUploads.has( assetId ) && Date.now() < deadline ) await new Promise( resolve => setTimeout( resolve, 50 ) );
+			if ( ! connector.completedVisitorCacheUploads.has( assetId ) ) throw new Error( 'browser did not complete its authorized visitor cache upload' );
+		}
 		const diagnostics = connector.getConnectionDiagnostics();
 		const report = {
 			worldId: connector.worldId,
@@ -116,6 +123,7 @@ try {
 			peerFailures: diagnostics.transfers.failures.peer || 0,
 			peerEvents: diagnostics.events.filter( event => event.type === 'transfer-failed' && event.source === 'peer' ),
 			tamperedPeerChunks,
+			visitorUploadStored: connector.completedVisitorCacheUploads.has( assetId ),
 			selectedTransport: diagnostics.selected?.transport,
 		};
 		if ( report.assetBytes !== expectedBytes ) throw new Error( 'Browser received an incomplete asset' );

@@ -105,7 +105,7 @@ try {
 	const ownerArgs = [
 		'--data', ownerData, '--zerotier-data', ownerZeroTierData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ),
 		'--http', `127.0.0.1:${ownerHTTPPort}`, '--dht-mode', 'server', '--public-gateway', secureGateway.url,
-		'--public-gateway-data-policy', 'world-data', '--allow-browser-origin', 'https://elsemesh.org', '--allow-browser-origin', browserOrigin,
+		'--public-gateway-data-policy', 'world-data', '--allow-visitor-cache-uploads', '--allow-browser-origin', 'https://elsemesh.org', '--allow-browser-origin', browserOrigin,
 	];
 	if ( liveDirectoryURL ) ownerArgs.push( '--directory-url', liveDirectoryURL );
 	if ( zeroTierRemoteHost ) ownerArgs.push( '--zerotier-path-diagnostics' );
@@ -232,6 +232,48 @@ try {
 	assert.equal( noPeerResult.peerBytes, 0, `browser did not receive any asset bytes from an offline peer; report=${JSON.stringify( noPeerResult )}` );
 	assert.equal( noPeerResult.worlddBytes, assetBytes.byteLength, `browser recovered the missing-peer asset through its authorized owner; report=${JSON.stringify( noPeerResult )}` );
 	console.log( 'ok   headless Chromium fell back to the authorized owner when no cache peer was online' );
+
+	const uploadCacheAssetPath = path.join( cacheData, 'assets', assetHex );
+	await rm( uploadCacheAssetPath, { force: true } );
+	const cacheFromIndex = cacheArgs.indexOf( '--cache-from' );
+	const cacheSyncIndex = cacheArgs.indexOf( '--cache-sync-interval' );
+	assert.ok( cacheFromIndex >= 0 && cacheSyncIndex > cacheFromIndex, 'visitor upload cache fixture can disable background owner sync' );
+	const uploadCacheArgs = [ ...cacheArgs.slice( 0, cacheFromIndex ), ...cacheArgs.slice( cacheSyncIndex + 2 ) ];
+	const uploadCache = startDaemon( binary, uploadCacheArgs );
+	await waitForHTTP( `http://127.0.0.1:${cacheHTTPPort}/healthz`, uploadCache, daemonReadinessTimeout );
+	assert.equal( existsSync( uploadCacheAssetPath ), false, 'visitor upload cache starts without the selected asset' );
+
+	const optedOutInvite = makeInvite( 9, { gateway: secureGateway.url } );
+	const optedOutURL = new URL( optedOutInvite );
+	const optedOutBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	optedOutBrowserURL.search = optedOutURL.search;
+	optedOutBrowserURL.hash = optedOutURL.hash;
+	optedOutBrowserURL.searchParams.set( 'assetId', assetID );
+	optedOutBrowserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	optedOutBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	const optedOutResult = await runPeerAssetBrowserClient( optedOutBrowserURL.href, tempRoot );
+	assert.equal( optedOutResult.status, 'passed', `browser opt-out fixture failed: ${optedOutResult.text}` );
+	assert.equal( optedOutResult.visitorUploadStored, false, 'browser sharing defaults off and does not seed the cache' );
+	assert.equal( optedOutResult.worlddBytes, assetBytes.byteLength, 'opted-out browser receives the asset through the authorized owner' );
+	assert.equal( existsSync( uploadCacheAssetPath ), false, 'visitor opt-out leaves the cache empty' );
+	console.log( 'ok   browser cache sharing defaults off and leaves the daemon cache unchanged' );
+
+	const optedInInvite = makeInvite( 10, { gateway: secureGateway.url } );
+	const optedInURL = new URL( optedInInvite );
+	const optedInBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	optedInBrowserURL.search = optedInURL.search;
+	optedInBrowserURL.hash = optedInURL.hash;
+	optedInBrowserURL.searchParams.set( 'assetId', assetID );
+	optedInBrowserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	optedInBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	optedInBrowserURL.searchParams.set( 'visitorUpload', '1' );
+	const optedInResult = await runPeerAssetBrowserClient( optedInBrowserURL.href, tempRoot );
+	assert.equal( optedInResult.status, 'passed', `browser visitor cache upload failed: ${optedInResult.text}\nowner worldd:\n${owner.output.slice( -6000 )}\ncache worldd:\n${uploadCache.output.slice( -6000 )}` );
+	assert.equal( optedInResult.visitorUploadStored, true, 'browser reports a verified visitor upload to the cache peer' );
+	assert.equal( optedInResult.worlddBytes, assetBytes.byteLength, 'browser obtains the seed bytes from worldd before uploading to the cache' );
+	assert.equal( ( await readFile( uploadCacheAssetPath ) ).equals( assetBytes ), true, 'cache daemon verifies and installs visitor-seeded bytes' );
+	console.log( 'ok   opted-in browser seeded a selected verified asset into the authorized cache over WebRTC' );
+	await stopDaemon( uploadCache );
 
 	let resolverServer;
 	try {
