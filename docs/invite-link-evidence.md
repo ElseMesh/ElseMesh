@@ -907,3 +907,9 @@ successful ZeroTier session stays on that route, and that a failed private
 attempt proceeds to signed directory discovery and a public provider. This
 confirms route-selection behavior in the mocked provider fixture, not a live
 Flip7 connection.
+
+At 2026-12-28 14:20 UTC, Pi3 reached the live Tailscale Funnel endpoint over
+HTTPS: the signed node record returned 200, the unauthenticated world manifest
+returned 401, and `/healthz` returned 200. This confirms remote public-gateway
+reachability and the unauthenticated manifest gate; it does not exercise an
+invite redemption or browser transport selection.
