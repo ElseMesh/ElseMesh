@@ -724,3 +724,12 @@ module from the external build tree, including `accountd`, `directoryd`,
 could not read host route information needed by libp2p/WebRTC tests; rerunning
 with host network permissions passed. This is server-suite evidence, not a
 browser-to-cache peer-transfer or live Flip7 result.
+
+At 2026-12-28 03:17 UTC, the active worldd issued a new 24-hour Player 10 test
+ticket with its embedded direct ZeroTier IPv4-plus-port locator and an explicit
+Tailscale Funnel fallback. The bearer URL is intentionally omitted here. From
+Pi3, Funnel returned HTTP 200 for both `/healthz` and the signed node-record
+endpoint. The signed record currently sets `gatewayDataPolicy` to
+`control-only`; asset transfer through Funnel therefore still depends on a
+working direct WebRTC path unless the world operator opts into `world-data`.
+Flip7 redemption and retry remain unverified.
