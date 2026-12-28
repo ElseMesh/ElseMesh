@@ -717,3 +717,10 @@ external build tree. It selected a temporary WorldID provider, completed WSS
 invite admission, verified the signed resolver record, and delivered and
 integrity-checked an asset. The resolver/gateway fixture was local; this does
 not replace the pending Flip7 test or prove a public-internet browser session.
+
+At 2026-12-28 03:09 UTC, `go test ./... -count=1` passed for the full Go server
+module from the external build tree, including `accountd`, `directoryd`,
+`internal/worldidentity`, and `worldd`. The first run in the ordinary sandbox
+could not read host route information needed by libp2p/WebRTC tests; rerunning
+with host network permissions passed. This is server-suite evidence, not a
+browser-to-cache peer-transfer or live Flip7 result.

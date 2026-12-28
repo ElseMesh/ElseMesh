@@ -156,9 +156,10 @@ authorized serving peer, and a sorted bounded list of selected SHA-256 asset
 IDs. It declares the selected bytes and 192 KiB chunk-request limits. Its
 two-minute maximum lifetime is shortened further by either the visitor's
 admission expiry or the serving peer's `content-cache` grant expiry. Focused
-and full `worldd` package tests cover these bindings and bounds. This grant
-format is not yet issued or consumed by a live transfer path, and the browser
-has not yet proved possession of the bound key to a cache peer.
+tests cover these bindings and bounds. The full Go server-module suite also
+passes when run with host network permissions for libp2p/WebRTC tests. This
+grant format is not yet issued or consumed by a live transfer path, and the
+browser has not yet proved possession of the bound key to a cache peer.
 
 Implementation is **30% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
