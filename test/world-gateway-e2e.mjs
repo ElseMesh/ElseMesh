@@ -287,8 +287,12 @@ async function runPeerAssetBrowserClient( url, profileRoot ) {
 	} );
 	let nextID = 0;
 	const pending = new Map();
+	const browserLogs = [];
 	socket.addEventListener( 'message', ( { data } ) => {
 		const message = JSON.parse( data );
+		if ( message.method === 'Runtime.exceptionThrown' ) browserLogs.push( `exception: ${message.params.exceptionDetails.text} ${message.params.exceptionDetails.exception?.description || ''}` );
+		if ( message.method === 'Runtime.consoleAPICalled' ) browserLogs.push( `console.${message.params.type}: ${message.params.args.map( value => value.value || value.description || '' ).join( ' ' )}` );
+		if ( message.method === 'Log.entryAdded' ) browserLogs.push( `browser log: ${message.params.entry.text}` );
 		if ( message.id === undefined ) return;
 		const request = pending.get( message.id );
 		if ( ! request ) return;
@@ -304,6 +308,7 @@ async function runPeerAssetBrowserClient( url, profileRoot ) {
 	try {
 		await command( 'Page.enable' );
 		await command( 'Runtime.enable' );
+		await command( 'Log.enable' );
 		await command( 'Page.navigate', { url } );
 		const deadline = Date.now() + 90000;
 		while ( Date.now() < deadline ) {
@@ -315,7 +320,11 @@ async function runPeerAssetBrowserClient( url, profileRoot ) {
 			if ( value?.status === 'passed' || value?.status === 'failed' ) return { status: value.status, text: value.text, ...JSON.parse( value.text ) };
 			await new Promise( resolve => setTimeout( resolve, 100 ) );
 		}
-		throw new Error( 'browser peer-asset transfer did not complete within 90 seconds' );
+		const finalState = await command( 'Runtime.evaluate', {
+			expression: '({url: location.href, ready: document.readyState, body: document.body?.innerText})',
+			returnByValue: true,
+		} );
+		throw new Error( `browser peer-asset transfer did not complete within 90 seconds: ${JSON.stringify( finalState.result?.value )}\n${browserLogs.join( '\n' )}` );
 	} finally {
 		socket.close();
 	}
