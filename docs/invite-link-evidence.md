@@ -1003,3 +1003,9 @@ advertised cache peer whose WebRTC negotiation fails. The browser accepted
 zero peer bytes and downloaded the complete fixture from the admitted owner.
 This verifies setup-failure fallback in the local fixture, not an actual ICE
 connection failure or an independent-network route.
+
+At 2026-12-28 16:29 UTC, bounded HTTPS requests from Pi3 through the active
+Tailscale Funnel returned 200 for `/healthz` and the signed node record, and
+401 for an unauthenticated world manifest and asset request. This confirms the
+pending invite's public gateway and admission gates are reachable; it does not
+verify the Player 6 bearer ticket, browser transport fallback, or gameplay.
