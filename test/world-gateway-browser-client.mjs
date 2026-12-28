@@ -7,6 +7,8 @@ const params = new URLSearchParams( location.search );
 const assetId = params.get( 'assetId' ) || '';
 const expectedBytes = Number( params.get( 'expectedBytes' ) );
 const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
+const tamperPeerAsset = params.get( 'tamperPeerAsset' ) === '1';
+let tamperedPeerChunks = 0;
 
 function encodeBase64URL( bytes ) {
 	let binary = '';
@@ -26,6 +28,38 @@ function finish( status, value ) {
 let stage = 'validate browser key and invite';
 try {
 	if ( ! /^sha256:[0-9a-f]{64}$/.test( assetId ) || ! Number.isSafeInteger( expectedBytes ) || expectedBytes <= 0 ) throw new Error( 'Test page asset parameters are invalid' );
+	if ( tamperPeerAsset ) {
+		const nativePeerConnection = globalThis.RTCPeerConnection;
+		globalThis.RTCPeerConnection = class extends nativePeerConnection {
+			createDataChannel( ...args ) {
+				const channel = super.createDataChannel( ...args );
+				return new Proxy( channel, {
+					get( target, property ) {
+						if ( property === 'addEventListener' ) return ( type, listener, options ) => {
+							if ( type !== 'message' ) return target.addEventListener( type, listener, options );
+							const wrapped = event => {
+								if ( tamperedPeerChunks === 0 && typeof event.data === 'string' ) {
+									try {
+										const response = JSON.parse( event.data );
+										if ( response.type === 'asset.chunk' && typeof response.chunk === 'string' && response.chunk.length > 0 ) {
+											response.chunk = `${response.chunk[ 0 ] === 'A' ? 'B' : 'A'}${response.chunk.slice( 1 )}`;
+											tamperedPeerChunks ++;
+											listener.call( target, new MessageEvent( 'message', { data: JSON.stringify( response ) } ) );
+											return;
+										}
+									} catch {}
+								}
+								listener.call( target, event );
+							};
+							return target.addEventListener( type, wrapped, options );
+						};
+						const value = Reflect.get( target, property, target );
+						return typeof value === 'function' ? value.bind( target ) : value;
+					},
+				} );
+			}
+		};
+	}
 	const keyPair = await crypto.subtle.generateKey( { name: 'Ed25519' }, true, [ 'sign', 'verify' ] );
 	const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
 	const fingerprint = `sha256:${hex( new Uint8Array( await crypto.subtle.digest( 'SHA-256', publicKey ) ) )}`;
@@ -70,6 +104,7 @@ try {
 			worlddBytes: diagnostics.transfers.payloadBytes.worldd,
 			peerFailures: diagnostics.transfers.failures.peer || 0,
 			peerEvents: diagnostics.events.filter( event => event.type === 'transfer-failed' && event.source === 'peer' ),
+			tamperedPeerChunks,
 			selectedTransport: diagnostics.selected?.transport,
 		};
 		if ( report.assetBytes !== expectedBytes ) throw new Error( 'Browser received an incomplete asset' );

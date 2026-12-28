@@ -184,6 +184,23 @@ try {
 	assert.equal( peerResult.worlddBytes, 0, `headless browser did not fall back to owner worldd for asset bytes; report=${JSON.stringify( peerResult )}` );
 	console.log( 'ok   headless Chromium proved browser-key-authorized WebRTC asset delivery from a cache worldd' );
 
+	const tamperedInvite = makeInvite( 6, { gateway: secureGateway.url } );
+	const tamperedInviteURL = new URL( tamperedInvite );
+	const tamperedBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	tamperedBrowserURL.search = tamperedInviteURL.search;
+	tamperedBrowserURL.hash = tamperedInviteURL.hash;
+	tamperedBrowserURL.searchParams.set( 'assetId', assetID );
+	tamperedBrowserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	tamperedBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	tamperedBrowserURL.searchParams.set( 'tamperPeerAsset', '1' );
+	const tamperedResult = await runPeerAssetBrowserClient( tamperedBrowserURL.href, tempRoot );
+	assert.equal( tamperedResult.status, 'passed', `tampered peer asset was not safely recovered: ${tamperedResult.text}` );
+	assert.equal( tamperedResult.tamperedPeerChunks, 1, 'the browser integration altered one cache-peer asset chunk' );
+	assert.ok( tamperedResult.peerFailures > 0, `browser rejected the corrupt cache transfer; report=${JSON.stringify( tamperedResult )}` );
+	assert.equal( tamperedResult.peerBytes, 0, `corrupt peer bytes were not accepted; report=${JSON.stringify( tamperedResult )}` );
+	assert.equal( tamperedResult.worlddBytes, assetBytes.byteLength, `asset recovery used the authorized owner fallback; report=${JSON.stringify( tamperedResult )}` );
+	console.log( 'ok   headless Chromium rejected a tampered peer chunk and recovered through the authorized worldd path' );
+
 	let resolverServer;
 	try {
 		const nodeResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/.well-known/elsemesh/node` );
