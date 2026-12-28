@@ -924,3 +924,11 @@ secret, and Telegram client ID and secret without reading or printing their
 values. The accountd config directory is mode 700 and both secret files are
 mode 600. This verifies deployed configuration and file permissions, not
 provider token validity or successful Google, Facebook, or Telegram sign-in.
+
+At 2026-12-28 14:42 UTC, after syncing source revision `f4cdda4a` into the
+external build tree, `go test ./accountd -count=1` passed. The suite covers
+Google signature, audience, issuer, and nonce validation; Facebook
+`debug_token` app/user checks and world-scoped identity hashing; and Telegram
+OIDC state, PKCE, token signature/claims, and state-replay rejection. These
+provider simulations do not establish successful sign-in with the live Google,
+Facebook, or Telegram applications.
