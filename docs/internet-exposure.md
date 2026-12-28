@@ -427,3 +427,13 @@ service restarted with its invite store intact. Local checks returned 200 for
 zero-byte role-update request. No role document was submitted. This verifies
 the deployed route and admission gate; rate-limit behavior is covered by the
 focused test rather than a live burst against the admin endpoint.
+
+## Live route inventory spot check from Pi3 (2026-12-28 04:57 UTC)
+
+From Pi3, the active Tailscale Funnel returned 200 for the signed node record.
+Its record advertised the same Funnel origin currently configured on the
+service, `gatewayDataPolicy: world-data`, and a direct ZeroTier locator. An
+unauthenticated request for `/api/world/manifest` returned 401. No invite
+credential or asset was requested. This confirms the live record and manifest
+admission gate for these two paths; it is not an admitted invite/asset test or
+an exhaustive comparison of proxy, host firewall, and router configuration.
