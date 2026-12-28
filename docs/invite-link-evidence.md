@@ -117,6 +117,12 @@ fake Wrangler executable; there was no remote publication or Cloudflare
 credential access. Live first-visit delivery from an operator-controlled
 static host remains unverified.
 
+Also on 2026-12-28, `test/world-launcher.mjs`, `test/world-streaming.mjs`,
+`test/world-portals.mjs`, and `test/world-identity.mjs` passed. These cover
+ticket encoding and retry retention, invite admission and expiry, portal
+crossing, and stable world identity. The streaming test injected a WebTransport
+reset and recovered through the WebSocket gateway.
+
 On 2026-12-24, the `worldd` expiry maintainer was covered by a regression test
 that runs its startup cleanup against an expired invite, an expired unbound
 claim, and an expired identity-linked claim. The first two were removed from
