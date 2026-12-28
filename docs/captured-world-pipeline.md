@@ -103,11 +103,12 @@ Tier 0 remains the fallback evidence, not a claim that the splat is editable.
 
 ## Gates
 
-- Confirm capture subject, rights, privacy and allowed local retention before
-  selecting source imagery.
-- Confirm scope and acceptance criteria with Edmund before implementing any
-  reconstruction step.
-- Specify renderer-neutral shell, splat, lighting and confidence contracts
-  before either renderer receives an adapter.
-- Keep reconstruction output unsigned and local until the owning world author
-  reviews it and separately authorizes publication.
+- **0% done — Capture authorization:** confirm capture subject, rights, privacy
+  and allowed local retention before selecting source imagery.
+- **0% done — Prototype scope:** confirm scope and acceptance criteria with
+  Edmund before implementing any reconstruction step.
+- **0% done — Renderer-neutral contracts:** specify shell, splat, lighting and
+  confidence contracts before either renderer receives an adapter.
+- **0% done — Local review boundary:** keep reconstruction output unsigned and
+  local until the owning world author reviews it and separately authorizes
+  publication.
