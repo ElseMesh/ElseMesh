@@ -450,9 +450,10 @@ Read-only checks against the currently active Funnel returned 200 for health
 and signed node metadata, 401 for an unauthenticated manifest request, and
 403 for provider configuration with an unrelated Origin. Funnel status maps
 only `/` to the loopback `worldd` HTTP listener. The `worldd` HTTP gateway,
-embedded ZeroTier listener, `accountd`, and the dynamic-region provider are
-bound to loopback in the host socket inventory; `accountd` and the region
-provider are not directly exposed by Funnel.
+`accountd`, and the dynamic-region provider are bound to loopback in the host
+socket inventory; the separate libzt UDP transport socket is bound to the
+Wi-Fi interface and is covered by the explicit `worldd-libzt` firewall rule.
+`accountd` and the region provider are not directly exposed by Funnel.
 
 The native `inet filter` input chain currently has a `drop` policy. Its
 `worldd-libzt` allowance is limited to the configured ZeroTier UDP port set on
@@ -491,3 +492,23 @@ active and unclaimed. The build succeeded, but invite redemption and admitted
 asset transfer were not exercised here. Focused Go tests verify per-client,
 global, and shared-proxy limiter accounting and capacity release; they do not
 simulate slow readers or assert a live HTTP 429 under server saturation.
+
+## Post-deployment socket and NAT review (2026-12-28 13:36 UTC)
+
+After deploying ZeroTier-enabled `worldd` revision `397f9397`, the host socket
+inventory showed the browser HTTP gateway on loopback only, `accountd` on
+loopback only, and the libp2p TCP/UDP port on loopback only. The process also
+owns a distinct UDP transport socket on the Wi-Fi interface for embedded
+libzt. `tailscale funnel status` maps only the public HTTPS root to the
+loopback worldd HTTP listener.
+
+The native `inet filter` input chain has policy `drop`. Its `worldd-libzt`
+exception accepts UDP on the Wi-Fi interface only for the current port set
+`{37510, 42901}`; the active libzt transport socket is on 37510, while the
+42901 TCP/UDP sockets are loopback-bound. This is an intentional ZeroTier
+transport allowance, distinct from exposing the HTTP gateway on Wi-Fi. A
+read-only `upnpc -l` query found no IGD device. The host firewall may filter
+SSDP replies, and no upstream router configuration was inspected, so this
+does not establish whether manual or upstream NAT mappings exist. Public
+Funnel reachability is verified; direct ZeroTier UDP reachability through the
+upstream router remains unverified.
