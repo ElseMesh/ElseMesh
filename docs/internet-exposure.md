@@ -344,3 +344,17 @@ same Funnel returned 403 for `Origin: https://untrusted.example` and 101 for
 the configured `https://elsemesh.org` origin. Neither probe sent an
 application frame or invite credential, so this verifies Origin admission
 only, not world access.
+
+## World proposal submission review (2026-12-28)
+
+The public proposal POST is mounted only when the owner proposal inbox is
+available and the local node matches the signed world owner. It accepts a
+bounded 16 MiB request, applies a six-per-minute per-client limit, and caps
+the private inbox at 256 MiB and 4096 entries. Every submission must carry an
+owner-signed role grant targeting the submitting Ed25519 account key, a fresh
+owner-signed revocation state, an account-key signature over the canonical
+submission, and operations allowed by the grant scopes. This endpoint queues
+proposals for owner review; it does not apply them or grant world admission.
+The full `worldd` package test run passed, including signed proposal,
+tampering, revocation, scope, and denial coverage. This is source/test
+evidence; no live proposal was submitted through the public gateway.
