@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -325,10 +326,13 @@ type peerAssetChallenge struct {
 }
 
 type peerAssetSessionAuthorization struct {
-	Grant                peerAssetGrant
-	RequesterFingerprint string
-	BytesServed          int64
-	RequestsServed       uint32
+	Grant peerAssetGrant
+}
+
+type peerAssetGrantUsage struct {
+	BytesServed    int64
+	RequestsServed uint32
+	ExpiresAt      time.Time
 }
 
 func (d *daemon) issuePeerAssetChallenge(session *worldRTCSession, request gatewayMessage, now time.Time) (peerResponse, error) {
@@ -395,7 +399,7 @@ func (d *daemon) authorizePeerAssetSession(session *worldRTCSession, request gat
 		session.requestMu.Unlock()
 		return peerResponse{}, errors.New("peer_asset_session_already_authorized")
 	}
-	session.peerAssetAuthorization = &peerAssetSessionAuthorization{Grant: grant, RequesterFingerprint: requesterFingerprint}
+	session.peerAssetAuthorization = &peerAssetSessionAuthorization{Grant: grant}
 	session.requestMu.Unlock()
 	return peerResponse{Type: "peer-assets.authorized", WorldID: d.world.WorldID, RequestID: request.RequestID}, nil
 }
@@ -416,7 +420,7 @@ func (d *daemon) servePeerAssetSessionRequest(session *worldRTCSession, request 
 	}
 	grant := authorization.Grant
 	index := sort.SearchStrings(grant.AssetIDs, request.AssetID)
-	if !assetIDPattern.MatchString(request.AssetID) || index >= len(grant.AssetIDs) || grant.AssetIDs[index] != request.AssetID || authorization.RequestsServed >= grant.MaxRequests || request.Length > grant.MaxBytes-authorization.BytesServed {
+	if !assetIDPattern.MatchString(request.AssetID) || index >= len(grant.AssetIDs) || grant.AssetIDs[index] != request.AssetID {
 		session.requestMu.Unlock()
 		return peerResponse{}, errors.New("peer_asset_grant_scope_exceeded")
 	}
@@ -425,10 +429,45 @@ func (d *daemon) servePeerAssetSessionRequest(session *worldRTCSession, request 
 		session.requestMu.Unlock()
 		return peerResponse{}, errors.New("peer_asset_range_invalid")
 	}
-	authorization.RequestsServed++
-	authorization.BytesServed += request.Length
+	if !d.consumePeerAssetGrantBudget(*session.peerAssetAuthorization, request.Length, now) {
+		session.requestMu.Unlock()
+		return peerResponse{}, errors.New("peer_asset_grant_scope_exceeded")
+	}
 	session.requestMu.Unlock()
 	return d.assetChunk(request)
+}
+
+// consumePeerAssetGrantBudget applies the signed limits across every WebRTC
+// session that presents the same owner-signed document. Per-session counters
+// would let a browser replay a valid grant on a new session and reset its
+// transfer budget before the short grant expiry.
+func (d *daemon) consumePeerAssetGrantBudget(authorization peerAssetSessionAuthorization, requestedBytes int64, now time.Time) bool {
+	encoded, err := json.Marshal(authorization.Grant)
+	if err != nil {
+		return false
+	}
+	key := sha256.Sum256(encoded)
+	d.peerAssetGrantUsageMu.Lock()
+	defer d.peerAssetGrantUsageMu.Unlock()
+	if d.peerAssetGrantUsage == nil {
+		d.peerAssetGrantUsage = make(map[[32]byte]*peerAssetGrantUsage)
+	}
+	for existingKey, usage := range d.peerAssetGrantUsage {
+		if !usage.ExpiresAt.After(now) {
+			delete(d.peerAssetGrantUsage, existingKey)
+		}
+	}
+	usage := d.peerAssetGrantUsage[key]
+	if usage == nil {
+		usage = &peerAssetGrantUsage{ExpiresAt: time.Unix(authorization.Grant.ExpiresAt, 0)}
+		d.peerAssetGrantUsage[key] = usage
+	}
+	if requestedBytes < 1 || usage.RequestsServed >= authorization.Grant.MaxRequests || requestedBytes > authorization.Grant.MaxBytes-usage.BytesServed {
+		return false
+	}
+	usage.RequestsServed++
+	usage.BytesServed += requestedBytes
+	return true
 }
 
 func peerAssetServingPeerExpiry(manifest worldManifest, servingPeerID string, now time.Time) (time.Time, bool) {

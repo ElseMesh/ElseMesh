@@ -125,7 +125,10 @@ grant times, requester fingerprint, challenge ID, and nonce. The cache verifies
 the owner signature and grant against its locally stored owner-signed
 manifest, checks the proof against the grant's browser-key fingerprint, and
 rejects another world, another requester key, an unlisted asset, an expired
-grant, or requests beyond the grant's byte and count budgets.
+grant, or requests beyond the grant's byte and count budgets. The cache daemon
+accounts those budgets across all WebRTC sessions presenting the same signed
+grant, so reopening a peer connection cannot reset its limits. Expired usage
+records are pruned as new chunks are authorized.
 
 Keep grants short enough to bound revocation delay and never outlive the
 underlying invite, portal, or identity authorization. When `worldd` revokes a

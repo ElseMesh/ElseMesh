@@ -148,6 +148,8 @@ type daemon struct {
 	webrtcUPnP              bool
 	webrtcMu                sync.Mutex
 	webrtcSessions          map[string]*worldRTCSession
+	peerAssetGrantUsageMu   sync.Mutex
+	peerAssetGrantUsage     map[[32]byte]*peerAssetGrantUsage
 	webrtcInitMu            sync.Mutex
 	webrtcAPI               *webrtc.API
 	webrtcUDPMux            io.Closer
