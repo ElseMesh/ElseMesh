@@ -704,3 +704,10 @@ the Modest Henry network to exercise the public fallback; a separate run on
 the shared ElseMesh ZeroTier network is still needed to verify the primary
 private route. Neither browser redemption nor rendered world content has yet
 been observed for this invite.
+
+At 2026-12-28 02:33 UTC, `worldd` was rebuilt from source revision `be650b32`
+and restarted to apply a signed role-update rate limit. No established HTTP
+or direct-gateway connections were present at restart. The invite store was
+preserved, and local checks confirmed health 200 and unauthenticated manifest
+401. The Player 3 test invite remained in its existing store; its bearer URL
+is still omitted from repository evidence.

@@ -360,3 +360,20 @@ tampering, revocation, scope, and denial coverage. This is source/test
 evidence; no live proposal was submitted through the public gateway.
 At 2026-12-28 02:24 UTC, a zero-byte POST from Pi3 returned HTTP 400 before
 any proposal body or signature was supplied.
+
+## Signed role-update request limit (2026-12-28 02:33 UTC)
+
+Source review found that the public `PUT /api/world/roles/revocations` route
+bounded request size and verified owner signatures but did not rate-limit
+parsing and validation work. It now shares a six-per-minute per-client signed
+world-write budget with proposal submissions. Reverse-proxied callers share
+one aggregate loopback bucket, since their forwarding headers are not trusted.
+The focused handler test verifies the 429 and `Retry-After: 60` response before
+document parsing; the full `worldd` package suite passed.
+
+The current ZeroTier-enabled build `be650b32` was installed and the running
+service restarted with its invite store intact. Local checks returned 200 for
+`/healthz`, 401 for an unauthenticated manifest request, and 400 for a
+zero-byte role-update request. No role document was submitted. This verifies
+the deployed route and admission gate; rate-limit behavior is covered by the
+focused test rather than a live burst against the admin endpoint.
