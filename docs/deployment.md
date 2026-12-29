@@ -39,9 +39,9 @@ For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` requires
 `--invite-private-ipv4 <172.22-address>` and the same fixed `--p2p-port` as the
 running daemon. It creates a versioned `i3-` ticket and prints an
 `https://elsemesh.org/#invite=...` URL. Invites do not expire by default;
-owners can set a shorter bearer window with `--invite-expires-in 24h` (the
-maximum is 24 hours). Its
-47-byte payload contains an 8-byte persistent WorldID, required 4-byte private IPv4-plus-port locator, 16-bit
+owners can set a finite bearer window of up to 24 hours with
+`--invite-expires-in 24h`. Its 47-byte payload contains an 8-byte persistent
+WorldID, required 4-byte private IPv4-plus-port locator, 16-bit
 player number, 16-byte owner PeerID fingerprint, and 16-byte random secret,
 plus a one-byte mode header. It contains neither a ZeroTier NodeID nor network
 ID. The browser verifies the owner-signed provider record before sending the
@@ -216,8 +216,8 @@ The current invite ticket uses WorldID lookup. Do not rely on a
 Quick Tunnel as the sole route for an invite until independent visitors can
 reach it reliably throughout the invite window. Use a stable named tunnel for
 deployments that need a fixed hostname. Keep the resolver and gateway service
-available for as long as the invite is intended to work. `worldd` publishes its signed
-provider data at startup, when that data changes, and every 29 days; the
+available for as long as the invite is intended to work. `worldd` publishes
+its signed provider data at startup, when that data changes, and every 29 days; the
 resolver removes entries that have not been updated in 30 days. A stable tunnel
 hostname hides changes to the owner's public IP, so those do not require a
 resolver write. The invite's ticket expiry and any host-grant expiry remain
@@ -264,8 +264,8 @@ HTTP redirect to another origin, configure it to preserve the complete query
 string and verify the final app receives `invite` unchanged.
 
 An invite ticket has no expiry by default. Owners may choose an expiry of up
-to 24 hours with `--invite-expires-in`; tickets may also be revoked. Every hosted world rejects manifest, package, region and
-presence requests unless the browser presents a valid bearer ticket or a
+to 24 hours with `--invite-expires-in`; tickets may also be revoked. Every
+hosted world rejects manifest, package, region and presence requests unless the browser presents a valid bearer ticket or a
 previously bound identity. After expiry, a browser key permits silent return
 only if it was linked to a verified account identity on the claim; the key
 cannot make an otherwise anonymous bearer claim persistent. If that key is
