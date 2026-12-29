@@ -782,7 +782,7 @@ export class WorldConnector {
 			if ( error.code === 'INVITE_INVALID' && ! this.visitorIdentity?.signedIn ) {
 				await this.visitorIdentity?.configureForConnector?.( this );
 			}
-			if ( error.code !== 'INVITE_INVALID' || this.visitorIdentity?.signedIn || ! this.visitorIdentity?.hasProviders || typeof globalThis.confirm !== 'function' || ! globalThis.confirm( 'This invite may have expired. Sign in with an identity previously linked to it to recover access?' ) ) throw error;
+			if ( error.code !== 'INVITE_INVALID' || this.visitorIdentity?.signedIn || ! this.visitorIdentity?.hasProviders || typeof globalThis.confirm !== 'function' || ! globalThis.confirm( 'This invite is invalid or expired. Sign in with an identity previously linked to it to recover access?' ) ) throw error;
 			if ( typeof this.visitorIdentity.promptSignIn === 'function' ) {
 				if ( ! await this.visitorIdentity.promptSignIn() ) throw error;
 			} else {
