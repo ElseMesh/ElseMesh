@@ -1533,3 +1533,12 @@ locator uses ZeroTier, and both the private worldd health endpoint and public
 Funnel health endpoint returned HTTP 200. Pi3 has Chromium 92. These results
 are connectivity evidence only; Pi3 was not used to assess graphics or
 rendering and no invite was redeemed from it.
+
+At 2026-12-29 07:58-08:05 UTC, Flip7's route table showed the shared ElseMesh
+ZeroTier subnet on its ZeroTier interface. An ADB-triggered TCP connect from
+Flip7 itself to the running worldd's embedded libzt gateway and configured
+invite port succeeded. Pi3 was not in this path, and no invite bearer or
+application request was sent. This verifies direct host-level TCP reachability
+only; Flip7's browser route selection, invite admission, asset delivery, and
+rendering remain unverified. The phone reported Dozing, so no browser or
+display interaction was attempted.
