@@ -235,9 +235,18 @@ try {
 	const privateProbesBeforeDenied = directNodeRecordRequests;
 	await deniedPrivate.getManifest();
 	assert.equal( deniedPrivate.localNetworkAccessState, 'denied', 'denied browser permission is recorded for actionable connection help' );
+	assert.equal( deniedPrivate.getConnectionDiagnostics().privateRouteProbeStatus, 'blocked', 'a denied local-network permission is distinguished from a failed private endpoint probe' );
 	assert.equal( directNodeRecordRequests, privateProbesBeforeDenied, 'a denied local-network permission prevents even the private identity probe' );
 	assert.equal( deniedPrivate.gateway, 'https://online.example', 'permission denial falls back to the signed public provider' );
 	deniedPrivate.close();
+	localNetworkPermission = 'prompt';
+	const skippedPrivate = new WorldConnector( {
+		worldId: 'elsemesh:directory-test', zeroTierNodeId: '3af4fd5d50', zeroTierNetworkId: 'e3918db4832a3056',
+		zeroTierGateway: 'http://172.22.20.4:43127', zeroTierNodeRecord: zeroTierProvider, directory: 'https://thruhold.org',
+	} );
+	await skippedPrivate.getManifest();
+	assert.equal( skippedPrivate.getConnectionDiagnostics().privateRouteProbeStatus, 'skipped', 'a probe requiring a user gesture is explicitly reported as skipped when no gesture handler is available' );
+	skippedPrivate.close();
 	localNetworkPermission = 'granted';
 	localNetworkPermissionQueryFails = true;
 	let permissionQueryFallbackUsed = false;
@@ -252,6 +261,7 @@ try {
 	assert.equal( directNodeRecordRequests, privateProbesBeforeQueryFallback + 1, 'the private identity probe runs only after that explicit action' );
 	assert.equal( queryFallbackPrivate.gateway, 'http://172.22.20.4:43127', 'the signed private route remains usable when permission state cannot be queried' );
 	assert.equal( queryFallbackPrivate.gatewayDataPolicy, 'world-data', 'the signed private ZeroTier route is an approved asset data path' );
+	assert.equal( queryFallbackPrivate.getConnectionDiagnostics().privateRouteProbeStatus, 'verified', 'a signed private endpoint reached through the explicit action is reported as verified' );
 	queryFallbackPrivate.close();
 	localNetworkFetchFails = true;
 	const unavailablePrivate = new WorldConnector( {
@@ -261,6 +271,7 @@ try {
 	} );
 	await unavailablePrivate.getManifest();
 	assert.equal( unavailablePrivate.localNetworkAccessState, 'unavailable', 'a blocked request after the gesture is reported as unavailable' );
+	assert.equal( unavailablePrivate.getConnectionDiagnostics().privateRouteProbeStatus, 'failed', 'a private endpoint request failure is distinct from permission denial' );
 	assert.equal( unavailablePrivate.gateway, 'https://online.example', 'an unavailable private request falls back to the signed public provider' );
 	unavailablePrivate.close();
 	localNetworkFetchFails = false;
@@ -276,6 +287,7 @@ try {
 	await promptedPrivate.getManifest();
 	assert.equal( permissionGestureUsed, true, 'the private identity probe is deferred to the explicit local-network permission action' );
 	assert.equal( promptedPrivate.gateway, 'http://172.22.20.4:43127', 'granting local-network permission allows the signed private gateway to be used first' );
+	assert.equal( promptedPrivate.getConnectionDiagnostics().privateRouteProbeStatus, 'verified', 'the signed private endpoint probe status is preserved in the exported diagnostic' );
 	promptedPrivate.close();
 	localNetworkPermission = 'granted';
 	const zeroTierLookupsBeforeInvite = zeroTierLookups;

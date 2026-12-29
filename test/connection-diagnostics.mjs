@@ -14,10 +14,12 @@ diagnostics.recordSerializedMessage( 'webrtc', 'received', 384 );
 diagnostics.recordTransferFailure( 'cdn', new Error( 'Authorization: secret-token' ) );
 diagnostics.recordLocalNetworkAccess( 'prompt' );
 diagnostics.recordLocalNetworkAccess( 'sensitive-private-ip' );
+diagnostics.recordPrivateRouteProbe( 'verified' );
+diagnostics.recordPrivateRouteProbe( 'gateway.example' );
 diagnostics.recordTransfer( 'raw-url', 9999 );
 
 const snapshot = diagnostics.snapshot();
-assert.equal( snapshot.protocol, 'elsemesh.connection-diagnostics/2' );
+assert.equal( snapshot.protocol, 'elsemesh.connection-diagnostics/3' );
 assert.equal( snapshot.selected.route, 'private-zerotier' );
 assert.equal( snapshot.selected.transport, 'webrtc' );
 assert.equal( snapshot.selected.gatewayDataPolicy, 'world-data' );
@@ -27,11 +29,13 @@ assert.deepEqual( snapshot.transfers.serializedMessageBytes.webrtc, { sent: 1432
 assert.deepEqual( snapshot.transfers.serializedMessageBytes.websocket, { sent: 0, received: 0 } );
 assert.deepEqual( snapshot.transfers.failures, { cdn: 1, worldd: 0 } );
 assert.equal( snapshot.localNetworkAccessState, 'prompt', 'local-network permission outcome is included as a safe category' );
+assert.equal( snapshot.privateRouteProbeStatus, 'verified', 'the signed private endpoint probe is reported as a safe category' );
 assert.equal( snapshot.events[ 1 ].reason, 'request-failed' );
 const exported = JSON.stringify( snapshot );
 assert.equal( exported.includes( 'do-not-export-me' ), false, 'error messages must not enter the exported diagnostic' );
 assert.equal( exported.includes( 'secret-token' ), false, 'credentials must not enter the exported diagnostic' );
 assert.equal( exported.includes( 'raw-hostname' ), false, 'route names must be fixed redacted categories' );
+assert.equal( exported.includes( 'gateway.example' ), false, 'private probe diagnostics never export endpoint details' );
 
 for ( let index = 0; index < 100; index ++ ) diagnostics.recordTransportFailure( 'webtransport', new Error( 'opaque' ) );
 const afterTraffic = diagnostics.snapshot();

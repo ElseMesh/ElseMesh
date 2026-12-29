@@ -904,6 +904,7 @@ export class WorldConnector {
 
 	async #discoverDirectZeroTierProvider( signal, gateway = this.zeroTierGateway ) {
 		throwIfAborted( signal );
+		this.connectionDiagnostics.recordPrivateRouteProbe( 'started' );
 		// Fetch only signed route metadata before admission. This lets the client
 		// verify the private endpoint and owner pin before sending the bearer
 		// ticket; manifest and asset requests remain capability-gated.
@@ -923,7 +924,10 @@ export class WorldConnector {
 		}
 		this.localNetworkAccessState = permissionState;
 		this.connectionDiagnostics.recordLocalNetworkAccess( permissionState );
-		if ( permissionState === 'denied' ) return null;
+		if ( permissionState === 'denied' ) {
+			this.connectionDiagnostics.recordPrivateRouteProbe( 'blocked' );
+			return null;
+		}
 		const fetchNodeRecord = async ( permissionSignal = null ) => {
 			const requestController = new AbortController();
 			const combined = combineAbortSignals( signal, permissionSignal, requestController.signal );
@@ -955,11 +959,15 @@ export class WorldConnector {
 		let response;
 		try {
 			if ( permissionState === 'prompt' ) {
-				if ( ! this.requestLocalNetworkAccess ) return null;
+				if ( ! this.requestLocalNetworkAccess ) {
+					this.connectionDiagnostics.recordPrivateRouteProbe( 'skipped' );
+					return null;
+				}
 				response = await this.requestLocalNetworkAccess( fetchNodeRecord );
 				if ( ! response ) {
 					this.localNetworkAccessState = 'declined';
 					this.connectionDiagnostics.recordLocalNetworkAccess( 'declined' );
+					this.connectionDiagnostics.recordPrivateRouteProbe( 'skipped' );
 					return null;
 				}
 			} else response = await fetchNodeRecord();
@@ -972,17 +980,30 @@ export class WorldConnector {
 				this.localNetworkAccessState = 'unavailable';
 				this.connectionDiagnostics.recordLocalNetworkAccess( 'unavailable' );
 			}
-			if ( signal?.aborted ) throw signal.reason || error;
+			if ( signal?.aborted ) {
+				this.connectionDiagnostics.recordPrivateRouteProbe( 'skipped' );
+				throw signal.reason || error;
+			}
+			this.connectionDiagnostics.recordPrivateRouteProbe( this.localNetworkAccessState === 'denied' ? 'blocked' : 'failed' );
 			return null;
 		}
-		if ( ! response ) return null;
-		if ( ! response.ok ) throw new Error( `Direct ZeroTier node record lookup failed (${response.status})` );
-		const document = await response.json();
-		await verifySignedDocument( document, 'elsemesh.node/1' );
-		throwIfAborted( signal );
-		const node = document.payload;
-		invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === gateway && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Direct ZeroTier node record does not match the invited world and owner identity' );
-		return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ), zeroTierGateway: validZeroTierGateway( node.zeroTierGateway ) ? new URL( node.zeroTierGateway ).origin : '' };
+		if ( ! response ) {
+			this.connectionDiagnostics.recordPrivateRouteProbe( 'skipped' );
+			return null;
+		}
+		try {
+			if ( ! response.ok ) throw new Error( `Direct ZeroTier node record lookup failed (${response.status})` );
+			const document = await response.json();
+			await verifySignedDocument( document, 'elsemesh.node/1' );
+			throwIfAborted( signal );
+			const node = document.payload;
+			invariant( node.protocol === 'elsemesh.node/1' && node.nodeId === document.signer && ( ! this.ownerNodeId || node.nodeId === this.ownerNodeId ) && ( ! this.inviteTicketDetails || await worldInviteOwnerMatches( this.inviteTicketDetails, node.nodeId ) ) && node.zeroTierNetworkId === this.zeroTierNetworkId && node.zeroTierGateway && validZeroTierGateway( node.zeroTierGateway ) && new URL( node.zeroTierGateway ).origin === gateway && Array.isArray( node.worldIds ) && node.worldIds.includes( this.worldId ), 'Direct ZeroTier node record does not match the invited world and owner identity' );
+			this.connectionDiagnostics.recordPrivateRouteProbe( 'verified' );
+			return { nodeId: node.nodeId, gatewayDataPolicy: normalizedGatewayDataPolicy( node.gatewayDataPolicy ), zeroTierGateway: validZeroTierGateway( node.zeroTierGateway ) ? new URL( node.zeroTierGateway ).origin : '' };
+		} catch ( error ) {
+			this.connectionDiagnostics.recordPrivateRouteProbe( signal?.aborted ? 'skipped' : 'failed' );
+			throw error;
+		}
 	}
 
 	async #discoverInviteGatewayProvider( signal ) {

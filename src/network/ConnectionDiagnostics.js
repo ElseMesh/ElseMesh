@@ -3,6 +3,7 @@ const TRANSPORTS = new Set( [ 'webrtc', 'webtransport', 'websocket' ] );
 const MESSAGE_DIRECTIONS = new Set( [ 'sent', 'received' ] );
 const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd', 'peer' ] );
 const LOCAL_NETWORK_STATES = new Set( [ 'prompt', 'granted', 'denied', 'declined', 'unavailable' ] );
+const PRIVATE_ROUTE_PROBE_STATES = new Set( [ 'not-attempted', 'started', 'verified', 'blocked', 'failed', 'skipped' ] );
 const FAILURE_REASONS = new Set( [ 'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE' ] );
 const MAX_EVENTS = 64;
 const MAX_ROUTE_ATTEMPTS = 16;
@@ -23,6 +24,7 @@ export class ConnectionDiagnostics {
 		this.transport = null;
 		this.gatewayDataPolicy = 'control-only';
 		this.localNetworkAccessState = null;
+		this.privateRouteProbeStatus = 'not-attempted';
 		this.setupMs = null;
 		this.payloadBytes = { cdn: 0, worldd: 0 };
 		this.serializedMessageBytes = Object.fromEntries( [ ...TRANSPORTS ].map( transport => [ transport, { sent: 0, received: 0 } ] ) );
@@ -80,6 +82,12 @@ export class ConnectionDiagnostics {
 		this.#event( { type: 'local-network-access', state } );
 	}
 
+	recordPrivateRouteProbe( state ) {
+		if ( ! PRIVATE_ROUTE_PROBE_STATES.has( state ) ) return;
+		this.privateRouteProbeStatus = state;
+		this.#event( { type: 'private-route-probe', state } );
+	}
+
 	recordTransfer( source, bytes ) {
 		if ( ! TRANSFER_SOURCES.has( source ) || ! Number.isSafeInteger( bytes ) || bytes < 0 ) return;
 		if ( ! Object.prototype.hasOwnProperty.call( this.payloadBytes, source ) ) this.payloadBytes[ source ] = 0;
@@ -102,7 +110,7 @@ export class ConnectionDiagnostics {
 
 	snapshot() {
 		return {
-			protocol: 'elsemesh.connection-diagnostics/2',
+			protocol: 'elsemesh.connection-diagnostics/3',
 			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
 			selected: this.selectedRoute ? {
 				route: this.selectedRoute,
@@ -112,6 +120,7 @@ export class ConnectionDiagnostics {
 			} : null,
 			routeAttempts: this.routeAttempts.map( ( { id, ...attempt } ) => ( { ...attempt } ) ),
 			localNetworkAccessState: this.localNetworkAccessState,
+			privateRouteProbeStatus: this.privateRouteProbeStatus,
 			transfers: {
 				payloadBytes: { ...this.payloadBytes },
 				// These exact UTF-8 JSON message sizes include ElseMesh framing and
