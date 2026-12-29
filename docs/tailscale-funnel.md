@@ -108,6 +108,15 @@ before falling back to gateway data transports allowed by the signed policy.
 The ticket does not contain a Tailscale auth key,
 tailnet ID, or Tailscale device identity.
 
+If the owner is certain they will not use ZeroTier, build `worldd` with
+`tools/build-server.sh --without-zerotier`. In that build, omit
+`--invite-private-ipv4` and `--p2p-port` when creating a bearer invite; keep
+`--invite-gateway` set to the Funnel origin. Its ticket has four zero locator
+bytes, and the browser starts with the public route. The World panel also
+creates identity-required links without `privateGateway` when this public
+route is available. The default build still includes ZeroTier and keeps the
+private locator as the first route.
+
 For resolver fallback, start the long-running `worldd` with
 `--public-gateway 'https://<machine>.<tailnet>.ts.net'`. Its signed node record
 defaults to `gatewayDataPolicy: control-only`: the browser uses Funnel for

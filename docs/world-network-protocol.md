@@ -161,8 +161,8 @@ where permitted, but cannot bypass a destination's invitation requirement.
 
 The public entry point is an ElseMesh invitation URL such as
 `https://elsemesh.org/?gateway=<https-origin>#invite=<ticket>`. The current
-versioned `i3-` ticket contains the persistent WorldID, required private
-locator, player number, truncated owner PeerID hash, and a cryptographically
+versioned `i3-` ticket contains the persistent WorldID, a four-byte locator
+field, player number, truncated owner PeerID hash, and a cryptographically
 random 128-bit secret. Keep this bearer credential in the fragment so the
 static website request does not send it to the website host or CDN. The
 optional `gateway` query parameter carries a public
@@ -255,11 +255,12 @@ required invites remain separate and select a player only after verified
 identity matching. Keep provider identities and credentials out of the
 ticket.
 
-For all invite links, the browser tries the required private IPv4-plus-port
-route first, then an optional link-supplied public HTTPS/WSS gateway, and verifies
-the signed node record, WorldID, and owner pin before sending the ticket
-secret. If direct access is unavailable, the configured HTTPS resolver looks
-up providers by the persistent WorldID. The resolver handles lookup/signaling
+For invites from the default build, the browser tries the required private
+IPv4-plus-port route first. A no-ZeroTier invite leaves the locator field zero
+and starts with its public HTTPS/WSS gateway or resolver. Before sending the
+ticket secret, the browser verifies the signed node record, WorldID, and owner
+pin. If direct access is unavailable, the configured HTTPS resolver looks up
+providers by the persistent WorldID. The resolver handles lookup/signaling
 only, while world data flows directly between the browser and `worldd`. The
 browser verifies the provider record and owner-signed manifest before
 accepting content. Keep provider credentials and contact details out of the

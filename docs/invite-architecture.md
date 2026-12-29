@@ -8,7 +8,7 @@ admission.
 flowchart LR
     Player[Player browser]
     Site[elsemesh.org static app and public client config]
-    Ticket[Invite fragment: WorldID, owner pin, bearer, ZeroTier IPv4 and port]
+    Ticket[Invite fragment: WorldID, owner pin, bearer; optional ZeroTier IPv4 and port]
     ZT[Shared ElseMesh ZeroTier route<br/>direct TCP to worldd]
     Funnel[Tailscale Funnel or another public HTTPS/WSS gateway]
     Resolver[World resolver<br/>signed provider route lookup]
@@ -22,11 +22,11 @@ flowchart LR
     Player -->|GET app files and config| Site
     Site -->|HTML, JS, CSS only| Player
     Player -->|invite URL fragment stays in browser| Ticket
-    Ticket -->|first attempt: embedded private IP and port| ZT
+    Ticket -->|first attempt when a locator is present| ZT
     ZT -->|signed node record, then admission request| Worldd
-    Player -.->|only if direct ZeroTier route fails| Funnel
+    Player -.->|if no private locator or direct ZeroTier route fails| Funnel
     Funnel -.->|HTTPS/WSS to loopback listener| Worldd
-    Player -.->|only after direct route fails and lookup is needed| Resolver
+    Player -.->|if explicit gateway cannot connect and lookup is needed| Resolver
     Resolver -.->|signed provider metadata by WorldID; no world data| Player
     Player -.->|verified resolved provider route| Funnel
     Worldd -->|same-origin browser API proxy over loopback| Accountd
@@ -49,13 +49,16 @@ flowchart LR
 2. The browser reads the invite ticket from the URL fragment, removes it from
    the visible URL, and retains the validated ticket in the current history
    entry's state so a reload can restore it. The ticket contains the persistent
-   WorldID, owner pin, bearer credential, and direct `172.22.0.0/16`
-   IPv4-plus-port locator; it never contains a ZeroTier network ID or NodeID.
-3. The browser fetches and verifies the signed node record at that embedded
-   ZeroTier address, then attempts the direct ZeroTier connection first. A
-   browser must be on the shared ElseMesh ZeroTier network for this route to
-   work.
-4. If the private route fails or local-network access is denied, the browser
+   WorldID, owner pin, and bearer credential. In the default build it also
+   contains a direct `172.22.0.0/16` IPv4-plus-port locator; a build made with
+   `--without-zerotier` leaves the four locator bytes zero. It never contains a
+   ZeroTier network ID or NodeID.
+3. If the ticket has a private locator, the browser fetches and verifies the
+   signed node record at that address, then attempts the direct ZeroTier
+   connection first. A browser must be on the shared ElseMesh ZeroTier network
+   for this route to work. A public-only invite skips this step.
+4. If the private route fails, local-network access is denied, or no private
+   locator is present, the browser
    tries the public gateway carried by the invite, such as a Tailscale Funnel
    URL. Funnel is public, so `worldd` still checks the invite or accepted
    portal handoff before returning private data. A working ZeroTier WebSocket
@@ -76,10 +79,11 @@ flowchart LR
    the next delivery source allowed by the world's private, hybrid, or public
    policy. Browsers do not serve assets to other browsers.
 
-The invite route order is sequential: embedded ZeroTier locator first, then
-the invite's public gateway, then resolver-discovered provider routes if
-needed. Once the direct ZeroTier connection succeeds, it remains the session
-transport. Only after it fails does the browser try public alternatives. For a
+The invite route order is sequential: the embedded ZeroTier locator first
+when present, then the invite's public gateway, then resolver-discovered
+provider routes if needed. A public-only invite begins at its public gateway.
+Once the direct ZeroTier connection succeeds, it remains the session transport.
+Only after it fails does the browser try public alternatives. For a
 public gateway, the browser uses its signaling WebSocket to attempt a direct
 WebRTC data channel first; if that cannot be established, it falls back to
 WebTransport and then WebSocket, subject to the gateway's signed data policy.
@@ -136,3 +140,7 @@ See [Tailscale Funnel hosting](tailscale-funnel.md),
 [direct WebRTC](browser-direct-webrtc.md), and
 [internet exposure and gateway security](internet-exposure.md) for deployment
 and security details.
+
+When `worldd` is built with `--without-zerotier`, it creates public-only
+invites. The zero locator bytes make the browser skip the direct ZeroTier
+attempt and start with the configured public gateway or resolver.
