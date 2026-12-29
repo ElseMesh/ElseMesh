@@ -9,11 +9,12 @@ const expectedBytes = Number( params.get( 'expectedBytes' ) );
 const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
 const tamperPeerAsset = params.get( 'tamperPeerAsset' ) === '1';
 const failPeerTransport = params.get( 'failPeerTransport' ) === '1';
-const failPeerAfterConnected = params.get( 'failPeerAfterConnected' ) === '1';
+const closePeerAfterConnected = params.get( 'closePeerAfterConnected' ) === '1';
 const visitorUpload = params.get( 'visitorUpload' ) === '1';
 let tamperedPeerChunks = 0;
-let peerFailureInjected = false;
-let peerConnectionStateBeforeInjectedFailure = '';
+let peerCloseTriggered = false;
+let peerConnectionStateBeforeForcedClose = '';
+let peerConnectionStateAfterForcedClose = '';
 let peerFailureArmed = false;
 let presenceActive = false;
 
@@ -75,21 +76,19 @@ try {
 			}
 		};
 	}
-	if ( failPeerAfterConnected ) {
+	if ( closePeerAfterConnected ) {
 		const nativePeerConnection = globalThis.RTCPeerConnection;
 		globalThis.RTCPeerConnection = class extends nativePeerConnection {
-			injectedConnectionFailure = false;
-			get connectionState() { return this.injectedConnectionFailure ? 'failed' : super.connectionState; }
 			createDataChannel( ...args ) {
 				const channel = super.createDataChannel( ...args );
 				if ( ! peerFailureArmed ) return channel;
 				channel.addEventListener( 'open', () => {
 					const injectFailure = () => {
 						if ( channel.readyState === 'open' && super.connectionState === 'connected' ) {
-							peerConnectionStateBeforeInjectedFailure = super.connectionState;
-							peerFailureInjected = true;
-							this.injectedConnectionFailure = true;
-							this.dispatchEvent( new Event( 'connectionstatechange' ) );
+							peerConnectionStateBeforeForcedClose = super.connectionState;
+							peerCloseTriggered = true;
+							this.close();
+							peerConnectionStateAfterForcedClose = super.connectionState;
 						} else if ( super.connectionState !== 'closed' && super.connectionState !== 'failed' ) setTimeout( injectFailure, 5 );
 					};
 					setTimeout( injectFailure, 0 );
@@ -131,7 +130,7 @@ try {
 		stage = 'ask worldd for authorized cache candidates';
 		const candidates = await connector.getPeerAssetCandidates( [ assetId ] );
 		stage = 'download asset through candidate cache peer';
-		peerFailureArmed = failPeerAfterConnected;
+		peerFailureArmed = closePeerAfterConnected;
 		const bytes = await connector.getAsset( assetId );
 		if ( visitorUpload ) {
 			stage = 'seed verified asset into the authorized cache peer';
@@ -149,8 +148,9 @@ try {
 			peerBytes: diagnostics.transfers.payloadBytes.peer || 0,
 			worlddBytes: diagnostics.transfers.payloadBytes.worldd,
 			peerFailures: diagnostics.transfers.failures.peer || 0,
-			peerFailureInjected,
-			peerConnectionStateBeforeInjectedFailure,
+			peerCloseTriggered,
+			peerConnectionStateBeforeForcedClose,
+			peerConnectionStateAfterForcedClose,
 			peerEvents: diagnostics.events.filter( event => event.type === 'transfer-failed' && event.source === 'peer' ),
 			tamperedPeerChunks,
 			visitorUploadStored: connector.completedVisitorCacheUploads.has( assetId ),

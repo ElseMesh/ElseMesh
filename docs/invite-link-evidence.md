@@ -1245,3 +1245,12 @@ host therefore could not verify Flip7's active ZeroTier membership, open its
 isolated virtual display, or observe the current invite flow. This is a host
 access limitation; it does not establish that the phone is offline. The
 separate Flip7 direct ElseMesh visual check remains open.
+
+At 2026-12-29 01:05 UTC, `npm run test:world-gateway` passed with host-network
+access. Its Chromium peer-recovery case now closes the actual browser
+`RTCPeerConnection` after the cache data channel reaches `open` and the peer
+reaches `connected`. The browser observed the connection's native state as
+`closed`, accepted zero peer asset bytes, and fetched the complete asset from
+the authorized owner. This verifies recovery after browser-side teardown of
+an established connection; it does not reproduce an ICE/network failure or
+measure an independent-network transfer.
