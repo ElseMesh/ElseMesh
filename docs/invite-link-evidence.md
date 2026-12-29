@@ -1396,3 +1396,13 @@ health check both returned HTTP 200. These are separate host-level reachability
 checks; neither demonstrates Flip7's selected transport, admission, or rendered
 scene. Invite-store expiry details are intentionally omitted from this public
 evidence log.
+
+At 2026-12-29 04:32 UTC, a browser-User-Agent GET to the public `elsemesh.org`
+page and its referenced `index-D2bUk47R.js` bundle returned HTTP 200. The
+bundle's SHA-256 was
+`59f3b410e83a139cc810b27ff3692c9728eafd7e886bb10cf97acaffb3db34a4`, matching
+the corresponding current build-tree asset. The bundle contains the deployed
+player-identity submission protocol. A request using Python's default
+User-Agent received 403 from both the host and Pi3; no browser-like request
+failed. This verifies the public client bundle is deployed, not invite
+redemption, transport selection, or rendering in a real browser.
