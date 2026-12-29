@@ -46,7 +46,7 @@ versions describe structure, not authored world-content revisions.
   For ZeroTier TCP gateway connections, libzt attaches the authenticated
   remote NodeID to the accepted socket; `worldd` binds a WorldID-scoped hash of
   that identity to the player. It does not derive NodeID from IP, MAC, or
-  browser input. Focused tests and a ZeroTier-enabled build pass. On
+  browser input. Focused tests and the default `worldd` build pass. On
   2026-12-14, a remote pi3 client received HTTP 200 from the live private
   `/healthz` gateway after its existing ZeroTier interface was temporarily
   enabled, then the interface was restored to down. This verifies TCP route

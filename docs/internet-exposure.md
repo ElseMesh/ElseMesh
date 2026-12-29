@@ -205,9 +205,9 @@ during this audit. The active Player 1 test invite explicitly uses the
 working Tailscale Funnel URL, so this stale advertisement does not change that
 invite; generic resolver routes and registered-player invites may still select
 the stale origin. The running service is supervised by the Cloudflare tunnel
-wrapper. A production Linux/amd64 ZeroTier-enabled worldd with required
-locator generation has been built but not installed while the phone invite is
-available.
+wrapper. A production Linux/amd64 `worldd` built with default options and
+required locator generation has been built but not installed while the phone
+invite is available.
 
 The resolver Worker source has a per-IP/per-provider rate-limit binding,
 strict signed-record validation, an exact-WorldID lookup, and a 256-key scan
@@ -235,7 +235,7 @@ device network and egress route remain unverified.
 
 ## Player management and bridge checks (2026-12-29 03:35 UTC)
 
-After deploying the current ZeroTier-enabled `worldd` revision, Pi3 reached
+After deploying the current `worldd` revision, Pi3 reached
 the public Tailscale Funnel route. `GET /api/world/player-identities` returned
 405, an `OPTIONS` request from the configured ElseMesh Origin returned 204,
 and an empty unsigned JSON `POST` returned 403 with the validation error for
@@ -445,7 +445,7 @@ one aggregate loopback bucket, since their forwarding headers are not trusted.
 The focused handler test verifies the 429 and `Retry-After: 60` response before
 document parsing; the full `worldd` package suite passed.
 
-The current ZeroTier-enabled build `be650b32` was installed and the running
+The current `worldd` build `be650b32` was installed and the running
 service restarted with its invite store intact. Local checks returned 200 for
 `/healthz`, 401 for an unauthenticated manifest request, and 400 for a
 zero-byte role-update request. No role document was submitted. This verifies
@@ -498,7 +498,7 @@ check verifies Flip7's Modest Henry egress or an admitted invite session.
 
 ## Deployed gateway hardening check (2026-12-28 11:25 UTC)
 
-The supervised service now runs the ZeroTier-enabled `worldd` build from
+The supervised service now runs the `worldd` build from
 revision `a928b656`. Its HTTP asset handler limits active responses to 128
 globally and eight per direct remote address; loopback-proxied responses share
 the global bucket. Browser-gateway writes have a 10-second deadline, while
@@ -513,7 +513,7 @@ simulate slow readers or assert a live HTTP 429 under server saturation.
 
 ## Post-deployment socket and NAT review (2026-12-28 13:36 UTC)
 
-After deploying ZeroTier-enabled `worldd` revision `397f9397`, the host socket
+After deploying `worldd` revision `397f9397`, the host socket
 inventory showed the browser HTTP gateway on loopback only, `accountd` on
 loopback only, and the libp2p TCP/UDP port on loopback only. The process also
 owns a distinct UDP transport socket on the Wi-Fi interface for embedded

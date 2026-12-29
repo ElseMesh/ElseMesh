@@ -165,7 +165,7 @@ An audit found that an admitted browser could fetch the complete signed
 role-revocation document, which may contain stable account-key fingerprints and
 is not needed by the browser. Source revision `b64c2887` removed the public HTTP
 read; `worldd` node synchronization remains on authenticated libp2p. The
-ZeroTier-enabled build was installed and the supervised service restarted. The
+default `worldd` build was installed and the supervised service restarted. The
 installed `worldd` and `libzt.so` matched the build. Local probes returned
 health 200, manifest 401, and role-revocation GET 404; Pi3 observed the same
 statuses through Tailscale Funnel and Cloudflare Quick Tunnel. The focused Go
@@ -267,7 +267,7 @@ ZeroTier, the Flip7 route through Pi3, or a completed scene.
 Authenticated ZeroTier NodeID binding is implemented for accepted overlay TCP
 connections: libzt attaches the authenticated origin to the accepted socket,
 and `worldd` reads it from server-owned connection context before binding the
-world-scoped identity. Focused tests and the ZeroTier-enabled build passed for
+world-scoped identity. Focused tests and the default `worldd` build passed for
 that work; public TCP/HTTPS connections do not carry a ZeroTier identity.
 
 On 2026-12-24, connection diagnostics schema v2 began reporting decoded asset
@@ -719,8 +719,8 @@ network membership and egress were not verified in this preflight. The
 previous Modest Henry/Pi3 observation is not evidence of its current route.
 Browser redemption and rendered gameplay still need the player's phone test.
 
-After issuing that phone invite, the production Linux/amd64 ZeroTier-enabled
-`worldd` was built in the external build tree from revision `b4767efb`. Its
+After issuing that phone invite, the production Linux/amd64 `worldd` was built
+with the default options in the external build tree from revision `b4767efb`. Its
 CLI help confirms `--create-invite` requires a `172.22.0.0/16` address and
 encodes the listener port from `--p2p-port`. The installed service was not
 replaced or restarted while the new phone invite was available.
@@ -778,9 +778,9 @@ does not establish that the browser received bytes from the cache node.
 
 At 2026-12-28 02:12 UTC, the friend-invite service was running an older
 `worldd` binary (`0b180bd3`) that predated the required invite locator and the
-current ZeroTier-first route fixes. The current Linux/amd64 ZeroTier-enabled
-build (`c593af0b`) was built and installed; the existing invite store was
-preserved. There were no established HTTP or direct-gateway connections at
+current ZeroTier-first route fixes. The current Linux/amd64 `worldd` build
+(`c593af0b`) was built with the default options and installed; the existing
+invite store was preserved. There were no established HTTP or direct-gateway connections at
 restart. After restart, `worldd --version` reported `c593af0b`, local
 `/healthz` returned 200, and an unauthenticated manifest request returned 401.
 From Pi3, the active Tailscale Funnel returned 200 for health and the signed
@@ -859,9 +859,8 @@ gate after deployment, not browser redemption or gameplay.
 
 At 2026-12-28 06:20 UTC, the friend-invite service was rebuilt from source
 revision `d0f6171dccc90a6687f9d1ffa43becad1d32c198` with the repository's
-ZeroTier-enabled server build script and restarted at its stable install path.
-The first attempted build omitted the `zerotier` build tag and was replaced
-before use for invite testing. The current daemon log confirms its embedded
+default server build options and restarted at its stable install path. An
+initial build without libzt was replaced before invite testing. The current daemon log confirms its embedded
 ZeroTier gateway and fixed listener are active; its signed node record is
 available through the Tailscale Funnel. Local and public checks returned HTTP
 200 for signed node metadata and HTTP 401 for an unauthenticated manifest.
@@ -931,7 +930,7 @@ active `172.22.0.0/16` route was installed. This is a failed Pi3 direct-route
 check; it does not establish how the locator behaves on a connected client.
 
 At 11:25 UTC, the supervised friend-invite service was restarted on the
-ZeroTier-enabled `worldd` build for source revision `a928b656`. Its signed node
+default `worldd` build for source revision `a928b656`. Its signed node
 record still advertised the invite's original private locator. Local health
 returned 200, unauthenticated manifest access returned 401, and Pi3 fetched
 the public Funnel node record with HTTP 200. After startup cleanup, the
@@ -978,8 +977,8 @@ peer-cache transfer across ZeroTier and non-ZeroTier networks.
 
 ## Friend-invite worldd deployment, 2026-12-28
 
-Built the ZeroTier-enabled `worldd` from source revision `397f9397` using the
-ElseMesh libzt fork and installed it at the service's stable binary path. The
+Built `worldd` from source revision `397f9397` with the default server build
+options, which bundle the ElseMesh libzt fork, and installed it at the service's stable binary path. The
 bundled build's `libzt.so` SHA-256 matched the installed library; the service
 was stopped before replacing `worldd` and restarted at 13:18 UTC. The running
 binary reports revision `397f9397`. Post-restart checks returned HTTP 200 from
@@ -1355,8 +1354,8 @@ or on Flip7.
 
 At 2026-12-29 03:28 UTC, `go test ./worldd -run
 'TestWorldPlayerIdentityManagement' -count=1` passed from the external build
-tree. The committed source was synchronized and the ZeroTier-enabled Linux
-worldd was rebuilt as revision `2cd0a75b74a0e98a1efacfc5f79d62b677fb14a1`.
+tree. The committed source was synchronized and `worldd` was rebuilt with the
+default options as revision `2cd0a75b74a0e98a1efacfc5f79d62b677fb14a1`.
 The installed friend-invite service was restarted with that binary while
 preserving its world and account data. Local `/healthz` returned HTTP 200 and
 `OPTIONS /api/world/player-identities` returned HTTP 204. The public Tailscale
@@ -1702,3 +1701,16 @@ rendering. No Pi3 route was used, and Flip7's current LSMASH membership was not
 independently confirmed during this attempt. The task-owned scrcpy client and
 Android server were stopped, the virtual display was removed, and both
 physical displays were verified off.
+
+At 2026-12-29 15:09 UTC, the friend-invite service was rebuilt with the default
+`tools/build-server.sh` command and restarted at source revision `70d4d503`.
+ZeroTier is included in this default `worldd` build. The installed binary's
+SHA-256 matched the build artifact, the service returned HTTP 200 on its local
+health endpoint after startup, and the public Funnel health endpoint returned
+HTTP 200. The existing invite store remained on protocol v6.
+
+Using that installed binary, a temporary invite for an unused test player was
+created without `--invite-expires-in`. Its stored expiry was zero, confirming
+that the default is no expiry. `--revoke-invite` then marked it revoked. The
+ticket was not admitted or shared, and its bearer code was not recorded. The
+full `go test ./worldd -count=1` suite passed from the external build tree.

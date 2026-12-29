@@ -199,7 +199,7 @@ pending business verification; Telegram's OIDC client and callback relay are
 configured. End-to-end provider sign-in remains unverified. For accepted
 ZeroTier TCP connections, libzt exposes authenticated NodeID metadata through
 `zts_getpeerinfo`; `worldd` binds a WorldID-scoped hash of that NodeID to the
-admitted player. Focused tests and the ZeroTier-enabled build pass. On
+admitted player. Focused tests and the default `worldd` build pass. On
 2026-12-14, a public-only pi3 browser also verified bearer admission, manifest
 and dynamic-region delivery, and a presence acknowledgement through the signed
 public gateway without ZeroTier; that does not verify authenticated NodeID

@@ -28,11 +28,12 @@ checking the settings in Central's web UI.
 The Legacy API's `physicalAddress` is the IP address the member last spoke
 to the controller through ([API schema](https://docs.rs/zerotier-central-api/latest/zerotier_central_api/types/struct.Member.html)); it is not a list of all peer paths or a hole-punching guarantee. A blank Central field means no such address is currently recorded for that member. A successful local join and 6PLANE assignment do not by themselves prove that Central's member record has a physical address.
 
-The packaged daemon name is `worldd`. A ZeroTier-enabled build defaults to
-this network without a network-ID argument. `--zerotier-network` remains an
-operator override for testing. The `/16` route can overlap with private
-networks on a user's device; inspect local routes before relying on managed
-IPv4. `worldd` reports an assigned managed IPv4 address in startup
+The packaged daemon name is `worldd`. Its default build includes embedded
+ZeroTier support and joins this network without a network-ID argument.
+ZeroTier membership is optional: set `--zerotier-network=` when the owner
+uses another public route such as a tunnel. The `/16` route can overlap with
+private networks on a user's device; inspect local routes before relying on
+managed IPv4. `worldd` reports an assigned managed IPv4 address in startup
 logs, advertises its managed IPv4 and 6PLANE IPv6 addresses, and routes managed
 IPv4 TCP peer traffic through libzt. IPv4 routing is restricted to the actual
 prefix reported by libzt for the joined network; other IPv4 traffic uses the
@@ -218,8 +219,16 @@ source checkout's current commit; set `BUILD_REVISION` explicitly when building
 from a source snapshot without Git metadata. It places the matching `libzt.so`
 beside the binary and embeds an `$ORIGIN` runtime search path, so the binary
 starts without a separate `LD_LIBRARY_PATH` when both files remain together.
-The default network is compiled into the ZeroTier-enabled build, so neither
-the network ID nor a special transport flag is needed.
+The default network ID is compiled into `worldd`, so operators do not need to
+pass an ID to join it. Set `--zerotier-network=` to disable ZeroTier membership,
+or provide another network ID to join a different network.
+
+The build helper includes libzt by default. An owner who is certain that
+ZeroTier will not be used can exclude it with
+`tools/build-server.sh --without-zerotier`; that build omits the bundled
+`libzt.so` and defaults to no ZeroTier membership. This choice affects the
+binary's capabilities, while `--zerotier-network=` only disables membership
+for a run of the default binary.
 
 The former CGO-free build used a host-managed ZeroTier interface. That
 separate build target was removed so identity, hosting, and optional ZeroTier

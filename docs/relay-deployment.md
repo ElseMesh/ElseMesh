@@ -10,7 +10,7 @@ ownership or portal-editing authority.
 
 ## Run a public bootstrap and relay node
 
-Build the ZeroTier-enabled world daemon with the unified script and install it
+Build `worldd` with the unified script's default options and install it
 at a stable path such as `/usr/local/bin/worldd`:
 
 ```sh

@@ -264,7 +264,7 @@ func run() error {
 	worldName := flag.String("world-name", "My ThruHold", "create a local starter world when none is supplied")
 	regionProviderURL := flag.String("region-provider", "", "loopback dynamic region provider URL (requires --world-profile; local preview only)")
 	listenPort := flag.Int("p2p-port", 0, "libp2p TCP and QUIC listen port (default selects ephemeral ports; embedded ZeroTier uses its shared bridge port)")
-	zeroTierNetwork := flag.String("zerotier-network", defaultZeroTierNetworkID, "ZeroTier network ID to join through embedded libzt (requires a zerotier build)")
+	zeroTierNetwork := flag.String("zerotier-network", defaultZeroTierNetworkID, "ZeroTier network ID to join through embedded libzt; set empty to disable ZeroTier membership")
 	zeroTierUDPPort := flag.Uint("zerotier-udp-port", 0, "embedded libzt primary physical UDP port (0 uses libzt default; configure before node start)")
 	zeroTierPathDiagnostics := flag.Bool("zerotier-path-diagnostics", false, "enable a loopback-only endpoint for querying observed embedded ZeroTier peer IP/UDP-port paths")
 	httpAddress := flag.String("http", "127.0.0.1:0", "HTTP/WebSocket gateway listen address (default selects an ephemeral loopback port); place behind TLS for public browser access")

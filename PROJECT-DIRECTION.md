@@ -234,7 +234,7 @@ in `docs/`.
   while retaining final admission authority. **ZeroTier identity association
   via ztlib: 60% done.** `worldd` binds an authenticated NodeID from accepted
   overlay TCP sockets to the admitted player; focused tests and the
-  ZeroTier-enabled build pass. Browser reachability and UDP/WebRTC identity
+  default `worldd` build pass. Browser reachability and UDP/WebRTC identity
   propagation remain unverified. A public TCP connection does not provide a
   ZeroTier identity. **Optional, non-blocking browser-managed ZeroTier
   feasibility study: 0% done.** Only pursue it

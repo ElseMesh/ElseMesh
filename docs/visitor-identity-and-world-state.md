@@ -360,7 +360,7 @@ See the TCP binding implementation and remaining UDP limitation in
 For accepted ZeroTier TCP sockets, the libzt fork's `zts_getpeerinfo()` API
 supplies the authenticated remote NodeID, which `worldd` hashes with the
 WorldID and binds to the admitted player without visitor action. This is
-covered by focused tests and a ZeroTier-enabled build, but browser reachability
+covered by focused tests and the default `worldd` build, but browser reachability
 and a live invite remain unverified. A remote pi3 client did reach the current
 worldd private TCP health endpoint over ZeroTier when its existing overlay
 interface was temporarily enabled; this did not exercise invite admission or
@@ -390,8 +390,8 @@ control-plane credentials to browser code. `worldd` can pre-register multiple
 verified provider-claim hashes for the same world-local player and match the
 claims returned by `accountd`. It also binds an authenticated ZeroTier NodeID
 received on an accepted libzt TCP socket to that player. The TCP association
-is covered by focused admission and listener tests and a ZeroTier-enabled
-`worldd` build, but a live invite over an authenticated ZeroTier TCP connection
+is covered by focused admission and listener tests and the default `worldd`
+build, but a live invite over an authenticated ZeroTier TCP connection
 has not yet been verified. UDP/WebRTC connections still do not carry
 authenticated visitor NodeID metadata. Full visitor recovery UX and
 owner-facing registration/revocation UI remain unfinished. **General player

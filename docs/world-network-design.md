@@ -998,7 +998,7 @@ server so `ConnContext` retains that metadata; libp2p peer traffic continues
 through the TCP forwarder. The browser cannot supply this field. On invite
 admission, `worldd` hashes the NodeID together with the WorldID and atomically
 associates that identity with the admitted player. Focused admission/listener
-tests and the ZeroTier-enabled build pass.
+tests and the default `worldd` build pass.
 
 This authenticated socket mapping applies only to TCP connections received
 through the embedded ZeroTier listener. It does not derive a NodeID from a

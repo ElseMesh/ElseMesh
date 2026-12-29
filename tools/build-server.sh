@@ -8,6 +8,7 @@ TARGET=worldd
 TARGET_OS=${GOOS:-$(go env GOOS)}
 TARGET_ARCH=${GOARCH:-$(go env GOARCH)}
 OUT=${WORLDD_OUT:-}
+WITH_ZEROTIER=1
 LIBZT_SOURCE_ROOT=${LIBZT_SOURCE_ROOT:-}
 LIBZT_BUILD_ROOT=${LIBZT_BUILD_ROOT:-}
 LIBZT_INCLUDE_DIR=${LIBZT_INCLUDE_DIR:-}
@@ -19,10 +20,11 @@ usage() {
 	cat <<'EOF'
 Usage: tools/build-server.sh [options]
 
-Default: build ZeroTier-enabled worldd for the current GOOS/GOARCH.
+Default: build worldd with embedded ZeroTier support for the current GOOS/GOARCH.
 
 Options:
   --target NAME          worldd, directoryd, accountd, or all
+  --without-zerotier     omit embedded ZeroTier support from worldd
   --os GOOS              target OS (default: GOOS or go env GOOS)
   --arch GOARCH          target architecture (default: GOARCH or go env GOARCH)
   --output DIR           binary output directory (default: <build-server>/bin)
@@ -34,9 +36,9 @@ Options:
   --libzt-lib DIR        directory containing libzt.so
   --help                 show this help
 
-The single world-daemon build is worldd, which embeds libzt and can join
-ZeroTier when configured. Target all builds worldd, directoryd, and
-accountd.
+The single world-daemon build is worldd. Embedded ZeroTier support is included
+by default; --without-zerotier is an explicit opt-out. Target all builds
+worldd, directoryd, and accountd with the same worldd option.
 With cpto installed, a real adjacent build sibling is used when present; a
 sibling that resolves to the source tree is ignored. Otherwise the source tree
 is used. The helper never synchronizes source and build trees.
@@ -65,13 +67,13 @@ build_worldd() {
 	esac
 	libzt_lib=${LIBZT_LIB_DIR:-$default_libzt_lib}
 	if [[ ! -f "$LIBZT_INCLUDE_DIR/ZeroTierSockets.h" || ! -f "$libzt_lib/libzt.so" ]]; then
-		printf 'ZeroTier build needs ZeroTierSockets.h and libzt.so; checked %s and %s.\n' "$LIBZT_INCLUDE_DIR" "$libzt_lib" >&2
+		printf 'The default worldd build needs ZeroTierSockets.h and libzt.so; checked %s and %s.\n' "$LIBZT_INCLUDE_DIR" "$libzt_lib" >&2
 		return 2
 	fi
 	if [[ -z "$libzt_cxx_lib" && "$os" != android ]]; then libzt_cxx_lib=-lstdc++; fi
 	ldflags="-s -w -X main.buildRevision=$BUILD_REVISION -extldflags=-Wl,-rpath,\$ORIGIN"
 	if [[ "$os" == android ]]; then ldflags+=' -checklinkname=0'; fi
-	printf 'Building worldd for %s/%s with ZeroTier\n' "$os" "$arch"
+	printf 'Building worldd for %s/%s\n' "$os" "$arch"
 	(
 		cd "$SERVER"
 		CGO_ENABLED=1 GOOS="$os" GOARCH="$arch" \
@@ -81,7 +83,20 @@ build_worldd() {
 			-ldflags="$ldflags" -o "$OUT/worldd" ./worldd
 	)
 	cp -p "$libzt_lib/libzt.so" "$OUT/libzt.so"
-	printf 'Built %s/worldd with bundled libzt.so.\n' "$OUT"
+	printf 'Built %s/worldd; bundled libzt.so.\n' "$OUT"
+}
+
+build_worldd_without_zerotier() {
+	local os=$1 arch=$2 ldflags="-s -w -X main.buildRevision=$BUILD_REVISION"
+	if [[ "$os" == android ]]; then ldflags+=' -checklinkname=0'; fi
+	printf 'Building worldd for %s/%s without embedded ZeroTier (explicit opt-out)\n' "$os" "$arch"
+	(
+		cd "$SERVER"
+		GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 \
+			go build -buildvcs=false -trimpath -ldflags="$ldflags" \
+			-o "$OUT/worldd" ./worldd
+	)
+	rm -f -- "$OUT/libzt.so"
 }
 
 while (($#)); do
@@ -107,6 +122,7 @@ while (($#)); do
 			esac
 			;;
 		--help|-h) usage; exit 0 ;;
+		--without-zerotier) WITH_ZEROTIER=0; shift ;;
 		*) printf 'Unknown option or target: %s\n' "$1" >&2; usage >&2; exit 2 ;;
 	esac
 done
@@ -160,7 +176,11 @@ esac
 
 for program in "${TARGETS[@]}"; do
 	if [[ "$program" == worldd ]]; then
-		build_worldd "$TARGET_OS" "$TARGET_ARCH"
+		if ((WITH_ZEROTIER)); then
+			build_worldd "$TARGET_OS" "$TARGET_ARCH"
+		else
+			build_worldd_without_zerotier "$TARGET_OS" "$TARGET_ARCH"
+		fi
 	else
 		build_plain "$program" "$TARGET_OS" "$TARGET_ARCH"
 	fi
