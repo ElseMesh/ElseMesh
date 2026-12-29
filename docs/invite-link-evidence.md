@@ -1714,3 +1714,17 @@ created without `--invite-expires-in`. Its stored expiry was zero, confirming
 that the default is no expiry. `--revoke-invite` then marked it revoked. The
 ticket was not admitted or shared, and its bearer code was not recorded. The
 full `go test ./worldd -count=1` suite passed from the external build tree.
+
+At 2026-12-29, commit `fcf53120` added public-only invites for a `worldd`
+binary built with `tools/build-server.sh --without-zerotier`. In those tickets
+the four locator bytes are zero; pre-registered identity routes omit
+`privateGateway`. Both variants built from the committed source and reported
+the full revision: the default binary dynamically loaded its bundled
+`libzt.so`, while the opt-out binary had no `libzt.so`. The `worldd` package
+suite, `test/world-launcher.mjs`, and `test/world-portals.mjs` passed. The local
+`test/world-gateway-e2e.mjs` also passed Chromium invite reload, bearer
+admission, signed WorldID resolver lookup without a ticket locator, and
+authorized asset delivery against its temporary local gateway and resolver.
+This verifies the no-ZeroTier public route in a local fixture; it does not
+verify an external Funnel, a separately hosted no-ZeroTier world, or a Flip7
+session.
