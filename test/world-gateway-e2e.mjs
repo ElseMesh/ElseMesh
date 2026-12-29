@@ -217,6 +217,25 @@ try {
 	assert.equal( failedPeerResult.worlddBytes, assetBytes.byteLength, `the authorized owner supplied the full asset after peer setup failed; report=${JSON.stringify( failedPeerResult )}` );
 	console.log( 'ok   headless Chromium recovered through the owner after cache-peer WebRTC negotiation failed' );
 
+	const interruptedPeerInvite = makeInvite( 12, { gateway: secureGateway.url } );
+	const interruptedPeerInviteURL = new URL( interruptedPeerInvite );
+	const interruptedPeerBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	interruptedPeerBrowserURL.search = interruptedPeerInviteURL.search;
+	interruptedPeerBrowserURL.hash = interruptedPeerInviteURL.hash;
+	interruptedPeerBrowserURL.searchParams.set( 'assetId', assetID );
+	interruptedPeerBrowserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	interruptedPeerBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	interruptedPeerBrowserURL.searchParams.set( 'failPeerAfterConnected', '1' );
+	const interruptedPeerResult = await runPeerAssetBrowserClient( interruptedPeerBrowserURL.href, tempRoot );
+	assert.equal( interruptedPeerResult.status, 'passed', `browser failed to recover after an established cache-peer WebRTC connection failed: ${interruptedPeerResult.text}` );
+	assert.deepEqual( interruptedPeerResult.candidates, [ cachePeerID ], `the post-connect failure fixture should have an available cache candidate; report=${JSON.stringify( interruptedPeerResult )}` );
+	assert.equal( interruptedPeerResult.peerFailureInjected, true, `the fixture must inject failure after the peer connection reaches connected; report=${JSON.stringify( interruptedPeerResult )}` );
+	assert.equal( interruptedPeerResult.peerConnectionStateBeforeInjectedFailure, 'connected', `the cache peer must reach connected before the injected failure; report=${JSON.stringify( interruptedPeerResult )}` );
+	assert.ok( interruptedPeerResult.peerFailures > 0, `the post-connect peer failure was recorded; report=${JSON.stringify( interruptedPeerResult )}` );
+	assert.equal( interruptedPeerResult.peerBytes, 0, `the interrupted peer transfer must not be accepted as a completed asset; report=${JSON.stringify( interruptedPeerResult )}` );
+	assert.equal( interruptedPeerResult.worlddBytes, assetBytes.byteLength, `the authorized owner supplied the full asset after the established peer connection failed; report=${JSON.stringify( interruptedPeerResult )}` );
+	console.log( 'ok   headless Chromium recovered through the owner after an established cache-peer WebRTC connection failed' );
+
 	await stopDaemon( cache );
 	const noPeerInvite = makeInvite( 8, { gateway: secureGateway.url } );
 	const noPeerInviteURL = new URL( noPeerInvite );

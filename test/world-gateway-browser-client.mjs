@@ -9,8 +9,11 @@ const expectedBytes = Number( params.get( 'expectedBytes' ) );
 const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
 const tamperPeerAsset = params.get( 'tamperPeerAsset' ) === '1';
 const failPeerTransport = params.get( 'failPeerTransport' ) === '1';
+const failPeerAfterConnected = params.get( 'failPeerAfterConnected' ) === '1';
 const visitorUpload = params.get( 'visitorUpload' ) === '1';
 let tamperedPeerChunks = 0;
+let peerFailureInjected = false;
+let peerConnectionStateBeforeInjectedFailure = '';
 let presenceActive = false;
 
 function encodeBase64URL( bytes ) {
@@ -71,6 +74,28 @@ try {
 			}
 		};
 	}
+	if ( failPeerAfterConnected ) {
+		const nativePeerConnection = globalThis.RTCPeerConnection;
+		globalThis.RTCPeerConnection = class extends nativePeerConnection {
+			injectedConnectionFailure = false;
+			get connectionState() { return this.injectedConnectionFailure ? 'failed' : super.connectionState; }
+			createDataChannel( ...args ) {
+				const channel = super.createDataChannel( ...args );
+				channel.addEventListener( 'open', () => {
+					const injectFailure = () => {
+						if ( channel.readyState === 'open' && super.connectionState === 'connected' ) {
+							peerConnectionStateBeforeInjectedFailure = super.connectionState;
+							peerFailureInjected = true;
+							this.injectedConnectionFailure = true;
+							this.dispatchEvent( new Event( 'connectionstatechange' ) );
+						} else if ( super.connectionState !== 'closed' && super.connectionState !== 'failed' ) setTimeout( injectFailure, 5 );
+					};
+					setTimeout( injectFailure, 0 );
+				}, { once: true } );
+				return channel;
+			}
+		};
+	}
 	const keyPair = await crypto.subtle.generateKey( { name: 'Ed25519' }, true, [ 'sign', 'verify' ] );
 	const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
 	const fingerprint = `sha256:${hex( new Uint8Array( await crypto.subtle.digest( 'SHA-256', publicKey ) ) )}`;
@@ -121,6 +146,8 @@ try {
 			peerBytes: diagnostics.transfers.payloadBytes.peer || 0,
 			worlddBytes: diagnostics.transfers.payloadBytes.worldd,
 			peerFailures: diagnostics.transfers.failures.peer || 0,
+			peerFailureInjected,
+			peerConnectionStateBeforeInjectedFailure,
 			peerEvents: diagnostics.events.filter( event => event.type === 'transfer-failed' && event.source === 'peer' ),
 			tamperedPeerChunks,
 			visitorUploadStored: connector.completedVisitorCacheUploads.has( assetId ),
