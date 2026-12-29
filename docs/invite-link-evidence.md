@@ -1269,3 +1269,12 @@ Google signature/audience/issuer and nonce checks, Facebook Graph token
 inspection and stable app-scoped identity, and Telegram OIDC code exchange,
 PKCE, signature, nonce, and state replay handling against test fixtures. They
 do not verify the configured production credentials or real provider callbacks.
+
+At 2026-12-29 01:32 UTC, `go test ./accountd -count=1` passed again after
+adding Facebook profile-link coverage. Mock Graph responses verify that
+`facebook/url` is returned only when the token inspection includes `user_link`
+and the `/me` profile ID matches the token's app-scoped ID. The test also
+checks that the profile request is skipped without `user_link` and that a
+mismatched profile ID contributes no URL. The existing public-profile-only
+session test verifies that no Facebook URL hash is returned without the
+permission. This does not grant or test `user_link` in the production Meta app.
