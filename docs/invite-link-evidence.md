@@ -1785,3 +1785,11 @@ At 2026-12-29 17:34 UTC, the Cloudflare resolver test suite passed from the
 external build tree at submodule revision `be9ac94`. Its new regression
 assertion confirms that `GET /v1/nodes` returns 404 rather than a global
 provider/world listing. No Worker deployment was performed for this test.
+
+At 2026-12-29 17:44 UTC, the full `directoryd` Go package suite passed after
+syncing source revision `c9a03798` to the external build tree. Regression
+coverage verifies direct-IP lookup throttling, an aggregate loopback-proxy
+lookup limit despite changed `X-Forwarded-For` values, and announcement
+throttling before body validation. The source also limits validated updates
+per signed node. `directoryd` remains optional and was not deployed publicly
+for this check.
