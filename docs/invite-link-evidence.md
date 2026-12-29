@@ -1355,3 +1355,10 @@ Funnel fallback. The prior active unclaimed player-1 invite was replaced.
 The bearer URL was delivered directly to the user and is intentionally not
 stored here. Flip7 redemption, selected transport, provider authentication,
 and rendered gameplay remain unverified.
+
+At 2026-12-29 03:39 UTC, Pi3's route lookup for `172.22.251.0` selected its
+ElseMesh ZeroTier interface `ztk4jkpbgv`, source `172.22.80.141`. The direct
+locator's `/healthz` and the public Funnel `/healthz` both returned HTTP 200
+from Pi3 after the service update. This verifies host-level reachability of
+both routes from Pi3; it does not show Flip7's route choice or prove browser
+admission, asset delivery, or rendering.
