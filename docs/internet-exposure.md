@@ -567,3 +567,11 @@ and 55747; these also returned `open|filtered`. This is inconclusive for UDP.
 The host's external address was not stored. These scans do not inspect manual
 router/NAT rules or prove whether the permitted worldd UDP socket is reachable
 by a valid ZeroTier or WebRTC packet.
+
+At 2026-12-29 00:43 UTC, Pi3 fetched `/api/provider-config` through Funnel with
+`Origin: https://elsemesh.org` and received HTTP 200. Its response contained
+only protocol and Google/Facebook/Telegram client-ID fields; it had no
+secret- or token-named fields. The public `elsemesh-config.js` contains only
+the resolver bootstrap URL, so provider IDs are supplied by the selected
+world's accountd. This verifies credential-free configuration delivery, not
+an end-to-end sign-in with any provider.
