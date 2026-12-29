@@ -92,6 +92,26 @@ proof that every optional route is enabled or reachable on a particular host.
 For deployment, compare the effective `worldd` command line and listeners,
 reverse-proxy routes, host firewall, and router/NAT rules against this table.
 
+## Optional directoryd HTTP routes (source review, 2026-12-29)
+
+`directoryd` is a separate optional process and defaults to a loopback listener.
+If an operator places it behind public HTTPS, its source routes are:
+
+| Route | Methods | Exposure and checks |
+| --- | --- | --- |
+| `/healthz` | `GET` | Public, no-store, reports only `status: ok`. |
+| `/v1/announce` | `POST` | Accepts a bounded signed node/manifest announcement only after validating the node signature, owner-signed manifest, and provider grant; registry entries and stored JSON have fixed size caps. |
+| `/v1/worlds/<WorldID>` | `GET`, `OPTIONS` | Public provider lookup for the exact requested WorldID; no global world listing. Returned provider records remain signed and must be verified by the browser. |
+| `/v1/zerotier/<networkID>/<nodeID>` | `GET`, `OPTIONS` | Targeted lookup for the exact network and node IDs; only providers whose signed manifest is discoverable are returned. This is not a network-wide node listing. |
+
+There is no `/v1/nodes` inventory endpoint. The former route returned every
+registered signed provider and their WorldIDs, while providing no client flow
+required it. The endpoint and registry count in `/healthz` were removed so
+public lookup remains scoped to an already known WorldID or node locator. This
+is source-review evidence; `directoryd` is not part of the current supervised
+world gateway deployment. Operators who expose it should still apply ingress
+rate limits at their reverse proxy.
+
 ## Live audit snapshot (2026-12-24)
 
 The public website returned HTTP 200 with one-year HSTS, the documented CSP,

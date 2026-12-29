@@ -153,17 +153,11 @@ func run() error {
 	d.mu.Unlock()
 	go d.expireEntriesLoop()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", d.handleHealth)
-	mux.HandleFunc("/v1/announce", d.handleAnnounce)
-	mux.HandleFunc("/v1/worlds/", d.handleWorld)
-	mux.HandleFunc("/v1/zerotier/", d.handleZeroTier)
-	mux.HandleFunc("/v1/nodes", d.handleNodes)
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return fmt.Errorf("listen for directory HTTP: %w", err)
 	}
-	server := &http.Server{Handler: cors(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	server := &http.Server{Handler: d.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.Serve(listener) }()
 	log.Printf("directoryd listening on %s with %d registered nodes", listener.Addr(), len(d.entries))
@@ -181,6 +175,15 @@ func run() error {
 		}
 		return err
 	}
+}
+
+func (d *directory) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", d.handleHealth)
+	mux.HandleFunc("/v1/announce", d.handleAnnounce)
+	mux.HandleFunc("/v1/worlds/", d.handleWorld)
+	mux.HandleFunc("/v1/zerotier/", d.handleZeroTier)
+	return cors(mux)
 }
 
 func (d *directory) load() error {
@@ -365,10 +368,7 @@ func (d *directory) handleHealth(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	d.mu.RLock()
-	count := len(d.entries)
-	d.mu.RUnlock()
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "nodes": count})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (d *directory) handleAnnounce(w http.ResponseWriter, r *http.Request) {
@@ -567,23 +567,6 @@ func (entry provider) NodePayloadID() string {
 		return ""
 	}
 	return payload.NodeID
-}
-
-func (d *directory) handleNodes(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	d.mu.RLock()
-	providers := make([]signedDocument, 0, len(d.entries))
-	now := time.Now()
-	for _, entry := range d.entries {
-		if entry.ExpiresAt > now.Unix() && entry.UpdatedAt != 0 && time.Unix(entry.UpdatedAt, 0).Add(providerRecordLifetime).After(now) {
-			providers = append(providers, entry.Node)
-		}
-	}
-	d.mu.RUnlock()
-	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
 }
 
 func validGateway(value string) bool {

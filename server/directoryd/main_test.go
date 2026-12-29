@@ -31,6 +31,30 @@ func TestDirectoryWorldIDNamespaceV3RejectsLegacyIDs(t *testing.T) {
 	}
 }
 
+func TestDirectoryDoesNotExposeGlobalProviderInventory(t *testing.T) {
+	store := &directory{entries: make(map[string]provider)}
+	handler := store.handler()
+
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/nodes", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("global provider inventory status = %d, want 404", response.Code)
+	}
+
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("directory health status = %d, want 200", response.Code)
+	}
+	var health map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &health); err != nil {
+		t.Fatal(err)
+	}
+	if len(health) != 1 || health["status"] != "ok" {
+		t.Fatalf("directory health exposed unexpected inventory metadata: %v", health)
+	}
+}
+
 func TestDirectoryAnnounceRequiresNodeSignatureAndWorldGrant(t *testing.T) {
 	owner, ownerID := testIdentity(t)
 	node, nodeID := testIdentity(t)
