@@ -237,10 +237,13 @@ follow their explicit distribution policy and do not depend on private grants.
 6. **75% done:** the headless Chromium fixture measures source and payload
    bytes for a cold browser with a warm cache peer, a tampered peer response,
    an advertised peer whose WebRTC negotiation fails, and no online cache
-   peer. It verifies worldd fallback for peer unavailability and negotiation
-   failure. Remaining: cover a connection that fails during ICE, verify the
-   configured CDN/worldd source choice in that case, then measure over
-   independent networks.
+  peer. It verifies worldd fallback for peer unavailability and negotiation
+  failure. A new Chromium case injects `connectionState=failed` after the peer
+  answer and before its data channel is used; it records zero peer bytes and
+  verifies that the owner supplies the full asset. This is simulated failure
+  handling, not a real ICE/NAT failure. Remaining: verify the configured
+  CDN/worldd source choice during ICE failure, then measure over independent
+  networks.
 7. **40% done:** peer-delivered bytes enter the same importance-ranked browser
    caches as CDN and worldd bytes, and focused tests confirm that visible
    selection promotes the downloaded asset. Remaining: verify complete invite

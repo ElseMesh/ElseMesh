@@ -1368,3 +1368,13 @@ network handshake, and host ADB had no attached device. The device's current
 ZeroTier membership, display, and browser session could not be inspected or
 changed from this host. This access failure does not establish that Flip7 is
 offline; the direct Flip7 invite and rendering gate remains open.
+
+At 2026-12-29 03:55 UTC, `npm run test:world-gateway` passed from the synced
+external build tree. Its headless Chromium case injected
+an `RTCPeerConnection.connectionState` getter reporting `failed` after
+`setRemoteDescription` accepted the cache peer's answer and before the browser
+used that data channel.
+The browser recorded the peer failure, accepted zero peer bytes, and retrieved
+the full asset from the authorized owner `worldd`. This is simulated
+connection-state failure handling; it does not demonstrate a real ICE/NAT
+failure, CDN selection after failure, or delivery across independent networks.
