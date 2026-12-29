@@ -1305,3 +1305,9 @@ bound. `node test/account-provider-client.mjs` and JavaScript syntax checks also
 passed; the browser test verifies the signed request with cookies omitted and
 cache disabled against a mock gateway. These checks do not verify a live world,
 provider account, or administrator handoff of the signed role grant.
+
+At 2026-12-29 02:35 UTC, `npm run build` passed in the external build tree after
+syncing the implementation. The generated `dist/assets/index-D2bUk47R.js`
+contains the registration controls and `world-player-identity-submission`
+protocol. This confirms production-bundle inclusion; it does not verify the
+controls in a live browser or on Flip7.
