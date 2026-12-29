@@ -204,8 +204,8 @@ func TestReplaceWorldInviteRevokesOnlyUnclaimedInvitesForPlayer(t *testing.T) {
 	if err := json.Unmarshal(contents, &store); err != nil {
 		t.Fatal(err)
 	}
-	if !store.Invites[strings.Repeat("a", 64)].Revoked {
-		t.Fatal("replacement changed a claimed invite record")
+	if store.Invites[strings.Repeat("a", 64)].Revoked {
+		t.Fatal("replacement revoked a claimed invite record")
 	}
 	if store.Claims[strings.Repeat("b", 64)].Revoked {
 		t.Fatal("replacement changed an identity-bound claim")
