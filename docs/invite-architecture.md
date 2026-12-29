@@ -16,6 +16,7 @@ flowchart LR
     Accountd[optional accountd<br/>world-local verified identities]
     Providers[Google, Facebook, Telegram]
     RTC[Direct browser WebRTC data channel]
+    CachePeer[Owner-authorized worldd cache peer]
     CDN[Optional operator-controlled CDN<br/>hybrid or public assets]
 
     Player -->|GET app files and config| Site
@@ -34,6 +35,9 @@ flowchart LR
     Worldd -->|signaling/setup only| Player
     Player <-->|direct UDP when ICE succeeds; world data| RTC
     Worldd -.->|location and importance based selection| Player
+    Worldd -->|selected asset candidates and scoped grants| Player
+    Worldd -->|owner-authorized asset sync over libp2p| CachePeer
+    Player <-->|direct WebRTC chunks after grant and browser-key proof| CachePeer
     Player -.->|only when signed policy permits selected assets| CDN
 ```
 
@@ -63,6 +67,13 @@ flowchart LR
    ticket to `worldd`. `worldd` decides admission and returns the manifest and
    only the regions/assets selected for the visitor's location and nearby
    portals. It also owns presence and live world state.
+7. For an asset in that current selection, the browser may ask `worldd` for
+   an authorized cache peer and a short-lived, asset-scoped grant. The browser
+   proves its linked browser key and fetches verified chunks directly over
+   WebRTC from that cache `worldd`; the asset bytes do not pass through the
+   owner `worldd`. If the peer is unavailable or ICE fails, the browser uses
+   the next delivery source allowed by the world's private, hybrid, or public
+   policy. Browsers do not serve assets to other browsers.
 
 The invite route order is sequential: embedded ZeroTier locator first, then
 the invite's public gateway, then resolver-discovered provider routes if
@@ -106,6 +117,11 @@ protocol; it is not part of the current portal handoff.
 - WebRTC carries data directly between browser and `worldd` when ICE succeeds.
   A gateway can remain `control-only`; an owner may explicitly enable
   `world-data` if the public HTTPS/WSS gateway is an approved asset path.
+- For peer-assisted delivery, `worldd` selects candidate cache daemons and
+  authorizes only the visitor's currently selected assets. An authorized cache
+  daemon synchronizes owner-approved immutable content over libp2p; the browser
+  then transfers selected chunks directly with it over WebRTC. This path does
+  not use a browser peer index or relay asset bytes through the gateway.
 - A CDN is an optional asset source for content the world owner has selected
   for hybrid or public delivery. CDN bytes are verified by size and SHA-256.
   The user's Cloudflare account is not part of this design or its testing.
