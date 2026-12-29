@@ -1728,3 +1728,10 @@ authorized asset delivery against its temporary local gateway and resolver.
 This verifies the no-ZeroTier public route in a local fixture; it does not
 verify an external Funnel, a separately hosted no-ZeroTier world, or a Flip7
 session.
+
+After deploying the default build at revision `fcf53120` on 2026-12-29, local
+gateway health and the public Tailscale Funnel health endpoint both returned
+HTTP 200. The existing invite-store hash was unchanged during deployment. A
+separate 24-hour test invite was then created for the next unused player with
+the signed `172.22.0.0/16` locator and public Tailscale gateway; its bearer URL
+is not recorded here. Flip7's Modest Henry route result is still pending.
