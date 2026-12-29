@@ -555,3 +555,15 @@ worldd ZeroTier exception is limited to UDP ports `{42901, 42902}` on the
 wireless interface. `upnpc -l` again found no IGD device. Funnel status maps
 only `/` to `http://127.0.0.1:45465`. Manual router/NAT rules were not
 inspected, and admitted browser or asset traffic was not tested in this scan.
+
+At 2026-12-29 00:27 UTC, Pi3 scanned every TCP port present in the host's
+current non-loopback listener snapshot, including nonstandard ports outside
+Nmap's top 1000. All responded as `filtered` with no response; no listener was
+reachable on that public path. At 00:28 UTC, a follow-up UDP scan of the
+current wildcard sockets, including UDP 41641 for Tailscale and 42902 for
+worldd, returned `open|filtered` with no response. At 00:29 UTC, the same
+probe covered the ZeroTier and qBittorrent Wi-Fi-bound UDP ports 30494, 54716,
+and 55747; these also returned `open|filtered`. This is inconclusive for UDP.
+The host's external address was not stored. These scans do not inspect manual
+router/NAT rules or prove whether the permitted worldd UDP socket is reachable
+by a valid ZeroTier or WebRTC packet.
