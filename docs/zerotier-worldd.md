@@ -12,11 +12,11 @@ operating instructions.
 The owner created ZeroTier network `e3918db4832a3056` in Central for ElseMesh.
 An authenticated Central UI inspection on 2026-10-10 confirmed that it is
 public, has 6PLANE enabled, and uses the managed IPv4 route `172.22.0.0/16`.
-A native client previously received `172.22.194.239/16`, consistent with that
-range. On 2026-10-10, a disposable libzt `worldd` identity (`56497525c1`)
-also joined and received `172.22.2.36`, within the configured `/16`, plus its
-expected 6PLANE address. The host kernel's route lookup for `172.22.2.36`
-selected the ordinary `wlo1` default gateway (`192.168.20.1`), confirming that
+A native client previously received `[redacted IPv4]/16`, consistent with that
+range. On 2026-10-10, a disposable libzt `worldd` identity (`[redacted test ZeroTier NodeID]`)
+also joined and received `[redacted IPv4]`, within the configured `/16`, plus its
+expected 6PLANE address. The host kernel's route lookup for `[redacted IPv4]`
+selected the ordinary `wlo1` default gateway (`[redacted IPv4]`), confirming that
 this userspace libzt address is not installed as a host OS route. The current
 implementation advertises and listens on both assigned managed IPv4 and
 6PLANE IPv6 addresses, and routes in-prefix IPv4 libp2p TCP dials through
@@ -469,8 +469,8 @@ depends on `libzt.so` plus Android system libraries.
 The rebuilt binaries were then copied to a disposable Termux directory on the
 Flip7. Their SHA-256 hashes matched the external build artifacts, and
 `worldd --version` printed `d8f2eb2017c7892a6b094fe1cab06250f622a0a8`. A
-fresh temporary libzt identity (`fb164545f7`) joined network
-`e3918db4832a3056` at `fc60:bbbd:e2fb:1645:45f7::1`; `/healthz` returned
+fresh temporary libzt identity (`[redacted test ZeroTier NodeID]`) joined network
+`e3918db4832a3056` at `[redacted 6PLANE address]`; `/healthz` returned
 `status: ok` with `dhtPeers: 0`. Android still denied libp2p's interface
 enumeration (`netlinkrib: permission denied`), while the ZeroTier join and
 loopback health endpoint succeeded. The process was stopped and its temporary
@@ -479,8 +479,8 @@ peer connectivity, portal transfer, or renderer appearance.
 
 A native Linux amd64 `zt-shared` build and `worldd` link also passed with
 `ZTS_ZEROTIERONE_SOURCE_DIR` set to the same fork checkout. A disposable Linux
-daemon joined the dedicated network as node `17bef5bb87` at
-`fc60:bbbd:e217:bef5:bb87::1`; its loopback `/healthz` returned HTTP 200 and
+daemon joined the dedicated network as node `[redacted test ZeroTier NodeID]` at
+`[redacted 6PLANE address]`; its loopback `/healthz` returned HTTP 200 and
 `status: ok` with `dhtPeers: 0`. The daemon was stopped and its temporary
 identity removed. This confirms Linux startup and health against the direct
 source build, but not peer discovery or public reachability.
@@ -494,12 +494,12 @@ not received a second device runtime check.
 ## Remaining validation
 
 An earlier Linux amd64 `worldd` build joined the dedicated ElseMesh network;
-its disposable node ID was `3af4fd5d50` and it announced 6PLANE address
-`fc60:bbbd:e23a:f4fd:5d50::1`. On 2026-10-04, two separate Linux `worldd`
+its disposable node ID was `[redacted test ZeroTier NodeID]` and it announced 6PLANE address
+`[redacted 6PLANE address]`. On 2026-10-04, two separate Linux `worldd`
 processes, each with its
 own libzt state directory and ZeroTier identity, both joined public network
 `e3918db4832a3056` and received distinct 6PLANE addresses
-`fc60:bbbd:e24a:daf7:9c46::1` and `fc60:bbbd:e2f9:9b2:626f::1`. These were isolated test identities using
+`[redacted 6PLANE address]` and `[redacted 6PLANE address]`. These were isolated test identities using
 explicit separate storage paths; normal installations now reuse the single
 device-wide identity described above. That earlier Linux pair test failed
 before the custom connection adapter was fixed. The later Flip7 test above
@@ -520,9 +520,9 @@ were created.
 
 One Linux node and one Flip7 node each used fresh, separate world and libzt
 state directories. Both joined `e3918db4832a3056` and returned healthy local
-`/healthz` responses. The Linux node was `3af8192ed2` at
-`fc60:bbbd:e23a:f819:2ed2::1`; the phone was `fe616aa61f` at
-`fc60:bbbd:e2fe:616a:a61f::1`. The phone's bootstrap dial to the Linux
+`/healthz` responses. The Linux node was `[redacted test ZeroTier NodeID]` at
+`[redacted 6PLANE address]`; the phone was `[redacted test ZeroTier NodeID]` at
+`[redacted 6PLANE address]`. The phone's bootstrap dial to the Linux
 6PLANE TCP address on port `42901` timed out, and both health responses showed
 `dhtPeers: 0`. This clean retry does not establish inter-device connectivity.
 This retry used the then-current pre-policy state; the Central policy was
@@ -533,8 +533,8 @@ after the run.
 ### Post-policy peer check and current access state (2026-10-10)
 
 After saving the stateless Central policy documented above, a new Linux node
-(`680b1b1a8c`, `fc60:bbbd:e268:b1b:1a8c::1`) and a new Flip7 node
-(`af2eb03963`, `fc60:bbbd:e2af:2eb0:3963::1`) joined the dedicated network.
+(`[redacted test ZeroTier NodeID]`, `[redacted 6PLANE address]`) and a new Flip7 node
+(`[redacted test ZeroTier NodeID]`, `[redacted 6PLANE address]`) joined the dedicated network.
 Both local `/healthz` endpoints returned `status: ok`, but the phone's bootstrap
 dial to the Linux node at TCP `42901` timed out and both reported
 `dhtPeers: 0`. The separate-NAT condition was not established, and this result
@@ -545,17 +545,17 @@ The Linux connection adapter now retains libzt's `zts_connect` return code in
 the error even when libp2p's context deadline also fires. This diagnostic was
 built for Linux amd64 and Android arm64, and `go test -tags zerotier ./worldd`
 passed on Linux. It has not yet been exercised on the Flip7: the current host
-has no ADB device listed, and `ssh flip7` resolves to `192.168.192.8` but fails
+has no ADB device listed, and `ssh flip7` resolves to `[redacted IPv4]` but fails
 with `No route to host`; the host's ZeroTier neighbor entry for that address is
 incomplete. A Linux-only network-enabled smoke test did join the network as
-`077e7872b2` (`fc60:bbbd:e207:7e78:72b2::1`) and returned healthy local status,
+`[redacted test ZeroTier NodeID]` (`[redacted 6PLANE address]`) and returned healthy local status,
 but had no bootstrap peer and therefore showed `dhtPeers: 0`.
 
 After that retry, two Linux `worldd` processes with fresh, isolated
 identities were run on the same host using the final `c303ce6` build-tree
-artifact. Both joined the dedicated network as `59eb492c1f`
-(`fc60:bbbd:e259:eb49:2c1f::1`) and `a88184b5e8`
-(`fc60:bbbd:e2a8:8184:b5e8::1`). The second daemon bootstrapped to the first
+artifact. Both joined the dedicated network as `[redacted test ZeroTier NodeID]`
+(`[redacted 6PLANE address]`) and `[redacted test ZeroTier NodeID]`
+(`[redacted 6PLANE address]`). The second daemon bootstrapped to the first
 using its 6PLANE `/ip6/.../tcp/42901` address, and both `/healthz` responses
 reported `dhtPeers: 1`. This verifies a successful libzt-backed daemon peer
 connection over 6PLANE on one host. It does not validate different hosts,
@@ -580,8 +580,8 @@ route remain enabled. Unit tests cover IPv4/IPv6 address announcements and
 invalid-address rejection. Linux amd64 and Android arm64 builds passed, and
 `go test -tags zerotier ./worldd` passed on Linux.
 
-In a disposable two-node check, Linux received `172.22.198.191/16` and Flip7
-received `172.22.205.137/16`; both also received 6PLANE addresses and reported
+In a disposable two-node check, Linux received `[redacted IPv4]/16` and Flip7
+received `[redacted IPv4]/16`; both also received 6PLANE addresses and reported
 both IPv4 and IPv6 TCP multiaddresses. Flip7's bootstrap attempt to the Linux
 managed IPv4 address on TCP `42901` timed out. This verifies assignment,
 listener startup, and address advertisement, but not IPv4 peer connectivity.
@@ -594,9 +594,9 @@ while it is offline, so the cause of the timeout is unresolved.
 
 Two Linux `worldd` processes using separate temporary world data and libzt
 identities joined the same public network. They received
-`172.22.248.107/16` and `172.22.159.170/16`; the first node listened on the
+`[redacted IPv4]/16` and `[redacted IPv4]/16`; the first node listened on the
 flow-rule-allowed TCP port `42901`. The second bootstrapped to the first using
-`/ip4/172.22.248.107/tcp/42901`. Both local `/healthz` responses identified
+`/ip4/[redacted IPv4]/tcp/42901`. Both local `/healthz` responses identified
 their expected process and reported `dhtPeers: 1`. This verifies a managed
 IPv4 TCP connection and bidirectional libp2p peer session on one Linux host.
 The test used the allowed port; an earlier attempt using `43901` was invalid
@@ -609,8 +609,8 @@ processes were stopped and their temporary state removed.
 A current Android arm64 `worldd` and matching `libzt.so` were run from a
 separate Termux temporary directory, leaving the installed daemon and its
 persistent identity untouched. The node record reports PeerID
-`12D3KooWEjt3MG2M9CCSjHirJtEUNZrgoNLqH15XG8AL1DbmDBdg`, IPv4
-`172.22.16.207/16`, and 6PLANE `fc60:bbbd:e23c:f872:276f::1` on TCP port
+`[redacted test libp2p peer ID]`, IPv4
+`[redacted IPv4]/16`, and 6PLANE `[redacted 6PLANE address]` on TCP port
 `42902`. Its local `/healthz` returned `status: ok`, but `dhtPeers` remained
 zero while it attempted to bootstrap to a temporary Linux node. Thus the daemon
 joined the network and advertised both address families, but this retry did
@@ -677,7 +677,7 @@ the same socket.
 Verification used two disposable Linux `worldd` processes with fresh world
 and ZeroTier state directories. Both joined network `e3918db4832a3056`. The
 second bootstrapped to the first at its ZeroTier managed IPv4 address
-`172.22.161.174`, on the Central-allowed TCP port `42901`; its own local
+`[redacted IPv4]`, on the Central-allowed TCP port `42901`; its own local
 listener used a separate port. Both `/healthz` endpoints reported one live
 DHT peer. This exercised the libzt-backed dial path and active-peer shutdown,
 but used two processes on the same host and does not prove cross-host,
@@ -696,10 +696,10 @@ separate validation gates.
 
 The Linux test daemon was kept alive in a tracked terminal session. It used a
 fresh test identity, network `e3918db4832a3056`, managed IPv4
-`172.22.26.45/16`, and `--zerotier-blacklist-interface spod`; `/healthz`
+`[redacted IPv4]/16`, and `--zerotier-blacklist-interface spod`; `/healthz`
 reported `status: ok`. Its p2p listener used the Central-allowed TCP port
 `42901`. The Flip7 test used a different temporary identity, joined the same
-network at `172.22.216.247/16`, and bootstrapped to that Linux address. The
+network at `[redacted IPv4]/16`, and bootstrapped to that Linux address. The
 phone `/healthz` reported `dhtPeers: 1`, confirming a live cross-device
 managed-IPv4 peer. SIGTERM then stopped the Android daemon with exit status 0;
 the Linux test daemon was also stopped cleanly. The matching Android binary
@@ -716,7 +716,7 @@ portal handoff, content transfer, sustained peer stability, or relay fallback.
 The current Linux `worldd` was rebuilt from this checkout into the external
 ElseMesh build tree. With a fresh isolated Linux data directory, two separate
 `worldd --print-node-id` invocations returned the same libp2p PeerID
-(`12D3KooWM9EHdYFRp1u3smaC2SmJZ8UhiMxv9AgYGteZ8JEmvM7j`); its `node.key` was
+(`[redacted test libp2p peer ID]`); its `node.key` was
 mode `0600`. Focused `go test -count=1 ./worldd -run 'TestZeroTierIdentity|TestMigrateLegacyZeroTierStorage'` also passed, covering the persistent ZeroTier node-ID marker, replacement/loss rejection, and legacy state migration.
 
 These checks confirm the local libp2p key persists across fresh CLI
@@ -734,8 +734,8 @@ or SSH.
 The latest Linux `worldd` build was run with fresh world and libzt state
 under `/var/tmp/elsemesh-libzt-smoke.xL23KM`, loopback HTTP `127.0.0.1:55200`,
 and P2P port `42911`. Without an interface blacklist, it joined the default
-network `e3918db4832a3056` as ZeroTier node `bc49b737b2`, receiving
-`172.22.20.219/16` and `fc60:bbbd:e2bc:49b7:37b2::1`. `/healthz` returned
+network `e3918db4832a3056` as ZeroTier node `[redacted test ZeroTier NodeID]`, receiving
+`[redacted IPv4]/16` and `[redacted 6PLANE address]`. `/healthz` returned
 `status: ok`; `dhtPeers` and `dhtRoutingPeers` were both zero. After SIGTERM,
 the same binary restarted with the same state directory and reported the same
 ZeroTier node ID and both addresses. Its libp2p PeerID and world ID also
@@ -752,8 +752,8 @@ configured flow rules allow TCP peer traffic on `42901`, not those custom
 ports.
 
 The corrected test ran the first daemon on TCP `42901` at managed IPv4
-`172.22.13.62` and the second daemon on local TCP `42902` at `172.22.207.68`.
-The second bootstrapped to the first at `/ip4/172.22.13.62/tcp/42901`. Both
+`[redacted IPv4]` and the second daemon on local TCP `42902` at `[redacted IPv4]`.
+The second bootstrapped to the first at `/ip4/[redacted IPv4]/tcp/42901`. Both
 `/healthz` endpoints reported `libp2pPeers: 1` and `dhtRoutingPeers: 1`. This
 proves the two libzt-backed daemons exchanged peer traffic when the dial target
 used the allowed port. Since both daemons ran on one host, this does not prove
@@ -885,8 +885,8 @@ lists no device and SSH to the Flip7 reports `Network is unreachable`.
 
 The current Linux `worldd` build (`6c31bc89`) started twice with the default
 network `e3918db4832a3056` and the same isolated `--zerotier-data` directory.
-Both starts joined as ZeroTier node `a5a50a281d` and received IPv4
-`172.22.23.66` plus 6PLANE `fc60:bbbd:e2a5:a50a:281d::1`. The private
+Both starts joined as ZeroTier node `[redacted test ZeroTier NodeID]` and received IPv4
+`[redacted IPv4]` plus 6PLANE `[redacted 6PLANE address]`. The private
 `identity.secret` stayed mode `0600`. The daemon was stopped cleanly between
 starts; the temporary world and ZeroTier data were removed after verification.
 This verifies persistence across a daemon restart with the current Linux build,
@@ -897,10 +897,10 @@ pre-migration parent revision `2cb4840` followed by the current `worldd`
 build. The older daemon created its libzt state at
 `$XDG_CONFIG_HOME/tidewater/worldd/zerotier`; the current daemon migrated it to
 `$XDG_CONFIG_HOME/elsemesh/zerotier` without an explicit network-ID argument.
-The node remained `c68d92f7a8`, its 6PLANE address remained
-`fc60:bbbd:e2c6:8d92:f7a8::1`, and the exact `identity.secret` contents were
+The node remained `[redacted test ZeroTier NodeID]`, its 6PLANE address remained
+`[redacted 6PLANE address]`, and the exact `identity.secret` contents were
 preserved with mode `0600`. The current daemon also received IPv4
-`172.22.160.101`. Both daemons were stopped between runs and the isolated test
+`[redacted IPv4]`. Both daemons were stopped between runs and the isolated test
 configuration was removed. This validates the tested legacy-to-current Linux
 migration; Android upgrade behavior still needs a device test.
 

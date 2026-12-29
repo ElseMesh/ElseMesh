@@ -175,7 +175,7 @@ owner/provider, then test remote asset retrieval and portal traversal.
 A read-only check of the development host (`HP-ENVY-x360`) found no running
 `worldd` process, no active `elsemesh-gateway` or Caddy service,
 and no listener on TCP 80, 443, 42901, or 5200. The Wi-Fi interface had private
-address `192.168.22.247/22` via `192.168.20.1`; the host's `spod` interface was
+address `[redacted IPv4]/22` via `[redacted IPv4]`; the host's `spod` interface was
 down. This is not evidence that the router cannot forward public traffic, but
 the gateway/relay is not currently deployed or externally reachable from this
 host. A public route or a separately hosted community node is still required.

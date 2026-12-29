@@ -71,7 +71,7 @@ and invite redemption remain open checks.
 
 At 2026-12-28 16:06 UTC, a fresh 24-hour Player 6 test invite was created
 with the current private ZeroTier locator and Tailscale Funnel fallback. The
-invite store confirms it is active and unrevoked through 2026-12-29 16:06 UTC.
+invite store confirmed it active and unrevoked at the time of the check.
 Its bearer URL was provided directly to the user and is not recorded here.
 This is for the Flip7 Modest Henry public-fallback test; it does not exercise
 direct access from the shared ElseMesh ZeroTier network.
@@ -209,9 +209,9 @@ responses, and received a presence acknowledgement. This did not verify a
 human-operated phone, provider sign-in, a complete scene, or ZeroTier-origin
 identity binding.
 
-On 2026-12-23, Flip7's ZeroTier route report showed the default IPv4 route
-through Pi3 at `192.168.194.3`; a read-only public-egress check returned the
-same address from Flip7 and Pi3. This verified the configured egress route, but
+On 2026-12-23, Flip7's ZeroTier route report showed its default IPv4 route
+through Pi3; a read-only public-egress check returned the same address from
+Flip7 and Pi3. This verified the configured egress route, but
 not invite loading in a browser. An isolated scrcpy run failed while pushing
 its server over ADB, before a virtual display was created. ADB later
 reconnected, but Flip7 reported 2% battery and no active charger, so another
@@ -483,9 +483,9 @@ static staging still passed. No remote upload was attempted.
 On 2026-12-24, the supervised gateway was active. Its public health and signed
 node-record endpoints returned HTTP 200, and an unauthenticated manifest
 request returned HTTP 401. A fresh player-6 bearer invite was created with the
-current ZeroTier locator `172.22.251.0:42901` and an HTTPS Quick Tunnel route;
-its stored expiry is 2026-12-25 16:01:10 UTC. The invite URL and bearer secret
-are intentionally not recorded here. This prepares the user-side Flip7 check;
+required private ZeroTier IPv4-plus-port locator and an HTTPS Quick Tunnel
+route. The invite URL, bearer secret, private locator, and exact expiry are
+intentionally not recorded here. This prepares the user-side Flip7 check;
 browser admission, the route through Pi3, and complete scene loading remain
 unverified. The Quick Tunnel is transport only; no CDN assets were published.
 
@@ -500,9 +500,9 @@ bearer itself cannot be reconstructed from `invites.json`, which stores only
 invite metadata and claim hashes.
 
 At 2026-12-24 16:46 UTC, the previous Player 6 ticket had expired. A new
-Player 7 ticket was created with the current `172.22.251.0:42901` locator and
-the still-running Quick Tunnel gateway, expiring 2026-12-25 16:46:09 UTC. The
-stored invite count and expiry were checked without printing the bearer. The
+Player 7 ticket was created with the required private ZeroTier locator and
+the still-running Quick Tunnel gateway. The stored invite count and validity
+were checked without printing the bearer or its exact expiry. The
 public signed node-record endpoint and local `worldd` health both returned
 HTTP 200. The URL was delivered directly to the user for the Flip7 check; it
 is not stored in repository files. No service restart or CDN publication was
@@ -657,18 +657,19 @@ test; it does not reproduce the earlier live-world error or establish that the
 Flip7 route is ready.
 
 At 2026-12-27 19:22 UTC, Flip7 reported the `modest_henry` ZeroTier network
-connected with address `192.168.194.7/24`. Its observed public egress matched
-Pi3 at `82.1.79.142`. Android denied the Termux shell permission to read the
+connected with an assigned private IPv4 address. Its observed public egress
+matched Pi3. Android denied the Termux shell permission to read the
 kernel route table, so the route table itself was not observed; matching
 egress is the evidence that Flip7's public request exited through Pi3. The
-Tailscale Funnel `https://hpenvy.fossa-walleye.ts.net` returned HTTP 200 for
+Tailscale Funnel `https://machine.tailnet.ts.net` returned HTTP 200 for
 `/healthz` from Flip7, and its signed node record advertised the same WorldID
 as the invite service. The old Quick Tunnel hostname no longer resolved.
 
 A new Player 7 bearer invite was then generated with the public Funnel as its
-only route; it contains no private ZeroTier locator. Its secret is not stored
-in this document. The invite store confirmed it is valid and unclaimed through
-2026-12-28 19:19:31 UTC. This is a preflight only: browser redemption, manifest
+only route; it contains no private ZeroTier locator. Its secret and exact
+expiry are not stored in this document. The invite store confirmed it was
+valid and unclaimed at the time of the check. This is a preflight only:
+browser redemption, manifest
 delivery, scene loading, and rendered gameplay still need the Flip7 check.
 
 On 2026-12-27, the player reported that Flip7 still showed the control-only
@@ -695,17 +696,17 @@ a live Flip7 connection, a selected ZeroTier route on Flip7, or rendered
 gameplay.
 
 Later on 2026-12-27, the host's supervised friend-invite worldd was found
-active on its existing install. Its signed node record advertises private
-gateway `172.22.251.0:42901`; the Tailscale Funnel
-`https://hpenvy.fossa-walleye.ts.net` returned HTTP 200 from `/healthz` and
+active on its existing install. Its signed node record advertises a private
+gateway; the Tailscale Funnel
+`https://machine.tailnet.ts.net` returned HTTP 200 from `/healthz` and
 proxies that same loopback listener. The deployed ElseMesh JavaScript bundle
 contains the new ZeroTier-first invitation UI. A new Player 1 invite was
 created with the direct locator and the Tailscale Funnel origin. Its 47-byte
-ticket decoded to player 1 and locator `172.22.251.0:42901`, and the invite
-store confirmed it unrevoked through 2026-12-28 22:24:59 UTC. The bearer URL
+ticket decoded to player 1 and carried the required private locator. The invite
+store confirmed it unrevoked at the time of the check. The bearer URL
 is intentionally not stored here.
 
-An immediate SSH check of Flip7 at `192.168.192.7:8022` failed, so its current
+An immediate SSH check of Flip7's configured management endpoint failed, so its current
 network membership and egress were not verified in this preflight. The
 previous Modest Henry/Pi3 observation is not evidence of its current route.
 Browser redemption and rendered gameplay still need the player's phone test.
@@ -724,13 +725,14 @@ made unreachable in the fixture) `directory`, `public-gateway`. This confirms
 the browser tries the invite's embedded ZeroTier IPv4-plus-port locator before
 public gateway or resolver fallback. It is local mocked-route evidence; it
 does not establish that a live browser can reach the invite's private route or
-finish gameplay. The previously issued Player 1 ticket remains valid through
-2026-12-28 22:24:59 UTC; it was not used for a browser test in this run.
+finish gameplay. The previously issued Player 1 ticket remained valid at the
+time of the check; it was not used for a browser test in this run. Exact expiry
+details are intentionally omitted.
 
 At 2026-12-27 23:23 UTC, the Player 1 ticket remained inside its 24-hour
-validity window. A read-only SSH preflight to Flip7's previously observed
-Modest Henry address `192.168.194.7:8022` timed out. The configured `flip7`
-SSH alias still points to the earlier `192.168.192.7` address. No network
+validity window. A read-only SSH preflight to Flip7 over Modest Henry timed
+out. The configured `flip7` SSH alias still points to an earlier management
+address. No network
 membership or device display was changed; the current Flip7 network route and
 live invite result remain unverified.
 
@@ -754,7 +756,7 @@ need a live phone check.
 
 At 2026-12-28 00:52 UTC, `https://elsemesh.org/` showed build stamp
 `9cde05c0`, confirming that the retry-helper commit had deployed. The Player 2
-invite was still unexpired through 2026-12-29 00:47 UTC. The Flip7 result has
+invite was still valid at the time of the check. The Flip7 result has
 not yet been reported, so neither the public fallback nor successful direct
 ZeroTier gameplay is verified on that device.
 
@@ -1079,20 +1081,19 @@ and build SHA-256 digests. These are isolated fixtures, not a reproduction of
 the original phone session or a rendered-world check.
 
 At 2026-12-28 17:04 UTC, the running `worldd` signed node record advertised its
-per-world libzt gateway at `http://172.22.251.0:42901`. Pi3 fetched that signed
-record directly from the private locator and received HTTP 200; its route lookup
-for the locator selected Pi3's ElseMesh ZeroTier interface with source address
-`172.22.80.141`. The host's system ZeroTier client remains disconnected, but
+per-world private libzt gateway. Pi3 fetched that signed record over the
+private locator and received HTTP 200; its route lookup selected the ElseMesh
+ZeroTier interface. The host's system ZeroTier client remains disconnected, but
 the worldd-owned ZeroTier node is live and directly reachable from Pi3. This
 verified only signed-record transport, not browser invite admission or gameplay;
 no bearer ticket was sent or consumed.
 
-At 2026-12-28 19:36 UTC, Pi3 fetched `http://172.22.251.0:42901/healthz`
+At 2026-12-28 19:36 UTC, Pi3 fetched the private worldd health endpoint
 directly and received HTTP 200. This is a stronger check than the earlier
 signed-record request: it confirms that a request from Pi3 reaches the running
-worldd over the embedded libzt gateway. `172.22.80.141` is Pi3's address;
-`172.22.251.0` is the worldd-owned libzt address, distinct from the host's
-system ZeroTierOne address. The host-level ZeroTierOne client was briefly
+worldd over the embedded libzt gateway. The device and worldd addresses are
+omitted; the latter is distinct from the host's system ZeroTierOne address.
+The host-level ZeroTierOne client was briefly
 joined during diagnosis and then returned to its prior disconnected state.
 This verifies the direct overlay route and health response only, not bearer
 admission, asset delivery, or gameplay.
@@ -1124,8 +1125,8 @@ cover priority propagation after peer receipt, but not a remote browser's full
 invite flow or ICE failure after connectivity checks begin.
 
 At 2026-12-28 21:05 UTC, Pi3's ElseMesh ZeroTier interface was `UP`, the
-network remained `OK`, and `ip route get 172.22.251.0` selected that interface
-with source `172.22.80.141`. A direct request to the live worldd
+network remained `OK`, and its host route selected that interface. A direct
+request to the live worldd
 `/healthz` returned 200. This confirms Pi3's current overlay route after the
 earlier interface-down incident; reboot persistence is still unverified.
 
@@ -1193,10 +1194,9 @@ WebRTC, and that an unreachable private route is tried before the signed
 public gateway and rendezvous fallback. These are isolated fixtures, not a
 live Flip7 invite or rendering result.
 
-At 2026-12-28 23:42 UTC, the live signed node record advertised private
-locator `172.22.251.0:42901` and the configured public Tailscale Funnel. Pi3's
-route lookup selected its ElseMesh ZeroTier interface `ztk4jkpbgv` with source
-address `172.22.80.141`; a request from Pi3 to the private locator's
+At 2026-12-28 23:42 UTC, the live signed node record advertised its private
+locator and the configured public Tailscale Funnel. Pi3's route lookup
+selected its ElseMesh ZeroTier interface; a request from Pi3 to the private locator's
 `/healthz` returned HTTP 200. This confirms current host-level route and
 service reachability from Pi3. It does not show whether the ZeroTier packets
 used a direct physical path or a relay, nor does it test browser admission or
@@ -1350,14 +1350,14 @@ This proves that the new endpoint is mounted and reachable; it does not prove
 the owner-authorized registration request succeeds in a browser.
 
 At 2026-12-29 03:28 UTC, a fresh 24-hour player-1 bearer invite was created
-with direct ZeroTier locator `172.22.251.0:42901` and the public Tailscale
+with the required direct ZeroTier locator and the public Tailscale
 Funnel fallback. The prior active unclaimed player-1 invite was replaced.
 The bearer URL was delivered directly to the user and is intentionally not
 stored here. Flip7 redemption, selected transport, provider authentication,
 and rendered gameplay remain unverified.
 
-At 2026-12-29 03:39 UTC, Pi3's route lookup for `172.22.251.0` selected its
-ElseMesh ZeroTier interface `ztk4jkpbgv`, source `172.22.80.141`. The direct
+At 2026-12-29 03:39 UTC, Pi3's route lookup selected its ElseMesh ZeroTier
+interface. The direct
 locator's `/healthz` and the public Funnel `/healthz` both returned HTTP 200
 from Pi3 after the service update. This verifies host-level reachability of
 both routes from Pi3; it does not show Flip7's route choice or prove browser
@@ -1406,3 +1406,24 @@ player-identity submission protocol. A request using Python's default
 User-Agent received 403 from both the host and Pi3; no browser-like request
 failed. This verifies the public client bundle is deployed, not invite
 redemption, transport selection, or rendering in a real browser.
+
+## Flip7 direct-network attempt and latest integration run
+
+On 2026-12-29, Flip7's Rethink CLI reported the shared ElseMesh ZeroTier
+network active. Android's route lookup used Rethink's VPN interface for the
+worldd address. This is host-route evidence only and does not prove browser
+transport selection.
+
+A separate short-lived test invite was opened in Chrome on a new scrcpy virtual
+display; the existing friend invite was left unchanged. Android reported the
+device locked and dozing. The display-specific capture was blank and scrcpy
+disconnected. No invite redemption or rendering was verified. The phone was
+not unlocked and no credentials were entered. The separate test ticket later
+expired and was absent from the invite store.
+
+The focused Go invite/cache integration passed. The full
+`npm run test:world-gateway` suite passed twice after one earlier run timed out
+while syncing an authorized cache. The passing runs covered peer delivery,
+integrity rejection and fallback, hybrid CDN fallback, peer failure fallback,
+visitor seeding, and WSS invite/resolver/asset flow. These are same-host fixture
+checks; live Flip7 admission and rendering remain unverified.

@@ -225,7 +225,7 @@ Quick Tunnel.
 
 For local use, `directoryd` asks the OS for an available loopback port and prints the selected address. A public reverse proxy or service manager needs a stable upstream, so configure an available loopback port explicitly as shown above.
 
-On Android/Termux, add explicit reachable libp2p addresses when interface discovery is restricted, for example `--announce-address /ip4/192.168.1.42/tcp/42901 --announce-address /ip4/192.168.1.42/udp/42901/quic-v1` for a LAN peer.
+On Android/Termux, add explicit reachable libp2p addresses when interface discovery is restricted, for example `--announce-address /ip4/<reachable-ipv4>/tcp/<worldd-port> --announce-address /ip4/<reachable-ipv4>/udp/<worldd-port>/quic-v1` for a peer-reachable network.
 
 Transfer the Android arm64 `worldd` binary and its matching `libzt.so` to the device, then inside Termux install both (keep identity keys and world data in Termux-private storage, not shared storage):
 

@@ -11,7 +11,7 @@ and succeeded.
 
 | Browser-side candidate | worldd-side candidate | Data channel |
 | --- | --- | --- |
-| `82.1.79.142:43000` (`srflx`, UDP) | `88.157.116.13:33404` (`srflx`, UDP) | `open`, peer connection `connected` |
+| `[redacted IPv4]:43000` (`srflx`, UDP) | `[redacted IPv4]:33404` (`srflx`, UDP) | `open`, peer connection `connected` |
 
 Chromium reported 1,579 bytes sent and 3,051 received on the selected pair at
 the time of the check. The probe result was `PASS` for the `manifest.get`
@@ -19,7 +19,7 @@ request/reply. Neither candidate was a relay; TURN was not configured.
 
 This used the standard Chromium browser engine, with no IWA, extension, VPN
 client, or browser-side helper. The run was headless for automation. Pi3's
-Internet route was `wlan0` via `192.168.0.1`; its `insane_puskas` ZeroTier
+Internet route was `wlan0` via `[redacted IPv4]`; its `insane_puskas` ZeroTier
 network remained `OK` before and after the test. The browser was launched with
 Chromium's `default_public_interface_only` ICE policy. The local `worldd` had
 no `--zerotier-network` configured and gathered ICE only on `wlo1`.
@@ -105,7 +105,7 @@ revealed each peer's public mapped address and port; it did not relay the data
 channel. The official [WebRTC peer-connection guide](https://webrtc.org/getting-started/peer-connections)
 uses this STUN URL in its ICE configuration example.
 
-The gateway at `10.1.20.1` did not answer UPnP discovery on `wlo1` in this run,
+The gateway at `[redacted IPv4]` did not answer UPnP discovery on `wlo1` in this run,
 so `worldd` had no UPnP mapping and logged that it was continuing with
 ICE/STUN. The STUN-derived candidate pair was sufficient. The `worldd`
 UPnP-discovery code was also narrowed in commit `0202ecd9` so an explicit

@@ -166,8 +166,8 @@ automatic-mapping implementation target and its limits are specified in
 [`browser-direct-webrtc.md`](browser-direct-webrtc.md).
 
 After adding the integrated `worldd` mapper, the opt-in ARMv7 live test ran on
-pi3. It created the verified mapping `82.1.79.142:34718/UDP` to
-`192.168.0.11:34718` and exited successfully. The follow-up test verifies that
+pi3. It created the verified mapping `[redacted IPv4]:34718/UDP` to
+`[redacted IPv4]:34718` and exited successfully. The follow-up test verifies that
 the mapping is removed before it exits. This confirms that pi3's gateway
 accepts the mapping request; it does not test inbound peer checks or a complete
 WebRTC data channel.
@@ -249,13 +249,13 @@ The client supports ordered provider fallback, verifies signed ZeroTier node rec
 On 2026-11-20, Worker version `907c1894-c6a8-4eae-b9a4-2c44ca5464e8`
 resolved a temporary invite for a live `worldd` host; the pi3 ARMv7 probe
 received the SDP answer over signaling but failed to open the direct data
-channel. The visitor gathered `82.1.79.142:45020`; the host gathered the
-server-reflexive candidate `91.90.103.109:20817`. The probe trickled zero
+channel. The visitor gathered `[redacted IPv4]:45020`; the host gathered the
+server-reflexive candidate `[redacted IPv4]:20817`. The probe trickled zero
 candidates because gathering completed before the answer arrived, so this run
 does not demonstrate late-candidate recovery. Host-side UPnP discovery failed
 with `EPERM` while sending SSDP multicast; no mapping or firewall rule was
 changed. Read-only NAT-PMP and PCP probes to the default gateway
-`192.168.111.1:5351` timed out. The host has no public IPv6 address or default
+`[redacted IPv4]:5351` timed out. The host has no public IPv6 address or default
 IPv6 route; its only global-scope IPv6 address is the ZeroTier ULA. Thus UPnP
 support is still unknown, and this host has no verified automatic mapping or
 public IPv6 path. This confirms lookup and signaling on the deployed Worker,

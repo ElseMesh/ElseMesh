@@ -183,7 +183,7 @@ credential was used in these checks, and no CDN was involved.
 
 ## Live audit snapshot (2026-12-27)
 
-The host's active Tailscale Funnel proxies `https://hpenvy.fossa-walleye.ts.net`
+The host's active Tailscale Funnel proxies `https://machine.tailnet.ts.net`
 to the loopback worldd HTTP listener. Through that URL, GET `/healthz` and
 `/.well-known/elsemesh/node` returned 200; unauthenticated
 `/api/world/manifest` and a syntactically valid `/api/assets/<sha256>` path
@@ -199,7 +199,7 @@ HTTPS listener on `tailscale0`; worldd's embedded libzt gateway port remains
 on loopback in the host socket table.
 
 The signed node record still advertises the old Quick Tunnel origin
-`https://spring-dan-alan-reynolds.trycloudflare.com`, which did not resolve
+`https://example.trycloudflare.com`, which did not resolve
 during this audit. The active Player 1 test invite explicitly uses the
 working Tailscale Funnel URL, so this stale advertisement does not change that
 invite; generic resolver routes and registered-player invites may still select
@@ -374,7 +374,7 @@ processes and is not an authenticated user-facing API.
 
 ## Tailscale Funnel checks from Pi3 (2026-12-28 01:55 UTC)
 
-The active Tailscale Funnel status mapped `https://hpenvy.fossa-walleye.ts.net`
+The active Tailscale Funnel status mapped `https://machine.tailnet.ts.net`
 to `http://127.0.0.1:45465`. The current `worldd` and `accountd` listeners
 were both loopback-only (`127.0.0.1:45465` and `127.0.0.1:39102`). The friend-
 invite user service still launches the Cloudflare Quick Tunnel supervisor as
@@ -614,7 +614,7 @@ or authenticated asset delivery.
 
 After the latest worldd restart, the active user unit advertises the Tailscale
 Funnel origin and starts only the Funnel supervisor mode; the Funnel status
-maps `https://hpenvy.fossa-walleye.ts.net` to `http://127.0.0.1:45465`. No
+maps `https://machine.tailnet.ts.net` to `http://127.0.0.1:45465`. No
 `cloudflared` process was present. The listener snapshot showed `worldd` HTTP
 on `127.0.0.1:45465`, `accountd` on `127.0.0.1:39102`, and the region provider
 on `127.0.0.1:38941`. `worldd`'s libzt physical UDP socket is bound to the Wi-Fi

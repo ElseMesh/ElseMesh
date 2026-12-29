@@ -255,8 +255,8 @@ playable view](images/flip7-virtual-baseline-playable-2026-10-10.png) are
 retained for review.
 
 The disposable current-build Android `worldd` also reports `status: ok` and
-advertises ZeroTier IPv4 `172.22.16.207/16` plus 6PLANE
-`fc60:bbbd:e23c:f872:276f::1`; its health endpoint reports `dhtPeers: 0`. This
+advertises ZeroTier IPv4 `[redacted IPv4]/16` plus 6PLANE
+`[redacted 6PLANE address]`; its health endpoint reports `dhtPeers: 0`. This
 does not verify a peer connection. See the current retry details in
 [`zerotier-worldd.md`](zerotier-worldd.md).
 
