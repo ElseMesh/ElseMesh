@@ -1615,3 +1615,10 @@ CDN bytes. The loading screen remained at 16 of 123 starting items (37%) at
 public WSS fallback from Flip7, but not browser-direct ZeroTier, completion of
 dynamic-region loading, or a playable scene. The temporary invite URL was not
 recorded.
+
+At 2026-12-29 11:17 UTC, Pi3's route to the current worldd private locator used
+ZeroTier. From Pi3, the signed node-record endpoint returned HTTP 200 and its
+OPTIONS request returned 204 with the ordinary CORS origin header. This
+confirms service reachability and standard CORS on that path; it does not
+explain Flip7 Chrome's unavailable Local Network Access probe or prove the
+Flip7 browser's direct route.
