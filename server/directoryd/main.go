@@ -28,13 +28,21 @@ import (
 )
 
 const (
-	nodeProtocol           = "elsemesh.node/1"
-	manifestProtocol       = "elsemesh.world/1"
-	authorityProtocol      = "elsemesh.authority/2"
-	maxRecordBytes         = 1 << 20
-	maxDirectorySize       = 1024
-	maxRegistryBytes       = 64 << 20
-	providerRecordLifetime = 30 * 24 * time.Hour
+	nodeProtocol               = "elsemesh.node/1"
+	manifestProtocol           = "elsemesh.world/1"
+	authorityProtocol          = "elsemesh.authority/2"
+	maxRecordBytes             = 1 << 20
+	maxDirectorySize           = 1024
+	maxRegistryBytes           = 64 << 20
+	maxDirectoryRateKeys       = 10000
+	maxDirectoryAnnounces      = 60
+	maxDirectoryProxyAnnounces = 600
+	maxDirectoryNodeAnnounces  = 6
+	maxDirectoryLookups        = 60
+	maxDirectoryProxyLookups   = 600
+	directoryRateWindow        = time.Minute
+	providerRecordLifetime     = 30 * 24 * time.Hour
+	directoryProxyRateKey      = "loopback-proxy"
 )
 
 var worldIDPattern = regexp.MustCompile(`^elsemesh:[a-zA-Z0-9._-]{1,128}$`)
@@ -111,10 +119,18 @@ type provider struct {
 	UpdatedAt      int64           `json:"updatedAt"`
 }
 
+type rateWindow struct {
+	started time.Time
+	count   int
+}
+
 type directory struct {
-	mu      sync.RWMutex
-	path    string
-	entries map[string]provider
+	mu           sync.RWMutex
+	rateMu       sync.Mutex
+	path         string
+	entries      map[string]provider
+	rateCounts   map[string]rateWindow
+	ratePrunedAt time.Time
 }
 
 func main() {
@@ -376,6 +392,15 @@ func (d *directory) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	client := directoryClientKey(r)
+	clientLimit := maxDirectoryAnnounces
+	if client == directoryProxyRateKey {
+		clientLimit = maxDirectoryProxyAnnounces
+	}
+	if !d.allowRate("announce-client:"+client, clientLimit, time.Now()) {
+		rejectDirectoryRate(w)
+		return
+	}
 	var record announcement
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	decoder.DisallowUnknownFields()
@@ -390,6 +415,10 @@ func (d *directory) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 	entry, nodeID, err := validateAnnouncement(record, time.Now())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	if !d.allowRate("announce-node:"+nodeID, maxDirectoryNodeAnnounces, time.Now()) {
+		rejectDirectoryRate(w)
 		return
 	}
 	d.mu.Lock()
@@ -451,6 +480,10 @@ func (d *directory) handleWorld(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if !d.allowLookup(r) {
+		rejectDirectoryRate(w)
+		return
+	}
 	worldID := strings.TrimPrefix(r.URL.Path, "/v1/worlds/")
 	if !worldIDPattern.MatchString(worldID) {
 		http.Error(w, "invalid world ID", http.StatusBadRequest)
@@ -494,6 +527,10 @@ func (d *directory) handleZeroTier(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !d.allowLookup(r) {
+		rejectDirectoryRate(w)
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/zerotier/"), "/")
@@ -542,6 +579,66 @@ func (d *directory) handleZeroTier(w http.ResponseWriter, r *http.Request) {
 func setPublicReadCORS(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+}
+
+func directoryClientKey(r *http.Request) string {
+	remote, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		remote = r.RemoteAddr
+	}
+	remoteIP := net.ParseIP(remote)
+	if remoteIP == nil || !remoteIP.IsLoopback() {
+		if remoteIP != nil {
+			return remoteIP.String()
+		}
+		return remote
+	}
+	// Forwarding headers are not authenticated by directoryd. Requests from
+	// local reverse proxies therefore share one bounded bucket.
+	return directoryProxyRateKey
+}
+
+func (d *directory) allowLookup(r *http.Request) bool {
+	client := directoryClientKey(r)
+	limit := maxDirectoryLookups
+	if client == directoryProxyRateKey {
+		limit = maxDirectoryProxyLookups
+	}
+	return d.allowRate("lookup:"+client, limit, time.Now())
+}
+
+func (d *directory) allowRate(key string, limit int, now time.Time) bool {
+	d.rateMu.Lock()
+	defer d.rateMu.Unlock()
+	if d.rateCounts == nil {
+		d.rateCounts = make(map[string]rateWindow)
+	}
+	if d.ratePrunedAt.IsZero() || now.Sub(d.ratePrunedAt) >= directoryRateWindow {
+		for existing, window := range d.rateCounts {
+			if now.Sub(window.started) >= directoryRateWindow {
+				delete(d.rateCounts, existing)
+			}
+		}
+		d.ratePrunedAt = now
+	}
+	window, exists := d.rateCounts[key]
+	if !exists && len(d.rateCounts) >= maxDirectoryRateKeys {
+		return false
+	}
+	if !exists || now.Sub(window.started) >= directoryRateWindow {
+		window = rateWindow{started: now}
+	}
+	if window.count >= limit {
+		return false
+	}
+	window.count++
+	d.rateCounts[key] = window
+	return true
+}
+
+func rejectDirectoryRate(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "60")
+	http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 }
 
 func directoryProviderTier(entry provider, now time.Time) int {

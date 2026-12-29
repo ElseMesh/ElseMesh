@@ -55,6 +55,76 @@ func TestDirectoryDoesNotExposeGlobalProviderInventory(t *testing.T) {
 	}
 }
 
+func TestDirectoryLookupRateLimitReturns429(t *testing.T) {
+	store := &directory{entries: make(map[string]provider)}
+	handler := store.handler()
+	for i := 0; i < maxDirectoryLookups; i++ {
+		request := httptest.NewRequest(http.MethodGet, "/v1/worlds/elsemesh:missing", nil)
+		request.RemoteAddr = "198.51.100.10:4000"
+		request.Header.Set("X-Forwarded-For", "203.0.113.10")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("lookup %d status = %d, want 200", i+1, response.Code)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/v1/worlds/elsemesh:missing", nil)
+	request.RemoteAddr = "198.51.100.10:4000"
+	request.Header.Set("X-Forwarded-For", "203.0.113.11")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusTooManyRequests || response.Header().Get("Retry-After") != "60" {
+		t.Fatalf("rate-limited lookup = status %d, Retry-After %q", response.Code, response.Header().Get("Retry-After"))
+	}
+}
+
+func TestDirectoryLookupRateLimitAggregatesLoopbackProxyClients(t *testing.T) {
+	store := &directory{entries: make(map[string]provider)}
+	handler := store.handler()
+	for i := 0; i < maxDirectoryProxyLookups; i++ {
+		request := httptest.NewRequest(http.MethodGet, "/v1/worlds/elsemesh:missing", nil)
+		request.RemoteAddr = "127.0.0.1:45465"
+		request.Header.Set("X-Forwarded-For", "198.51.100.10")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("proxied lookup %d status = %d, want 200", i+1, response.Code)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/v1/worlds/elsemesh:missing", nil)
+	request.RemoteAddr = "127.0.0.1:9999"
+	request.Header.Set("X-Forwarded-For", "198.51.100.11")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusTooManyRequests {
+		t.Fatalf("loopback proxy aggregate lookup status = %d, want 429", response.Code)
+	}
+}
+
+func TestDirectoryAnnouncementRateLimitRunsBeforeBodyValidation(t *testing.T) {
+	store := &directory{entries: make(map[string]provider)}
+	handler := store.handler()
+	for i := 0; i < maxDirectoryAnnounces; i++ {
+		request := httptest.NewRequest(http.MethodPost, "/v1/announce", nil)
+		request.RemoteAddr = "198.51.100.12:4000"
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid announcement %d status = %d, want 400", i+1, response.Code)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/announce", nil)
+	request.RemoteAddr = "198.51.100.12:4000"
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusTooManyRequests {
+		t.Fatalf("rate-limited announcement status = %d, want 429", response.Code)
+	}
+}
+
 func TestDirectoryAnnounceRequiresNodeSignatureAndWorldGrant(t *testing.T) {
 	owner, ownerID := testIdentity(t)
 	node, nodeID := testIdentity(t)

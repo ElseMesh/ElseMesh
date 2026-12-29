@@ -100,17 +100,19 @@ If an operator places it behind public HTTPS, its source routes are:
 | Route | Methods | Exposure and checks |
 | --- | --- | --- |
 | `/healthz` | `GET` | Public, no-store, reports only `status: ok`. |
-| `/v1/announce` | `POST` | Accepts a bounded signed node/manifest announcement only after validating the node signature, owner-signed manifest, and provider grant; registry entries and stored JSON have fixed size caps. |
-| `/v1/worlds/<WorldID>` | `GET`, `OPTIONS` | Public provider lookup for the exact requested WorldID; no global world listing. Returned provider records remain signed and must be verified by the browser. |
-| `/v1/zerotier/<networkID>/<nodeID>` | `GET`, `OPTIONS` | Targeted lookup for the exact network and node IDs; only providers whose signed manifest is discoverable are returned. This is not a network-wide node listing. |
+| `/v1/announce` | `POST` | Accepts a bounded signed node/manifest announcement only after validating the node signature, owner-signed manifest, and provider grant; 2 MiB request cap, 60 requests/minute per direct IP or 600 per loopback-proxy aggregate, and six validated announcements/minute per signed node. Registry entries and stored JSON have fixed size caps. |
+| `/v1/worlds/<WorldID>` | `GET`, `OPTIONS` | Public provider lookup for the exact requested WorldID; 60 requests/minute per direct IP or 600 per loopback-proxy aggregate. No global world listing. Returned provider records remain signed and must be verified by the browser. |
+| `/v1/zerotier/<networkID>/<nodeID>` | `GET`, `OPTIONS` | Targeted lookup for the exact network and node IDs; 60 requests/minute per direct IP or 600 per loopback-proxy aggregate. Only providers whose signed manifest is discoverable are returned. This is not a network-wide node listing. |
 
 There is no `/v1/nodes` inventory endpoint. The former route returned every
 registered signed provider and their WorldIDs; no in-repo client used it. The
 endpoint and registry count in `/healthz` were removed so
-public lookup remains scoped to an already known WorldID or node locator. This
-is source-review evidence; `directoryd` is not part of the current supervised
-world gateway deployment. Operators who expose it should still apply ingress
-rate limits at their reverse proxy.
+public lookup remains scoped to an already known WorldID or node locator.
+Process-local limits ignore forwarded-address headers and group loopback proxy
+requests into one bucket; they do not coordinate across directoryd instances
+or replace reverse-proxy protection against volumetric traffic. This is
+source-review evidence; `directoryd` is not part of the current supervised
+world gateway deployment.
 
 ## Live audit snapshot (2026-12-24)
 
