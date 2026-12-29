@@ -1474,3 +1474,18 @@ The launcher test verifies that reload restores the same ticket and embedded
 ZeroTier locator, while malformed and corrupted history-state values cannot
 create an invite. These are source-level checks; a live browser reload and
 Flip7 admission remain unverified.
+
+At 2026-12-29 06:50 UTC, the GitHub Pages workflow for commit `74e2646b`
+completed successfully. Cache-busted requests to the public page, active
+entry bundle, and lazy `WorldConnector` bundle returned HTTP 200. The active
+entry and connector bundle matched the local production build; the connector
+bundle contains the invite history-state recovery key. This verifies
+deployment, not a live browser reload.
+
+At 2026-12-29 06:56 UTC, a fresh 24-hour player-1 test invite was created with
+the direct ZeroTier locator and public gateway route. It replaced the prior
+unclaimed player-1 ticket; the invite store then showed exactly one active
+unclaimed player-1 ticket and no player-1 claim records. The bearer URL is
+provided directly to the user and is not recorded here. Flip7 redemption,
+reload behavior, direct transport selection, and rendered content remain
+unverified.
