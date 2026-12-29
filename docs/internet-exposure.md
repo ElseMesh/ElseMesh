@@ -624,3 +624,11 @@ allows Wi-Fi UDP destinations in the `worldd_zerotier_ports` set (42222 and
 This verifies the configured public route and local bindings; it does not
 prove upstream router/NAT behavior or enumerate exposure of unrelated host
 services.
+
+At 2026-12-29 04:13 UTC, Pi3 rechecked the account proxy through the active
+Funnel. `/api/provider-config` returned 200 from the configured ElseMesh
+Origin; `/api/me` without a session returned 401; and `OPTIONS /api/session`
+returned 204 for `https://elsemesh.org` and 403 for `https://example.invalid`.
+No provider token, account session, invite ticket, or identity value was sent.
+This verifies the current provider-config route, unauthenticated account gate,
+and Origin policy; it does not verify a real provider sign-in.
