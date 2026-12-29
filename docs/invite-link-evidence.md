@@ -1448,3 +1448,13 @@ gateway suite covered authorized WebRTC cache delivery and integrity fallback,
 peer negotiation/ICE/connection failures, hybrid CDN delivery and fallback,
 browser cache opt-in and seeding, and WSS invite/resolver/asset flow. These
 checks do not replace the open Flip7 direct-ZeroTier invite and rendering gate.
+
+At 2026-12-29 06:30 UTC, the running `worldd` executable matched the installed
+build artifact byte for byte; the artifact was built after the latest
+worldd/browser dynamic-region protocol source change. Its journal contained
+no structured `dynamic_region_*` provider error codes. Source and focused
+fixture checks agree on the response fields, including an explicit empty
+`regionBody` for empty responses. This makes a simple stale-binary or current
+source/fixture field-name mismatch less likely, but does not reproduce the
+browser failure or identify its cause. The live invalid-response report
+remains unresolved.
