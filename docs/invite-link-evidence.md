@@ -1773,3 +1773,10 @@ The fixtures verify that responses expose only selected entry/nearby region
 IDs, omit provider-wide region scope and `candidateCount`, hide the map-graph
 inventory route, and reject content requests without admission. This is
 server-side fixture coverage; it does not verify a live browser response.
+
+At 2026-12-29 17:29 UTC, the full `directoryd` Go package suite passed after
+syncing source revision `c6b5c2df` to the external build tree. Its new route
+regression test confirms that `GET /v1/nodes` is not mounted and `/healthz`
+returns only service status. The suite also covers exact-WorldID provider
+lookup and signed announcement validation. This is source-level coverage;
+`directoryd` is optional and was not deployed or probed publicly in this check.

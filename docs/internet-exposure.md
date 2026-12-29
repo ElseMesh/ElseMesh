@@ -105,8 +105,8 @@ If an operator places it behind public HTTPS, its source routes are:
 | `/v1/zerotier/<networkID>/<nodeID>` | `GET`, `OPTIONS` | Targeted lookup for the exact network and node IDs; only providers whose signed manifest is discoverable are returned. This is not a network-wide node listing. |
 
 There is no `/v1/nodes` inventory endpoint. The former route returned every
-registered signed provider and their WorldIDs, while providing no client flow
-required it. The endpoint and registry count in `/healthz` were removed so
+registered signed provider and their WorldIDs; no in-repo client used it. The
+endpoint and registry count in `/healthz` were removed so
 public lookup remains scoped to an already known WorldID or node locator. This
 is source-review evidence; `directoryd` is not part of the current supervised
 world gateway deployment. Operators who expose it should still apply ingress
