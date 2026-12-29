@@ -1193,6 +1193,13 @@ and the configured Flip7 Termux SSH endpoint failed its handshake. The current
 direct invite and rendering check could not be run; this host-side access
 failure does not establish that the phone is offline.
 
+At 2026-12-29 11:17 UTC, the current Chrome Local Network Access guide clarified
+that permission-gated requests require a secure context, an explicit user
+gesture when permission is `prompt`, `targetAddressSpace: "local"`, and
+standard CORS. It explicitly deprecates the legacy PNA
+`Access-Control-Allow-Private-Network` response header; do not add that header
+as a workaround. See the [current Chrome guide](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access).
+
 At 2026-12-28 23:39 UTC, the current source-tree `node test/world-launcher.mjs`
 and `node test/world-rendezvous.mjs` checks passed. The retry cases reconstruct
 the original bearer fragment, preserve the embedded private locator and public
