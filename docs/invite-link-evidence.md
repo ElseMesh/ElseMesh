@@ -1489,3 +1489,12 @@ unclaimed player-1 ticket and no player-1 claim records. The bearer URL is
 provided directly to the user and is not recorded here. Flip7 redemption,
 reload behavior, direct transport selection, and rendered content remain
 unverified.
+
+At 2026-12-29 07:07 UTC, `npm run test:world-gateway` passed with a new
+headless Chromium reload case. The test loaded the actual `worldLinkFromLocation`
+module, removed an invite fragment into the current history entry's state,
+performed a real page reload, and verified the same ticket and embedded
+ZeroTier locator were restored while the ticket stayed out of the URL. It then
+cleared history state and confirmed the previous invite no longer resolved.
+This verifies browser history behavior in Chromium, not Flip7's live invite or
+transport selection.

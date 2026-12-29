@@ -133,6 +133,17 @@ try {
 		assert.equal( created.status, 0, `worldd invite creation failed: ${created.stderr}` );
 		return created.stdout.trim();
 	};
+	const historyInviteURL = new URL( makeInvite( 65535, { gateway: secureGateway.url } ) );
+	const historyBrowserURL = new URL( '/test/world-invite-history-browser-client.html', browserOrigin );
+	historyBrowserURL.search = historyInviteURL.search;
+	historyBrowserURL.hash = historyInviteURL.hash;
+	const historyReloadResult = await runPeerAssetBrowserClient( historyBrowserURL.href, tempRoot );
+	assert.equal( historyReloadResult.status, 'passed', `browser invite ticket did not survive a sanitized page reload: ${historyReloadResult.text}` );
+	assert.equal( historyReloadResult.sameTicket, true, 'browser reload restores the exact original ticket' );
+	assert.equal( historyReloadResult.samePrivateLocator, true, 'browser reload restores the ticket-embedded ZeroTier locator' );
+	assert.equal( historyReloadResult.ticketAbsentFromURL, true, 'the bearer ticket remains out of the visible URL after reload' );
+	assert.equal( historyReloadResult.clearedAfterPortalState, true, 'clearing history state removes the prior invite route' );
+	console.log( 'ok   Chromium restored the invite ticket after reload without putting it back in the URL' );
 	if ( liveDirectoryURL ) {
 		const nodeResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/.well-known/elsemesh/node` );
 		assert.equal( nodeResponse.status, 200, 'live owner worldd exposes its signed provider record' );
