@@ -1680,3 +1680,11 @@ Modest Henry and ElseMesh networks online. Pi3 is therefore not a non-ElseMesh
 client for the public-fallback invite test in its current state; its public
 Funnel health response is connectivity evidence, not proof of an invite flow
 without the shared ElseMesh overlay.
+
+At 2026-12-29 13:36 UTC, Flip7's Termux shell sent an OPTIONS preflight with
+Origin `https://elsemesh.org` to the signed per-world libzt node endpoint. It
+returned HTTP 204 with standard `Access-Control-Allow-Origin` and
+`Access-Control-Allow-Methods` headers. The response did not include the
+legacy `Access-Control-Allow-Private-Network` header. This confirms the direct
+HTTP endpoint's ordinary CORS response; it does not demonstrate Chrome's
+Local Network Access permission or browser route selection.
