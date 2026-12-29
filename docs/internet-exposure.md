@@ -576,3 +576,11 @@ secret- or token-named fields. The public `elsemesh-config.js` contains only
 the resolver bootstrap URL, so provider IDs are supplied by the selected
 world's accountd. This verifies credential-free configuration delivery, not
 an end-to-end sign-in with any provider.
+
+At 2026-12-29 02:41 UTC, the host's Funnel status still showed an active public
+HTTPS route to a loopback listener. From Pi3, `GET /healthz` returned HTTP 200
+and an unauthenticated `GET /api/world/manifest` returned HTTP 401. Pi3 was
+connected to the shared ElseMesh ZeroTier network; the hosting host was not.
+This verifies the public Funnel response path and the manifest admission gate
+from Pi3, not invite redemption, authenticated assets, or the direct ZeroTier
+path. No Cloudflare service was used for this check.
