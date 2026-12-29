@@ -1741,3 +1741,10 @@ ElseMesh ZeroTier interface. From Pi3, the private worldd health endpoint and
 the public Tailscale Funnel health endpoint both returned HTTP 200. This is a
 host-level route and reachability check only; it does not redeem the invite or
 verify the browser's selected transport.
+
+At 2026-12-29 16:28 UTC, `tools/build-server.sh --without-zerotier` also
+cross-compiled `worldd` from source revision `c7c6d0fc` for Linux/arm64 and
+Android/arm64. ELF inspection identified both as AArch64; the Linux output is
+static, and the Android output uses `/system/bin/linker64`. Neither output
+contains `libzt.so`. These were compile and artifact checks, not runtime tests
+on either target.
