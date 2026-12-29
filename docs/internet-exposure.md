@@ -580,7 +580,16 @@ an end-to-end sign-in with any provider.
 At 2026-12-29 02:41 UTC, the host's Funnel status still showed an active public
 HTTPS route to a loopback listener. From Pi3, `GET /healthz` returned HTTP 200
 and an unauthenticated `GET /api/world/manifest` returned HTTP 401. Pi3 was
-connected to the shared ElseMesh ZeroTier network; the hosting host was not.
-This verifies the public Funnel response path and the manifest admission gate
-from Pi3, not invite redemption, authenticated assets, or the direct ZeroTier
-path. No Cloudflare service was used for this check.
+connected to the shared ElseMesh ZeroTier network. The host's external
+ZeroTierOne CLI was not joined to that network; the live signed node record
+also advertised a private libzt locator. This verifies the public Funnel
+response path and manifest admission gate from Pi3, not invite redemption or
+authenticated assets. No Cloudflare service was used for this check.
+
+On 2026-12-29, Pi3 fetched the signed node record and tested its
+advertised private locator. `ip route get` selected Pi3's ElseMesh ZeroTier
+interface and `172.22/16` source; `/healthz` returned HTTP 200 and an
+unauthenticated `/api/world/manifest` returned HTTP 401. This verifies the
+libzt-backed private route from a ZeroTier member and the manifest admission
+gate. It does not verify a browser's direct transport selection, a valid invite,
+or authenticated asset delivery.

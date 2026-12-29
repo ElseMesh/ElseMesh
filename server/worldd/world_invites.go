@@ -416,6 +416,10 @@ func decodeWorldInviteTicket(code string) (worldInviteTicket, error) {
 }
 
 func createWorldInviteWithRoute(dataDir, worldID, privateIPv4 string, port uint16, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time) (string, error) {
+	return createWorldInviteWithRouteReplacing(dataDir, worldID, privateIPv4, port, ownerPeerID, playerNumber, expiresAt, now, false)
+}
+
+func createWorldInviteWithRouteReplacing(dataDir, worldID, privateIPv4 string, port uint16, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time, replaceUnclaimed bool) (string, error) {
 	if !isCompactWorldID(worldID) || playerNumber == 0 || !expiresAt.After(now) || expiresAt.Sub(now) > worldInviteMaxLifetime {
 		return "", errors.New("invalid world invite WorldID or expiry; bearer lifetime must not exceed 24 hours")
 	}
@@ -435,9 +439,13 @@ func createWorldInviteWithRoute(dataDir, worldID, privateIPv4 string, port uint1
 	secretHash := sha256.Sum256(secret)
 	key := hex.EncodeToString(secretHash[:])
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
-		for _, existing := range store.Invites {
+		for existingKey, existing := range store.Invites {
 			if existing.PlayerNumber == playerNumber && !existing.Revoked && existing.ExpiresAt > now.Unix() && existing.BoundVisitor == "" {
-				return errors.New("an active unclaimed invite already exists for this player number")
+				if !replaceUnclaimed {
+					return errors.New("an active unclaimed invite already exists for this player number")
+				}
+				existing.Revoked = true
+				store.Invites[existingKey] = existing
 			}
 		}
 		store.Invites[key] = worldInviteRecord{PlayerNumber: playerNumber, CreatedAt: now.Unix(), ExpiresAt: expiresAt.Unix()}

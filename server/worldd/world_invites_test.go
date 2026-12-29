@@ -165,6 +165,53 @@ func TestWorldInviteBearerLifetimeCannotExceed24Hours(t *testing.T) {
 	}
 }
 
+func TestReplaceWorldInviteRevokesOnlyUnclaimedInvitesForPlayer(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	dataDir := t.TempDir()
+	oldCode, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 1, now.Add(24*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPlayerCode, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 2, now.Add(24*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		store.Invites[strings.Repeat("a", 64)] = worldInviteRecord{PlayerNumber: 1, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), BoundVisitor: "sha256:" + strings.Repeat("1", 64)}
+		store.Claims[strings.Repeat("b", 64)] = worldInviteRecord{PlayerNumber: 1, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), BoundVisitor: "sha256:" + strings.Repeat("2", 64)}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	newCode, err := createWorldInviteWithRouteReplacing(dataDir, testInviteWorldID, testInvitePrivateIPv4, testInvitePrivatePort, testInviteOwnerPeerID, 1, now.Add(24*time.Hour), now, true)
+	if err != nil {
+		t.Fatalf("replace active player invite: %v", err)
+	}
+	if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, oldCode, "", now); err == nil {
+		t.Fatal("replaced bearer invite remained valid")
+	}
+	if player, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, newCode, "", now); err != nil || player != 1 {
+		t.Fatalf("replacement invite = player %d, %v; want player 1", player, err)
+	}
+	if player, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, otherPlayerCode, "", now); err != nil || player != 2 {
+		t.Fatalf("other player's invite = player %d, %v; want player 2", player, err)
+	}
+	contents, err := os.ReadFile(filepath.Join(dataDir, "invites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var store worldInviteStore
+	if err := json.Unmarshal(contents, &store); err != nil {
+		t.Fatal(err)
+	}
+	if !store.Invites[strings.Repeat("a", 64)].Revoked {
+		t.Fatal("replacement changed a claimed invite record")
+	}
+	if store.Claims[strings.Repeat("b", 64)].Revoked {
+		t.Fatal("replacement changed an identity-bound claim")
+	}
+}
+
 func TestWorldInviteExpiryMaintenancePrunesOnStartup(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Now()

@@ -245,6 +245,7 @@ func run() error {
 	assetSourcePath := flag.String("asset-source", "", "read world assets from this content-addressed directory without copying them into worldd data")
 	printNodeID := flag.Bool("print-node-id", false, "print this data directory's persistent node PeerID, then exit")
 	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
+	replaceInvite := flag.Bool("replace-invite", false, "revoke active unclaimed invites for --create-invite's player number before creating a new ticket")
 	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "bearer lifetime for --create-invite (maximum 24 hours)")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
 	inviteGateway := flag.String("invite-gateway", "", "optional public HTTPS/WSS gateway origin to embed alongside the bearer ticket")
@@ -388,6 +389,9 @@ func run() error {
 				return errors.New("--invite-gateway must be a root HTTPS/WSS origin without credentials, path, query, or fragment")
 			}
 		}
+	}
+	if *replaceInvite && *createInviteNumber < 0 {
+		return errors.New("--replace-invite requires --create-invite")
 	}
 	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *inviteGateway != "") {
 		return errors.New("invite route options require --create-invite")
@@ -571,7 +575,7 @@ func run() error {
 		if !isCompactWorldID(world.WorldID) {
 			return errors.New("invite world manifest must use an 8-byte persistent WorldID; assign one in world-source.json and rebuild the manifest")
 		}
-		code, inviteErr := createWorldInviteWithRoute(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*listenPort), localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now)
+		code, inviteErr := createWorldInviteWithRouteReplacing(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*listenPort), localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now, *replaceInvite)
 		if inviteErr != nil {
 			return inviteErr
 		}

@@ -48,6 +48,13 @@ revocation state, and optional bound account identity. The resolver looks up
 the persistent WorldID and returns current signed provider records; it does
 not redeem tickets or carry world data.
 
+To issue a fresh URL for a player whose old unclaimed bearer link was lost or
+needs replacement, add `--replace-invite` to the same `--create-invite`
+command. `worldd` revokes active unclaimed links for that player atomically
+with the new ticket; already claimed invites and other players' links remain
+unchanged. Share the newly printed URL because the old unclaimed link will no
+longer work.
+
 For a known invitee, an owner can pre-register one or more provider identifiers
 for a world-local player, then share an identity-required route from **Share
 world invite**. For example:
