@@ -1735,3 +1735,9 @@ HTTP 200. The existing invite-store hash was unchanged during deployment. A
 separate 24-hour test invite was then created for the next unused player with
 the signed `172.22.0.0/16` locator and public Tailscale gateway; its bearer URL
 is not recorded here. Flip7's Modest Henry route result is still pending.
+
+At 2026-12-29 16:25 UTC, Pi3's route to the current invite locator selected its
+ElseMesh ZeroTier interface. From Pi3, the private worldd health endpoint and
+the public Tailscale Funnel health endpoint both returned HTTP 200. This is a
+host-level route and reachability check only; it does not redeem the invite or
+verify the browser's selected transport.
