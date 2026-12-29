@@ -1780,3 +1780,8 @@ regression test confirms that `GET /v1/nodes` is not mounted and `/healthz`
 returns only service status. The suite also covers exact-WorldID provider
 lookup and signed announcement validation. This is source-level coverage;
 `directoryd` is optional and was not deployed or probed publicly in this check.
+
+At 2026-12-29 17:34 UTC, the Cloudflare resolver test suite passed from the
+external build tree at submodule revision `be9ac94`. Its new regression
+assertion confirms that `GET /v1/nodes` returns 404 rather than a global
+provider/world listing. No Worker deployment was performed for this test.
