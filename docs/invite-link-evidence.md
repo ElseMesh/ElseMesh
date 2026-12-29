@@ -1287,3 +1287,11 @@ persistence. A built `worldd` binary also processed a synthetic two-identifier
 stdin batch; the resulting `invites.json` had mode `0600`, contained both
 world-scoped hashes, and contained neither raw value. This verifies the CLI
 path with synthetic inputs, not an owner UI or live provider sign-in.
+
+At 2026-12-29 02:04 UTC, `go test ./worldd ./accountd -count=1` passed from the
+external build tree after syncing the committed source. This reruns both
+server suites, including the invite, account-provider, role, gateway, and
+network integration coverage. It does not verify a live provider sign-in or a
+Flip7 session. The current Flip7 direct-ZeroTier graphics check remains
+unverified because neither ADB nor the configured SSH path could reach the
+device from this host.
