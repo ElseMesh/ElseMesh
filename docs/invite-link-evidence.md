@@ -1427,3 +1427,9 @@ while syncing an authorized cache. The passing runs covered peer delivery,
 integrity rejection and fallback, hybrid CDN fallback, peer failure fallback,
 visitor seeding, and WSS invite/resolver/asset flow. These are same-host fixture
 checks; live Flip7 admission and rendering remain unverified.
+
+On 2026-12-29, Pi3 fetched the signed node record through the public Funnel and
+then received HTTP 200 from its advertised private ZeroTier worldd health
+endpoint. This is host-level connectivity evidence only. No invite ticket was
+used from Pi3, and this does not verify browser admission, asset delivery, or
+graphics.
