@@ -1589,3 +1589,15 @@ invalid-region error. This was the deployed browser bundle before the source
 policy fix. It did not prove successful admission or scene loading; it exposed
 that the region request still required direct WebRTC even when the owner had
 approved public `world-data` delivery.
+
+At 2026-12-29 10:11 UTC, a live Node 22 `WorldConnector` probe used a
+short-lived invite against the running worldd and its public Tailscale Funnel
+gateway. The client verified the signed manifest, completed invite admission,
+received a session content capability, and requested the region catalog for
+the regions selected by worldd. Diagnostics reported route `invite-gateway`,
+transport `websocket`, and policy `world-data`; the selected catalog returned
+HTTP 200 with 2,775 response bytes. The probe closed its presence session and
+did not record the invite URL or selected region IDs. This was run on the same
+host as worldd, so it verifies the source client and live WSS gateway path but
+not a client on a separate internet connection. It did not test dynamic cell
+payloads, static assets, CDN delivery, Flip7, or rendered content.
