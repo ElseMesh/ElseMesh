@@ -126,8 +126,9 @@ try {
 	const owner = startDaemon( binary, ownerArgs );
 	const daemonReadinessTimeout = zeroTierRemoteHost ? 90000 : 30000;
 	await waitForHTTP( `http://127.0.0.1:${ownerHTTPPort}/healthz`, owner, daemonReadinessTimeout );
-	const makeInvite = ( playerNumber, { gateway = '', privateIPv4 = '172.22.0.1' } = {} ) => {
-		const args = [ '--data', ownerData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ), '--create-invite', String( playerNumber ), '--invite-private-ipv4', privateIPv4 ];
+	const makeInvite = ( playerNumber, { gateway = secureGateway.url, privateIPv4 = '' } = {} ) => {
+		const args = [ '--data', ownerData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ), '--create-invite', String( playerNumber ) ];
+		if ( privateIPv4 ) args.push( '--invite-private-ipv4', privateIPv4 );
 		if ( gateway ) args.push( '--invite-gateway', gateway );
 		const created = spawnSync( binary, args, { encoding: 'utf8', timeout: 30000 } );
 		assert.equal( created.status, 0, `worldd invite creation failed: ${created.stderr}` );
@@ -140,7 +141,7 @@ try {
 	const historyReloadResult = await runPeerAssetBrowserClient( historyBrowserURL.href, tempRoot );
 	assert.equal( historyReloadResult.status, 'passed', `browser invite ticket did not survive a sanitized page reload: ${historyReloadResult.text}` );
 	assert.equal( historyReloadResult.sameTicket, true, 'browser reload restores the exact original ticket' );
-	assert.equal( historyReloadResult.samePrivateLocator, true, 'browser reload restores the ticket-embedded ZeroTier locator' );
+	assert.equal( historyReloadResult.samePrivateLocator, true, 'browser reload preserves the ticket locator, including its deliberate absence in a no-ZeroTier build' );
 	assert.equal( historyReloadResult.ticketAbsentFromURL, true, 'the bearer ticket remains out of the visible URL after reload' );
 	assert.equal( historyReloadResult.clearedAfterPortalState, true, 'clearing history state removes the prior invite route' );
 	console.log( 'ok   Chromium restored the invite ticket after reload without putting it back in the URL' );
@@ -150,9 +151,13 @@ try {
 		const ownerNode = await nodeResponse.json();
 		assert.equal( ownerNode.payload.nodeId, ownerPeerID );
 		assert.equal( ownerNode.payload.gateway, livePublicGateway );
-		assert.match( ownerNode.payload.zeroTierNodeId || '', /^[0-9a-f]{10}$/ );
-		assert.equal( ownerNode.payload.zeroTierNetworkId, 'e3918db4832a3056' );
-		const liveInvite = makeInvite( 4, { privateIPv4: new URL( ownerNode.payload.zeroTierGateway || 'http://172.22.0.1:80' ).hostname } );
+		const liveInvite = ownerNode.payload.zeroTierNodeId
+			? makeInvite( 4, { privateIPv4: new URL( ownerNode.payload.zeroTierGateway ).hostname } )
+			: makeInvite( 4 );
+		if ( ownerNode.payload.zeroTierNodeId ) {
+			assert.match( ownerNode.payload.zeroTierNodeId, /^[0-9a-f]{10}$/ );
+			assert.equal( ownerNode.payload.zeroTierNetworkId, 'e3918db4832a3056' );
+		} else assert.equal( ownerNode.payload.zeroTierNetworkId || '', '', 'no-ZeroTier worldd advertises no overlay network' );
 		const liveResult = await runWorkerDiscoveryClient( {
 			worldID, ownerPeerID, cachePeerID: ownerPeerID, zeroTierNodeID: ownerNode.payload.zeroTierNodeId,
 			zeroTierGateway: ownerNode.payload.zeroTierGateway || '', zeroTierNodeRecord: ownerNode,
@@ -418,7 +423,9 @@ try {
 				zeroTierNetworkID: resolverNode.payload.zeroTierNetworkId, directory: resolverServer.url, assetID, assetSource, certPath,
 			}
 			: { worldID, ownerPeerID, cachePeerID: ownerPeerID, directory: resolverServer.url, assetID, assetSource, certPath };
-		workerOptions.inviteURL = makeInvite( liveDirectoryURL ? 5 : 4 );
+		const resolverInvite = new URL( makeInvite( liveDirectoryURL ? 5 : 4 ) );
+		resolverInvite.searchParams.delete( 'gateway' );
+		workerOptions.inviteURL = resolverInvite.href;
 		const result = await runWorkerDiscoveryClient( workerOptions );
 		assert.ok( result.ok, `resolver-discovered WSS connector failed: ${result.error || 'unknown error'}\nworldd owner log:\n${owner.output}` );
 		assert.equal( result.nodeId, ownerPeerID, 'resolver lookup connects directly to the invited world owner' );

@@ -5,6 +5,7 @@ package main
 import "errors"
 
 const defaultZeroTierNetworkID = ""
+const embeddedZeroTierAvailable = false
 const daemonName = "worldd"
 
 func startZeroTier(string, string, []string, uint16) (zeroTierRuntime, error) {

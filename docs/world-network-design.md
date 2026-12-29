@@ -910,10 +910,12 @@ available in shared client configuration, a private route needs only the two
 host octets (16 bits) and the `worldd` TCP port (16 bits). An invite must never
 contain the ZeroTier network ID, including inside an embedded signed node
 record. The browser gets the shared network ID from ElseMesh configuration.
-Every invite includes the compact private IPv4-plus-port locator so a device
-already on the shared network tries `worldd` before any resolver request.
-Resolver metadata remains useful for portal and bare-WorldID routes, not as a
-prerequisite for invited ZeroTier access.
+Invites from the default build include the compact private IPv4-plus-port
+locator so a device already on the shared network tries `worldd` before any
+resolver request. A `--without-zerotier` build omits the locator and requires a
+public gateway for bearer invites; its browser skips the unavailable ZeroTier
+attempt. Resolver metadata remains useful for portal and bare-WorldID routes,
+not as a prerequisite for invited ZeroTier access.
 
 The same invite must continue to work for a browser outside ZeroTier. For that
 fallback, the ticket carries the world's persistent 8-byte WorldID, which the

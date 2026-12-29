@@ -65,16 +65,38 @@ func TestWorldInviteTicketWireFormat(t *testing.T) {
 	if err != nil || decoded != ticket {
 		t.Fatalf("round-trip ticket %+v, %v; want %+v", decoded, err, ticket)
 	}
-	missingLocator := ticket
-	missingLocator.PrivateIPv4 = ""
-	missingLocator.Port = 0
-	if _, err := encodeWorldInviteTicket(missingLocator); err == nil {
-		t.Fatal("bearer invite without a direct ZeroTier locator was accepted")
+	noZeroTierLocator := ticket
+	noZeroTierLocator.PrivateIPv4 = ""
+	noZeroTierLocator.Port = 0
+	noZeroTierCode, err := encodeWorldInviteTicket(noZeroTierLocator)
+	if err != nil {
+		t.Fatalf("encode public-gateway-only invite ticket: %v", err)
+	}
+	if decoded, err := decodeWorldInviteTicket(noZeroTierCode); err != nil || decoded != noZeroTierLocator {
+		t.Fatalf("public-gateway-only invite round-trip = %+v, %v; want %+v", decoded, err, noZeroTierLocator)
 	}
 	for _, invalid := range []string{code + "=", code[:len(code)-1], "x" + code[1:]} {
 		if _, err := decodeWorldInviteTicket(invalid); err == nil {
 			t.Errorf("invalid ticket %q was accepted", invalid)
 		}
+	}
+}
+
+func TestInviteTransportDependsOnBuildOption(t *testing.T) {
+	if err := validateInviteTransport(true, testInvitePrivateIPv4, int(testInvitePrivatePort), ""); err != nil {
+		t.Fatalf("default build rejected the required direct locator: %v", err)
+	}
+	if err := validateInviteTransport(true, "", int(testInvitePrivatePort), "https://world.example"); err == nil {
+		t.Fatal("default build accepted an invite without its direct ZeroTier locator")
+	}
+	if err := validateInviteTransport(false, "", 0, "https://world.example"); err != nil {
+		t.Fatalf("no-ZeroTier build rejected a public gateway invite: %v", err)
+	}
+	if err := validateInviteTransport(false, testInvitePrivateIPv4, int(testInvitePrivatePort), "https://world.example"); err == nil {
+		t.Fatal("no-ZeroTier build accepted a ZeroTier locator it cannot provide")
+	}
+	if err := validateInviteTransport(false, "", 0, ""); err == nil {
+		t.Fatal("no-ZeroTier build accepted an invite with no public gateway")
 	}
 }
 

@@ -225,8 +225,10 @@ server-side invite record. The player number is not authority by itself.
 
 The compact-ticket redesign is **85% done**: `worldd --new-world-id` creates
 the chosen fixed-width ID, and `i3-` bearer tickets encode that ID, the
-required private locator, player number, owner pin, and bearer secret. Browser
-parsing tries the private route first and retains public gateway and WorldID
+private locator when ZeroTier is included, player number, owner pin, and bearer
+secret. A no-ZeroTier build encodes four zero locator bytes and requires a
+public gateway for bearer invites. Browser parsing tries a present private
+route first and retains public gateway and WorldID
 resolver fallback.
 The local `directoryd` now accepts route records for invite-only worlds and returns
 only signed provider records from WorldID lookup. A world registers this route
@@ -242,7 +244,8 @@ public route; this test embedded the gateway directly and did not exercise
 resolver fallback or the private locator. The fixed WorldID is 8
 random bytes, rendered as
 `elsemesh:` plus 16 lowercase hex digits. The 47-byte bearer payload has a
-one-byte mode, 8-byte WorldID, 4-byte required private locator, 2-byte player
+one-byte mode, 8-byte WorldID, 4-byte locator field (all zero when absent),
+2-byte player
 number, 16-byte owner PeerID fingerprint, and 16-byte random secret. It
 encodes to 63 base64url characters plus the `i3-` prefix. The private locator
 stores the two host octets of `172.22.0.0/16` and the `worldd` TCP port. The
@@ -595,23 +598,27 @@ the browser receives only the current selected IDs and their importance.
 Direct browser access to a ZeroTier IP requires the browser's device to be a
 member of that ZeroTier network. A regular web page does not join ZeroTier
 merely by receiving an address; it uses the device's existing OS route.
-Every invite carries a private provider route and the client tries it before
-any public provider or resolver/directory route. It does not
+Invites from the default build carry a private provider route and the client
+tries it before any public provider or resolver/directory route. A build made
+with `--without-zerotier` instead creates public-gateway-only invites and the
+client skips the absent private route. It does not
 show ZeroTier onboarding before attempting that route. The UI offers ZeroTier help when the
 rendezvous answers but direct WebRTC fails, or when the public WebSocket path
 cannot be established after the invite or resolver supplied a signed private
 ZeroTier gateway. It does
 not infer that the browser is generally offline: DNS, a captive portal, a down
 host, or a blocked endpoint can look similar. A bearer or registered-player
-invite already carries its private gateway address, so resolver availability
+default-build invite already carries its private gateway address, so resolver availability
 does not affect the first ZeroTier attempt. For a portal or bare WorldID route
 without an invite locator, an unreachable resolver may leave the browser
 without a private gateway to offer.
 
 Joining the overlay can help when the visitor can join the shared network and
-the invited world's private gateway is reachable. Every invite carries that
-address and port directly, so the first connection attempt does not depend on
-the HTTPS resolver. If the private route is unreachable or Local Network
+the invited world's private gateway is reachable. Default-build invites carry
+that address and port directly, so the first connection attempt does not
+depend on the HTTPS resolver. A worldd built without ZeroTier requires a
+public HTTPS/WSS gateway and creates invites without a private locator. If a
+private route is unreachable or Local Network
 Access is denied, the client continues to its public gateway, WebRTC, and
 resolver/directory providers. ZeroTier onboarding alone cannot
 repair a stale or incorrect locator; world owners must use the current stable

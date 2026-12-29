@@ -31,7 +31,7 @@
 				const sameTicket = restored.inviteTicket.ticketCode === expected.ticketCode;
 				const samePrivateLocator = restored.zeroTierGateway === expected.zeroTierGateway;
 				if ( ! sameTicket ) throw new Error( 'reloaded invite did not restore the original ticket' );
-				if ( ! samePrivateLocator ) throw new Error( 'reloaded invite did not restore the original ZeroTier locator' );
+				if ( ! samePrivateLocator ) throw new Error( 'reloaded invite did not restore the original locator state' );
 				const ticketAbsentFromURL = ! location.hash && ! new URLSearchParams( location.search ).has( 'invite' );
 				if ( ! ticketAbsentFromURL ) throw new Error( 'bearer ticket reappeared in the visible URL' );
 				history.replaceState( null, '', location.href );

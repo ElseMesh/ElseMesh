@@ -195,8 +195,8 @@ export class AppUI {
 					}
 				} catch {}
 			}
-			if ( ! validZeroTierGateway( privateGateway ) ) {
-				ui.toast( 'This world has no active ZeroTier gateway, so it cannot create an invite yet.', 3800 );
+			if ( ! validZeroTierGateway( privateGateway ) && ! inviteGateway && ! inviteProviders.length && ! connector.directory ) {
+				ui.toast( 'This world has no reachable gateway or resolver for an invite.', 3800 );
 				return;
 			}
 			const url = createWorldInviteURL( {

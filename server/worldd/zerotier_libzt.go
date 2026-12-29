@@ -82,6 +82,7 @@ import (
 )
 
 const defaultZeroTierNetworkID = "e3918db4832a3056"
+const embeddedZeroTierAvailable = true
 const daemonName = "worldd"
 const ztSocketCallTimeout = 10 * time.Millisecond
 

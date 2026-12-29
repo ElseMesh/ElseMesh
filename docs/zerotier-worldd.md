@@ -228,7 +228,10 @@ ZeroTier will not be used can exclude it with
 `tools/build-server.sh --without-zerotier`; that build omits the bundled
 `libzt.so` and defaults to no ZeroTier membership. This choice affects the
 binary's capabilities, while `--zerotier-network=` only disables membership
-for a run of the default binary.
+for a run of the default binary. The no-ZeroTier binary cannot mint a real
+`172.22.0.0/16` locator. Its invite command requires `--invite-gateway` and
+creates a ticket or identity route that starts on that public gateway or a
+configured resolver.
 
 The former CGO-free build used a host-managed ZeroTier interface. That
 separate build target was removed so identity, hosting, and optional ZeroTier

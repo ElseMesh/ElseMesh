@@ -82,6 +82,7 @@ function worldIDBytes( worldId ) {
 
 function privateLocatorBytes( privateIPv4 = '', port = 0 ) {
 	const bytes = new Uint8Array( WORLD_INVITE_PRIVATE_LOCATOR_BYTES );
+	if ( privateIPv4 === '' && port === 0 ) return bytes;
 	if ( typeof privateIPv4 !== 'string' || ! Number.isInteger( port ) || port < 1 || port > 65535 ) throw new Error( 'Invite private IPv4 and port must be provided together' );
 	const match = /^172\.22\.(\d{1,3})\.(\d{1,3})$/.exec( privateIPv4 );
 	if ( ! match ) throw new Error( 'Invite private IPv4 must be in 172.22.0.0/16' );
@@ -118,9 +119,10 @@ export function decodeWorldInviteTicket( code ) {
 	const playerNumber = payload[ 13 ] * 256 + payload[ 14 ];
 	if ( playerNumber === 0 ) throw new Error( 'Invite ticket player number is invalid' );
 	const locator = payload.slice( 9, 13 );
-	const privateIPv4 = `172.22.${ locator[ 0 ] }.${ locator[ 1 ] }`;
-	const port = locator[ 2 ] * 256 + locator[ 3 ];
-	if ( locator[ 0 ] === 0 && locator[ 1 ] === 0 || locator[ 0 ] === 255 && locator[ 1 ] === 255 || port === 0 ) throw new Error( 'Invite private locator is invalid' );
+	const hasLocator = locator.some( byte => byte !== 0 );
+	const privateIPv4 = hasLocator ? `172.22.${ locator[ 0 ] }.${ locator[ 1 ] }` : '';
+	const port = hasLocator ? locator[ 2 ] * 256 + locator[ 3 ] : 0;
+	if ( hasLocator && ( locator[ 0 ] === 0 && locator[ 1 ] === 0 || locator[ 0 ] === 255 && locator[ 1 ] === 255 || port === 0 ) ) throw new Error( 'Invite private locator is invalid' );
 	const ticket = {
 		worldId: `elsemesh:${ [ ...payload.slice( 1, 9 ) ].map( byte => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' ) }`,
 		privateIPv4, port, playerNumber,
@@ -141,7 +143,9 @@ export async function worldInviteOwnerMatches( ticket, peerId ) {
 export function encodeWorldInviteRoute( params ) {
 	const route = params instanceof URLSearchParams ? params : new URLSearchParams( params );
 	for ( const key of route.keys() ) if ( ! ROUTE_KEY_SET.has( key ) ) throw new Error( `Invite route contains unsupported field: ${key}` );
-	if ( route.getAll( 'privateGateway' ).length !== 1 || ! isPrivateGateway( route.get( 'privateGateway' ) ) ) throw new Error( 'Invite route requires one valid private ZeroTier gateway' );
+	const privateGateways = route.getAll( 'privateGateway' );
+	if ( privateGateways.length > 1 || privateGateways.length === 1 && ! isPrivateGateway( privateGateways[ 0 ] ) ) throw new Error( 'Invite route contains an invalid private ZeroTier gateway' );
+	if ( privateGateways.length === 0 && route.getAll( 'gateway' ).length === 0 && ! route.has( 'directory' ) ) throw new Error( 'Invite route needs a private locator, public gateway, or resolver' );
 	if ( route.toString().length > MAX_ROUTE_PAYLOAD_CHARS ) throw new Error( 'Invite route data is too large' );
 	return encodeBase64URL( route.toString() );
 }
@@ -149,7 +153,8 @@ export function encodeWorldInviteRoute( params ) {
 export function decodeWorldInviteRoute( code ) {
 	const route = new URLSearchParams( decodeBase64URL( code ) );
 	for ( const key of route.keys() ) if ( ! ROUTE_KEY_SET.has( key ) ) throw new Error( `Invite route contains unsupported field: ${key}` );
-	if ( route.getAll( 'privateGateway' ).length !== 1 || ! isPrivateGateway( route.get( 'privateGateway' ) ) ) throw new Error( 'Invite route requires one valid private ZeroTier gateway' );
+	const privateGateways = route.getAll( 'privateGateway' );
+	if ( privateGateways.length > 1 || privateGateways.length === 1 && ! isPrivateGateway( privateGateways[ 0 ] ) ) throw new Error( 'Invite route contains an invalid private ZeroTier gateway' );
 	for ( const key of [ 'worldId', 'directory', 'identityRequired', 'ownerNodeId' ] ) {
 		if ( route.getAll( key ).length > 1 ) throw new Error( `Invite route contains duplicate ${key}` );
 	}
@@ -159,6 +164,7 @@ export function decodeWorldInviteRoute( code ) {
 	const gateways = route.getAll( 'gateway' );
 	if ( nodeIds.length !== gateways.length && ! ( nodeIds.length === 0 && gateways.length === 1 ) ) throw new Error( 'Invite provider IDs and gateways must be paired' );
 	if ( ! route.has( 'worldId' ) ) throw new Error( 'Invite route does not identify a world' );
+	if ( privateGateways.length === 0 && gateways.length === 0 && ! route.has( 'directory' ) ) throw new Error( 'Invite route needs a private locator, public gateway, or resolver' );
 	return route;
 }
 

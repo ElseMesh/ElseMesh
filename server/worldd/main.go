@@ -250,7 +250,7 @@ func run() error {
 	inviteExpiresIn := flag.Duration("invite-expires-in", 0, "optional bearer lifetime for --create-invite (default: no expiry; maximum 24 hours)")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
 	inviteGateway := flag.String("invite-gateway", "", "optional public HTTPS/WSS gateway origin to embed alongside the bearer ticket")
-	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "required 172.22.0.0/16 ZeroTier gateway address encoded in a new invite; port comes from --p2p-port")
+	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "172.22.0.0/16 locator required by the default ZeroTier build; omitted by a no-ZeroTier build")
 	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
 	registerProviderIdentifier := flag.String("register-provider-identifier", "", "pre-register a verified provider identifier type such as google/email for --visitor-player-number; read its value from stdin")
 	registerProviderIdentifiers := flag.Bool("register-provider-identifiers", false, "atomically pre-register a JSON array of provider identifiers for --visitor-player-number; read JSON from stdin")
@@ -371,8 +371,8 @@ func run() error {
 		if *createInviteNumber == 0 || *createInviteNumber > 0xffff || *inviteExpiresIn < 0 || *inviteExpiresIn > worldInviteMaxLifetime {
 			return errors.New("--create-invite requires a player number from 1 to 65535 and --invite-expires-in from 0 (no expiry) to 24 hours")
 		}
-		if *invitePrivateIPv4 == "" || *listenPort < 1 || *listenPort > 0xffff {
-			return errors.New("--create-invite requires --invite-private-ipv4 and the running world's nonzero --p2p-port so every invite has a direct ZeroTier locator")
+		if err := validateInviteTransport(embeddedZeroTierAvailable, *invitePrivateIPv4, *listenPort, *inviteGateway); err != nil {
+			return err
 		}
 		if *invitePrivateIPv4 != "" {
 			address := net.ParseIP(*invitePrivateIPv4).To4()
@@ -580,7 +580,11 @@ func run() error {
 		if *inviteExpiresIn > 0 {
 			expiresAt = now.Add(*inviteExpiresIn)
 		}
-		code, inviteErr := createWorldInviteWithRouteReplacing(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*listenPort), localID.String(), uint16(*createInviteNumber), expiresAt, now, *replaceInvite)
+		invitePort := uint16(0)
+		if embeddedZeroTierAvailable {
+			invitePort = uint16(*listenPort)
+		}
+		code, inviteErr := createWorldInviteWithRouteReplacing(*dataDir, world.WorldID, *invitePrivateIPv4, invitePort, localID.String(), uint16(*createInviteNumber), expiresAt, now, *replaceInvite)
 		if inviteErr != nil {
 			return inviteErr
 		}

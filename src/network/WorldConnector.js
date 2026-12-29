@@ -173,11 +173,11 @@ export function worldLinkFromLocation( location = globalThis.location, historySt
 	invariant( ! params.has( 'identityRequired' ) || identityRequired, 'Invite identity requirement is invalid' );
 	const privateGateway = params.get( 'privateGateway' ) || '';
 	invariant( ! privateGateway || validZeroTierGateway( privateGateway ), 'Invite contains an invalid private ZeroTier gateway' );
-	invariant( ! identityRequired || privateGateway, 'Identity-bound invites require a direct ZeroTier gateway locator' );
 	if ( ! worldId ) return null;
 	const nodeIds = params.getAll( 'nodeId' );
 	const gateways = params.getAll( 'gateway' );
 	invariant( nodeIds.length === gateways.length || ( nodeIds.length === 0 && gateways.length === 1 ), 'Invite provider IDs and gateways must be paired' );
+	invariant( ! identityRequired || privateGateway || gateways.length || params.get( 'directory' ) || globalThis.ELSEMESH_CONFIG?.worldResolver, 'Identity-bound invites need a private locator, public gateway, or configured resolver' );
 	return {
 		worldId: worldId || '',
 		zeroTierNodeId: '',
@@ -208,6 +208,7 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 		invariant( ! worldId || worldId === ticket.worldId, 'Invite ticket WorldID does not match the requested route' );
 		const configuredDirectory = globalThis.ELSEMESH_CONFIG?.worldResolver || '';
 		invariant( ! inviteGateway || validSecureGateway( inviteGateway ), 'Compact invite gateway must be a secure HTTPS/WSS origin' );
+		invariant( ticket.privateIPv4 || inviteGateway || configuredDirectory, 'An invite without a ZeroTier locator requires a public gateway or configured resolver' );
 		invariant( inviteGateway || configuredDirectory && validSecureOrigin( configuredDirectory ) && ( ! directory || directory === configuredDirectory ), 'Compact invite tickets need a public gateway or the configured HTTPS Worker resolver' );
 		url.hash = new URLSearchParams( [ [ 'invite', encodeWorldInviteTicket( ticket ) ] ] ).toString();
 		if ( inviteGateway ) url.searchParams.set( 'gateway', new URL( inviteGateway ).origin );
@@ -215,15 +216,16 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 		return url.href;
 	}
 	invariant( isWorldID( worldId ), 'A valid worldId is required for an invite' );
-	invariant( validZeroTierGateway( privateGateway ), 'Every invite requires a valid direct ZeroTier gateway locator' );
+	invariant( ! privateGateway || validZeroTierGateway( privateGateway ), 'Invite contains an invalid direct ZeroTier gateway locator' );
 	const pinnedOwnerNodeId = ownerNodeId || nodeId || '';
 	if ( pinnedOwnerNodeId ) invariant( /^[A-Za-z0-9]{20,256}$/.test( pinnedOwnerNodeId ), 'Invite owner PeerID is invalid' );
 	url.searchParams.set( 'worldId', worldId );
 	const candidates = providers.length ? providers : nodeId && gateway ? [ { nodeId, gateway } ] : [];
+	const configuredDirectory = directory || globalThis.ELSEMESH_CONFIG?.worldResolver || '';
+	invariant( privateGateway || candidates.length || gateway || configuredDirectory, 'An invite needs a private locator, public gateway, or configured resolver' );
 	invariant( candidates.length <= 8, 'Invite contains too many gateway candidates' );
 	url.searchParams.delete( 'nodeId' );
 	url.searchParams.delete( 'gateway' );
-	const configuredDirectory = directory || globalThis.ELSEMESH_CONFIG?.worldResolver || '';
 	for ( const provider of candidates ) {
 		invariant( /^[A-Za-z0-9]{20,256}$/.test( provider.nodeId || '' ), 'Invalid invite node PeerID' );
 		invariant( validSecureGateway( provider.gateway ), 'Invite gateway must be a secure HTTPS/WSS origin' );
@@ -235,7 +237,8 @@ export function createWorldInviteURL( { pageURL = globalThis.location?.href, wor
 		invariant( validSecureGateway( gateway ), 'Invite gateway must be a secure HTTPS/WSS origin' );
 		url.searchParams.set( 'gateway', gateway );
 	}
-	url.searchParams.set( 'privateGateway', new URL( privateGateway ).origin );
+	if ( privateGateway ) url.searchParams.set( 'privateGateway', new URL( privateGateway ).origin );
+	else url.searchParams.delete( 'privateGateway' );
 	const configuredResolver = globalThis.ELSEMESH_CONFIG?.worldResolver || '';
 	if ( directory && directory !== configuredResolver ) {
 		invariant( validSecureOrigin( directory ), 'Invite directory must be an HTTPS origin' );

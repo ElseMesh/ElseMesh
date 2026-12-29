@@ -67,6 +67,19 @@ type worldInviteTicket struct {
 	Secret          string `json:"secret"`
 }
 
+func validateInviteTransport(embeddedZeroTier bool, privateIPv4 string, port int, publicGateway string) error {
+	if embeddedZeroTier {
+		if privateIPv4 == "" || port < 1 || port > 0xffff {
+			return errors.New("this worldd build requires --invite-private-ipv4 and a nonzero --p2p-port so every invite has a direct ZeroTier locator")
+		}
+		return nil
+	}
+	if privateIPv4 != "" || publicGateway == "" {
+		return errors.New("this worldd build omits ZeroTier; --create-invite requires --invite-gateway and does not accept a private ZeroTier locator")
+	}
+	return nil
+}
+
 type worldInviteRecord struct {
 	PlayerNumber uint16 `json:"playerNumber"`
 	CreatedAt    int64  `json:"createdAt"`
@@ -374,15 +387,20 @@ func encodeWorldInviteTicket(ticket worldInviteTicket) (string, error) {
 	if err != nil || len(secret) != worldInviteSecretBytes || base64.RawURLEncoding.EncodeToString(secret) != ticket.Secret {
 		return "", errors.New("invalid world invite secret")
 	}
-	address := net.ParseIP(ticket.PrivateIPv4).To4()
-	if address == nil || address[0] != 172 || address[1] != 22 || address[2] == 0 && address[3] == 0 || address[2] == 255 && address[3] == 255 || ticket.Port == 0 {
-		return "", errors.New("invalid private-address invite locator")
+	var address net.IP
+	if ticket.PrivateIPv4 != "" || ticket.Port != 0 {
+		address = net.ParseIP(ticket.PrivateIPv4).To4()
+		if address == nil || address[0] != 172 || address[1] != 22 || address[2] == 0 && address[3] == 0 || address[2] == 255 && address[3] == 255 || ticket.Port == 0 {
+			return "", errors.New("invalid private-address invite locator")
+		}
 	}
 	payload := make([]byte, worldInviteTicketBytes)
 	payload[0] = 1 // bearer ticket mode
 	copy(payload[1:9], worldID)
-	copy(payload[9:11], address[2:4])
-	binary.BigEndian.PutUint16(payload[11:13], ticket.Port)
+	if address != nil {
+		copy(payload[9:11], address[2:4])
+		binary.BigEndian.PutUint16(payload[11:13], ticket.Port)
+	}
 	binary.BigEndian.PutUint16(payload[13:15], ticket.PlayerNumber)
 	copy(payload[15:31], ownerHash)
 	copy(payload[31:47], secret)
@@ -399,16 +417,20 @@ func decodeWorldInviteTicket(code string) (worldInviteTicket, error) {
 	}
 	worldID := "elsemesh:" + hex.EncodeToString(payload[1:9])
 	port := binary.BigEndian.Uint16(payload[11:13])
-	if port == 0 || payload[9] == 0 && payload[10] == 0 || payload[9] == 255 && payload[10] == 255 {
+	hasLocator := payload[9] != 0 || payload[10] != 0 || port != 0
+	if hasLocator && (port == 0 || payload[9] == 0 && payload[10] == 0 || payload[9] == 255 && payload[10] == 255) {
 		return worldInviteTicket{}, errors.New("invalid world invite private locator")
 	}
 	ticket := worldInviteTicket{
 		WorldID:         worldID,
-		PrivateIPv4:     net.IPv4(172, 22, payload[9], payload[10]).String(),
+		PrivateIPv4:     "",
 		Port:            port,
 		PlayerNumber:    binary.BigEndian.Uint16(payload[13:15]),
 		OwnerPeerIDHash: base64.RawURLEncoding.EncodeToString(payload[15:31]),
 		Secret:          base64.RawURLEncoding.EncodeToString(payload[31:47]),
+	}
+	if hasLocator {
+		ticket.PrivateIPv4 = net.IPv4(172, 22, payload[9], payload[10]).String()
 	}
 	if ticket.PlayerNumber == 0 {
 		return worldInviteTicket{}, errors.New("invalid world invite player number")

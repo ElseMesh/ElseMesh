@@ -63,7 +63,7 @@ function normalizedWorldURL( { pageURL, worldId, nodeId = '', gateway = '', prov
 	if ( ! candidates.length && nodeId ) throw new Error( 'Invite provider ID and gateway must be supplied together' );
 	if ( ! candidates.length && gateway && ! validGateway( gateway, page ) ) throw new Error( 'Invite contains an invalid or insecure gateway' );
 	if ( privateGateway && ! validPrivateGateway( privateGateway ) ) throw new Error( 'Invite contains an invalid private ZeroTier gateway' );
-	if ( identityRequired && ! privateGateway ) throw new Error( 'Identity-bound invites require a direct ZeroTier gateway locator' );
+	if ( identityRequired && ! privateGateway && ! candidates.length && ! gateway && ! directory ) throw new Error( 'Identity-bound invites need a private locator, public gateway, or configured resolver' );
 	if ( directory ) {
 		const directoryURL = new URL( directory );
 		if ( directoryURL.protocol !== 'https:' || directoryURL.username || directoryURL.password || ! [ '', '/' ].includes( directoryURL.pathname ) || directoryURL.search || directoryURL.hash ) throw new Error( 'Invite contains an invalid directory URL' );

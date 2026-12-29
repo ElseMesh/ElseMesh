@@ -50,9 +50,9 @@ https://elsemesh.org/?worldId=elsemesh%3Amy-island
   &nodeId=<cache-libp2p-peer-id>&gateway=https%3A%2F%2Fcache-gateway.example
 ```
 
-This is one URL; line breaks above are for readability. Every invite carries
-the direct ZeroTier IPv4-plus-port locator. The client always attempts that
-route first with a short bounded timeout, before any public gateway or
+This is one URL; line breaks above are for readability. Invites from the
+default build carry the direct ZeroTier IPv4-plus-port locator. The client
+always attempts that route first with a short bounded timeout, before any public gateway or
 resolver/directory request. If the direct route fails or browser permission is
 denied, it tries an explicit HTTPS/WSS gateway, signed provider routes and
 WebRTC rendezvous as available; it then uses `worldResolver` to find current
