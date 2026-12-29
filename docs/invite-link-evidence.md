@@ -1329,3 +1329,11 @@ redeeming it. Its WorldID, private IPv4-plus-port locator, and public gateway
 matched the live node record, and the player number was 1. The bearer remained
 in the URL fragment. This validates the generated link metadata, not client
 transport selection or world rendering.
+
+At 2026-12-29 03:15 UTC, `npm run test:world-gateway` passed from the synced
+external build tree with host networking. Headless Chromium verified
+cache-peer WebRTC delivery, tampered-chunk rejection, fallback after failed
+negotiation and connection closure, no-peer fallback, opt-in browser seeding,
+and WSS invite/resolver/asset flow against test fixtures. It does not redeem
+the player-1 URL created above or measure transfer across independent networks
+or on Flip7.
