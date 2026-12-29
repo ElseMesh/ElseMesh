@@ -1278,3 +1278,12 @@ checks that the profile request is skipped without `user_link` and that a
 mismatched profile ID contributes no URL. The existing public-profile-only
 session test verifies that no Facebook URL hash is returned without the
 permission. This does not grant or test `user_link` in the production Meta app.
+
+At 2026-12-29 01:48 UTC, the full `go test ./worldd -count=1` suite passed
+after adding atomic batch registration for up to 16 provider identifiers.
+The focused registration tests verify strict bounded JSON input, normalization,
+duplicate rejection, all-or-nothing conflict handling, and hash-only
+persistence. A built `worldd` binary also processed a synthetic two-identifier
+stdin batch; the resulting `invites.json` had mode `0600`, contained both
+world-scoped hashes, and contained neither raw value. This verifies the CLI
+path with synthetic inputs, not an owner UI or live provider sign-in.
