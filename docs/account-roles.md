@@ -106,13 +106,19 @@ for that exact fingerprint using the local owner key:
 ```
 
 The example timestamps are illustrative; the owner tool validates them against
-the current clock and the 90-day grant maximum. Pass this unsigned payload to
-`worldd --sign-role-grant <payload.json> --role-document-out <signed.json>`
-with the selected world's signed manifest and owner profile. Share the signed
-document with the administrator. The role state must also be freshly
-published; the player-management endpoint fails closed when it is missing or
-older than 15 minutes. Keep the owner private key on the world host and do not
-put it in the browser or a role-grant file.
+the current clock and the 90-day grant maximum. Save the unsigned payload as
+`player-manager.grant.json` and sign it with the selected world profile:
+
+```sh
+worldd --world-profile <profile> --manifest /path/to/world.json \
+  --sign-role-grant ./player-manager.grant.json \
+  --role-document-out ./player-manager.grant.signed.json
+```
+
+Share the signed document with the administrator. The role state must also be
+freshly published; the player-management endpoint fails closed when it is
+missing or older than 15 minutes. Keep the owner private key on the world host
+and do not put it in the browser or a role-grant file.
 
 ## Delegated proposal intake
 
