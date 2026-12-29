@@ -1766,3 +1766,10 @@ selected `wlan0`, not the ElseMesh ZeroTier interface. This confirms that
 Pi3's public-gateway requests use its ordinary internet route even while the
 host may also be connected to ZeroTier. It does not establish a client run
 with ZeroTier disabled or a browser invite session.
+
+At 2026-12-29 17:19 UTC, focused `worldd` tests passed for per-visitor region
+selection, provider descriptor filtering, and pre-admission content denial.
+The fixtures verify that responses expose only selected entry/nearby region
+IDs, omit provider-wide region scope and `candidateCount`, hide the map-graph
+inventory route, and reject content requests without admission. This is
+server-side fixture coverage; it does not verify a live browser response.
