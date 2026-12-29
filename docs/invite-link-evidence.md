@@ -1362,3 +1362,9 @@ locator's `/healthz` and the public Funnel `/healthz` both returned HTTP 200
 from Pi3 after the service update. This verifies host-level reachability of
 both routes from Pi3; it does not show Flip7's route choice or prove browser
 admission, asset delivery, or rendering.
+
+At 2026-12-29 03:42 UTC, the configured Flip7 SSH path again failed its
+network handshake, and host ADB had no attached device. The device's current
+ZeroTier membership, display, and browser session could not be inspected or
+changed from this host. This access failure does not establish that Flip7 is
+offline; the direct Flip7 invite and rendering gate remains open.
