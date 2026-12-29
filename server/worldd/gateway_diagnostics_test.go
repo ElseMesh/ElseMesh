@@ -32,6 +32,11 @@ func TestWorldRequestDiagnosticLineCorrelatesAndRedacts(t *testing.T) {
 	if strings.Contains(line, request.ContentCapability) {
 		t.Fatal("diagnostic line exposed an admission capability")
 	}
+	regionRequest := gatewayMessage{Type: "region.get", RequestID: request.RequestID, DiagnosticAssetID: request.AssetID}
+	regionLine := worldRequestDiagnosticLine("start", regionRequest, peerResponse{}, nil, 0)
+	if !strings.Contains(regionLine, "asset_id="+request.AssetID) {
+		t.Fatalf("dynamic-region trace lost its associated asset ID: %s", regionLine)
+	}
 
 	badID := worldRequestDiagnosticLine("start", gatewayMessage{Type: "asset.get", RequestID: "attacker\nsecret"}, peerResponse{}, nil, 0)
 	if strings.Contains(badID, "attacker") || strings.Contains(badID, "secret") || strings.Contains(badID, "\n") {

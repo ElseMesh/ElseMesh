@@ -1486,11 +1486,11 @@ export class WorldConnector {
 		return url;
 	}
 
-	async #request( message, { signal, directOnly = false } = {} ) {
+	async #request( message, { signal, directOnly = false, workId = null } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get', 'peer-assets.upload.grant.get', 'peer-assets.candidates.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-		const diagnosticRequestId = this.connectionDiagnostics.startRequest( { requestId, type: message.type, assetId: message.assetId, offset: message.offset, length: message.length } );
+		const diagnosticRequestId = this.connectionDiagnostics.startRequest( { requestId, type: message.type, assetId: message.assetId || message.diagnosticAssetId, offset: message.offset, length: message.length, workId } );
 		try {
 			const response = await this.#performRequest( message, { signal, directOnly, requestId } );
 			this.connectionDiagnostics.finishRequest( diagnosticRequestId, { response } );
@@ -1533,7 +1533,7 @@ export class WorldConnector {
 		return this.#requestSocket( socket, { ...message, requestId }, signal );
 	}
 
-	async requestRegionProvider( input, { method = 'GET', headers = {}, signal } = {} ) {
+	async requestRegionProvider( input, { method = 'GET', headers = {}, signal, diagnosticAssetId = null, diagnosticWork = null } = {} ) {
 		const url = new URL( input, globalThis.location?.href );
 		invariant( url.pathname.startsWith( '/v1/' ) && ! url.username && ! url.password && ! url.hash, 'Dynamic region request has an invalid provider route' );
 		invariant( [ 'GET', 'HEAD', 'POST', 'DELETE' ].includes( method ), 'Dynamic region request method is invalid' );
@@ -1547,10 +1547,12 @@ export class WorldConnector {
 			const requestHeaders = { ...regionHeaders };
 			if ( range !== undefined ) requestHeaders.Range = range;
 			try {
-				const reply = await this.#request( {
+				const request = {
 					type: 'region.get', regionMethod: method, regionPath: url.pathname,
 					regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
-				}, { signal, directOnly: this.gatewayDataPolicy === 'control-only' } );
+				};
+				if ( typeof diagnosticAssetId === 'string' && /^sha256:[0-9a-f]{64}$/.test( diagnosticAssetId ) ) request.diagnosticAssetId = diagnosticAssetId;
+				const reply = await this.#request( request, { signal, directOnly: this.gatewayDataPolicy === 'control-only', workId: diagnosticWork } );
 				const responseHeaders = reply?.regionHeaders === undefined ? {} : reply.regionHeaders;
 				let invalidResponse = '';
 				if ( ! reply || typeof reply !== 'object' || Array.isArray( reply ) ) invalidResponse = 'response is not an object';

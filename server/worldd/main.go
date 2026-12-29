@@ -2136,6 +2136,7 @@ type gatewayMessage struct {
 	Type                        string                   `json:"type"`
 	WorldID                     string                   `json:"worldId,omitempty"`
 	AssetID                     string                   `json:"assetId,omitempty"`
+	DiagnosticAssetID           string                   `json:"diagnosticAssetId,omitempty"`
 	AssetIDs                    []string                 `json:"assetIds,omitempty"`
 	ServingPeerID               string                   `json:"servingPeerId,omitempty"`
 	TargetPeerID                string                   `json:"targetPeerId,omitempty"`

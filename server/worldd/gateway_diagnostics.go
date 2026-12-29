@@ -53,8 +53,12 @@ func worldRequestDiagnosticLine(phase string, request gatewayMessage, response p
 		requestType = "other"
 	}
 	assetID := "-"
-	if assetIDPattern.MatchString(request.AssetID) {
-		assetID = request.AssetID
+	loggedAssetID := request.AssetID
+	if loggedAssetID == "" {
+		loggedAssetID = request.DiagnosticAssetID
+	}
+	if assetIDPattern.MatchString(loggedAssetID) {
+		assetID = loggedAssetID
 	}
 	result := "started"
 	failure := "-"

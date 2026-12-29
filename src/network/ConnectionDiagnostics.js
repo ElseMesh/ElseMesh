@@ -182,12 +182,13 @@ export class ConnectionDiagnostics {
 		if ( this.workHistory.length > MAX_WORK_RECORDS ) this.workHistory.splice( 0, this.workHistory.length - MAX_WORK_RECORDS );
 	}
 
-	startRequest( { requestId, type, assetId = null, offset = null, length = null } = {} ) {
+	startRequest( { requestId, type, assetId = null, offset = null, length = null, workId = null } = {} ) {
 		if ( ! REQUEST_TYPES.has( type ) ) return null;
 		if ( this.pendingRequests.size >= MAX_ACTIVE_OPERATIONS ) this.pendingRequests.delete( this.pendingRequests.keys().next().value );
 		const atMs = Math.round( Math.max( 0, performance.now() - this.startedAt ) );
 		const record = {
 			requestId: safeRequestID( requestId ), type, assetId: safeAssetID( assetId ), atMs,
+			workId: Number.isSafeInteger( workId ) && workId > 0 ? workId : null,
 			offset: Number.isSafeInteger( offset ) && offset >= 0 ? offset : null,
 			length: Number.isSafeInteger( length ) && length >= 0 ? length : null,
 		};
@@ -205,6 +206,7 @@ export class ConnectionDiagnostics {
 			type: 'request-finished', requestId, requestType: pending.type, assetId: pending.assetId,
 			atMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
 			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) - pending.atMs ),
+			workId: pending.workId,
 			route: this.selectedRoute, transport: this.transport,
 			responseType: typeof response?.type === 'string' && /^[a-z0-9.-]{1,64}$/.test( response.type ) ? response.type : null,
 			responseBytes: responseBytes( response ), reason: error ? connectionFailureReason( error ) : null,

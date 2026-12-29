@@ -302,9 +302,15 @@ export class LocalRegionConnector {
 		this.regionTransport = ( input, options ) => connector.requestRegionProvider( input, options );
 	}
 
-	#providerFetch( input, options = {} ) {
+	#providerFetch( input, options = {}, diagnosticAssetId = null, diagnosticWork = null ) {
 		const transport = this.regionTransport || this.remoteRequest;
-		return transport ? transport( input, options ) : fetch( input, options );
+		const requestOptions = {
+			...options,
+			...( typeof diagnosticAssetId === 'string' && /^sha256:[0-9a-f]{64}$/.test( diagnosticAssetId ) ? { diagnosticAssetId } : {} ),
+			...( Number.isSafeInteger( diagnosticWork ) && diagnosticWork > 0 ? { diagnosticWork } : {} ),
+		};
+		if ( transport ) return transport( input, requestOptions );
+		return fetch( input, options );
 	}
 
 	#providerOrigin() {
@@ -1076,7 +1082,7 @@ export class LocalRegionConnector {
 			phaseMs.collisionCoverage = performance.now() - phaseStartedAt;
 			this.#persistDiskEntries( [ { assetId, bytes, digest: digestHex, priorityRank: cachePriorityRank } ], 'local-region asset' );
 			return this.#cacheAsset( assetId, bytes );
-		}, phaseMs ).catch( error => {
+		}, phaseMs, {}, diagnosticWork ? assetId : null, diagnosticWork ).catch( error => {
 			if ( this.regionDiagnostics ) {
 				const log = error?.name === 'AbortError' ? console.debug : console.error;
 				log( error?.name === 'AbortError' ? 'ElseMesh local-region fetch cancelled:' : 'ElseMesh local-region fetch failed:', JSON.stringify( { assetId, elapsedMs: Math.round( performance.now() - startedAt ), error: error?.stack || String( error ) } ) );
@@ -1242,7 +1248,7 @@ export class LocalRegionConnector {
 				this.#persistDiskEntries( [ { assetId: diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ), priorityRank: cachePriorityRank } ], 'local-region range' );
 			}
 			return result;
-		}, {}, { Range: `bytes=${start}-${end}` } );
+		}, {}, { Range: `bytes=${start}-${end}` }, diagnosticWork ? assetId : null, diagnosticWork );
 	}
 
 	async getAssetRanges( assetId, ranges, { etag, totalLength, signal, diagnosticWork = null } = {} ) {
@@ -1343,7 +1349,7 @@ export class LocalRegionConnector {
 			}
 			this.#persistDiskEntries( diskEntries, 'local-region range batch' );
 			return results;
-		}, {}, { Range: `bytes=${missing.map( range => `${range.start}-${range.end}` ).join( ',' )}` } );
+		}, {}, { Range: `bytes=${missing.map( range => `${range.start}-${range.end}` ).join( ',' )}` }, diagnosticWork ? assetId : null, diagnosticWork );
 	}
 
 	async #matchesSHA256( bytes, expected ) {
@@ -1422,14 +1428,14 @@ export class LocalRegionConnector {
 		else this.unknownCollisionObjectIDs.add( collisionObjectID );
 	}
 
-	async #withRegionLease( assetURL, signal, consumeResponse, phaseMs = {}, requestHeaders = {} ) {
+	async #withRegionLease( assetURL, signal, consumeResponse, phaseMs = {}, requestHeaders = {}, diagnosticAssetId = null, diagnosticWork = null ) {
 		const sourceURL = new URL( assetURL, this.localProvider );
 		const url = new URL( `${sourceURL.pathname}${sourceURL.search}`, this.#providerOrigin() );
 		const priority = url.searchParams.get( 'payload' ) === 'collision' ? 0 : url.searchParams.has( 'texture' ) ? 2 : 1;
-		return this.regionRequestQueue.run( signal, priority, () => this.#fetchWithRegionLease( assetURL, signal, consumeResponse, phaseMs, requestHeaders ) );
+		return this.regionRequestQueue.run( signal, priority, () => this.#fetchWithRegionLease( assetURL, signal, consumeResponse, phaseMs, requestHeaders, diagnosticAssetId, diagnosticWork ) );
 	}
 
-	async #fetchWithRegionLease( assetURL, signal, consumeResponse, phaseMs, requestHeaders ) {
+	async #fetchWithRegionLease( assetURL, signal, consumeResponse, phaseMs, requestHeaders, diagnosticAssetId, diagnosticWork ) {
 		abortIfNeeded( signal );
 		const sourceURL = new URL( assetURL, this.localProvider );
 		const regionURL = new URL( `${sourceURL.pathname}${sourceURL.search}`, this.#providerOrigin() );
@@ -1441,7 +1447,7 @@ export class LocalRegionConnector {
 		}
 		let phaseStartedAt = performance.now();
 		const authHeaders = this.#contentHeaders();
-		const leaseResponse = await this.#providerFetch( leaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal, headers: authHeaders } );
+		const leaseResponse = await this.#providerFetch( leaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal, headers: authHeaders }, diagnosticAssetId, diagnosticWork );
 		phaseMs.providerLeaseRequest = performance.now() - phaseStartedAt;
 		if ( ! leaseResponse.ok ) {
 			const error = new Error( `Local region lease request failed (${leaseResponse.status})` );
@@ -1462,7 +1468,7 @@ export class LocalRegionConnector {
 		const renew = async () => {
 			if ( released || controller.signal.aborted ) return;
 			try {
-				const response = await this.#providerFetch( controlURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: authHeaders } );
+				const response = await this.#providerFetch( controlURL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: authHeaders }, diagnosticAssetId, diagnosticWork );
 				if ( ! response.ok ) throw new Error( `Local region lease renewal failed (${response.status})` );
 				if ( ! released && ! controller.signal.aborted ) renewalTimer = setTimeout( () => { renew(); }, REGION_LEASE_RENEW_MS );
 			} catch ( error ) {
@@ -1474,7 +1480,7 @@ export class LocalRegionConnector {
 		leasedURL.searchParams.set( 'lease', lease.leaseId );
 		try {
 			phaseStartedAt = performance.now();
-			const response = await this.#providerFetch( leasedURL, { credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: this.#contentHeaders( requestHeaders ) } );
+			const response = await this.#providerFetch( leasedURL, { credentials: 'omit', cache: 'no-store', signal: controller.signal, headers: this.#contentHeaders( requestHeaders ) }, diagnosticAssetId, diagnosticWork );
 			phaseMs.providerRegionResponse = performance.now() - phaseStartedAt;
 			if ( response.status === 403 ) {
 				const error = new Error( 'Local region content request is forbidden for the current admitted view' );
@@ -1489,7 +1495,7 @@ export class LocalRegionConnector {
 			phaseStartedAt = performance.now();
 			try {
 				const releaseURL = new URL( `${controlURL.pathname}/release`, this.#providerOrigin() );
-				await this.#providerFetch( releaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', keepalive: true, headers: authHeaders } );
+				await this.#providerFetch( releaseURL, { method: 'POST', credentials: 'omit', cache: 'no-store', keepalive: true, headers: authHeaders }, diagnosticAssetId, diagnosticWork );
 			} catch { /* Lease expiry reclaims interest if the browser has gone away. */ }
 			phaseMs.providerLeaseRelease = performance.now() - phaseStartedAt;
 		}
