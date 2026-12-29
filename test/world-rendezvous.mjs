@@ -319,7 +319,7 @@ try {
 	const controlOnlyGateway = new WorldConnector( {
 		worldId, nodeId: owner.peerId, gateway: 'https://owner.example', gatewayDataPolicy: 'control-only',
 	} );
-	await assert.rejects( controlOnlyGateway.requestRegionProvider( 'https://owner.example/v1/regions/cells' ), error => error.code === 'DIRECT_DATA_CHANNEL_REQUIRED', 'control-only gateways still refuse dynamic-region data over WSS' );
+	await assert.rejects( controlOnlyGateway.requestRegionProvider( 'https://owner.example/v1/regions/cells' ), error => error.reason === 'DIRECT_DATA_CHANNEL_REQUIRED', 'control-only gateways still refuse dynamic-region data over WSS' );
 	assert.deepEqual( socketFrames, [ 'connect' ], 'control-only mode does not send the region request to the public gateway' );
 	controlOnlyGateway.close();
 
