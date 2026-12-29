@@ -3673,7 +3673,14 @@ export class UI {
 				retry.className = 'loader-connection-retry';
 				retry.textContent = 'Retry connection';
 				retry.addEventListener( 'click', () => this.connectionRetryHandler ? this.connectionRetryHandler() : globalThis.location?.reload() );
-				panel.append( heading, explanation, idRow, steps, approval, links, retry );
+				const report = this.connectionDiagnosticsProvider ? document.createElement( 'button' ) : null;
+				if ( report ) {
+					report.type = 'button';
+					report.className = 'loader-connection-report';
+					report.textContent = 'Download connection report';
+					report.addEventListener( 'click', () => this.#downloadConnectionDiagnostics() );
+				}
+				panel.append( heading, explanation, idRow, steps, approval, links, ...( report ? [ report ] : [] ), retry );
 				panel.hidden = false;
 			}
 		}
