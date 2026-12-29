@@ -34,5 +34,11 @@ assert.equal( exported.includes( 'secret-token' ), false, 'credentials must not 
 assert.equal( exported.includes( 'raw-hostname' ), false, 'route names must be fixed redacted categories' );
 
 for ( let index = 0; index < 100; index ++ ) diagnostics.recordTransportFailure( 'webtransport', new Error( 'opaque' ) );
-assert.equal( diagnostics.snapshot().events.length, 64, 'diagnostic history is bounded' );
-console.log( 'connection diagnostics retain only bounded route categories, safe failure codes, timings, and byte totals' );
+const afterTraffic = diagnostics.snapshot();
+assert.equal( afterTraffic.events.length, 64, 'diagnostic history is bounded' );
+assert.deepEqual( afterTraffic.routeAttempts.map( attempt => [ attempt.route, attempt.result ] ), [
+	[ 'signed-provider', 'failed' ],
+	[ 'private-zerotier', 'connected' ],
+], 'route summary survives when message events rotate out of the event ring' );
+assert.equal( afterTraffic.routeAttempts[ 0 ].reason, 'request-failed', 'route summary retains only a safe failure category' );
+console.log( 'connection diagnostics retain bounded route summaries after message events rotate out of the event ring' );

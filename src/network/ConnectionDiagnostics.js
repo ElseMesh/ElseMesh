@@ -5,6 +5,7 @@ const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd', 'peer' ] );
 const LOCAL_NETWORK_STATES = new Set( [ 'prompt', 'granted', 'denied', 'declined', 'unavailable' ] );
 const FAILURE_REASONS = new Set( [ 'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE' ] );
 const MAX_EVENTS = 64;
+const MAX_ROUTE_ATTEMPTS = 16;
 
 export function connectionFailureReason( error ) {
 	if ( error?.name === 'AbortError' ) return 'aborted';
@@ -16,6 +17,8 @@ export class ConnectionDiagnostics {
 	constructor() {
 		this.startedAt = performance.now();
 		this.events = [];
+		this.routeAttempts = [];
+		this.nextRouteAttemptId = 1;
 		this.selectedRoute = null;
 		this.transport = null;
 		this.gatewayDataPolicy = 'control-only';
@@ -34,8 +37,11 @@ export class ConnectionDiagnostics {
 	startAttempt( route ) {
 		const safeRoute = ROUTES.has( route ) ? route : 'signed-provider';
 		const startedAt = performance.now();
+		const id = this.nextRouteAttemptId ++;
+		this.routeAttempts.push( { id, route: safeRoute, result: 'started', elapsedMs: null } );
+		if ( this.routeAttempts.length > MAX_ROUTE_ATTEMPTS ) this.routeAttempts.splice( 0, this.routeAttempts.length - MAX_ROUTE_ATTEMPTS );
 		this.#event( { type: 'route-attempt', route: safeRoute, result: 'started' } );
-		return { route: safeRoute, startedAt };
+		return { id, route: safeRoute, startedAt };
 	}
 
 	finishAttempt( attempt, { success, error, gatewayDataPolicy = 'control-only' } = {} ) {
@@ -43,6 +49,12 @@ export class ConnectionDiagnostics {
 		const result = success ? 'connected' : 'failed';
 		const event = { type: 'route-attempt', route: attempt.route, result, elapsedMs: Math.round( Math.max( 0, performance.now() - attempt.startedAt ) ) };
 		if ( ! success ) event.reason = connectionFailureReason( error );
+		const summary = this.routeAttempts.find( candidate => candidate.id === attempt.id );
+		if ( summary ) {
+			summary.result = result;
+			summary.elapsedMs = event.elapsedMs;
+			if ( event.reason ) summary.reason = event.reason;
+		}
 		this.#event( event );
 		if ( success ) {
 			this.selectedRoute = attempt.route;
@@ -98,6 +110,7 @@ export class ConnectionDiagnostics {
 				gatewayDataPolicy: this.gatewayDataPolicy,
 				setupMs: this.setupMs,
 			} : null,
+			routeAttempts: this.routeAttempts.map( ( { id, ...attempt } ) => ( { ...attempt } ) ),
 			localNetworkAccessState: this.localNetworkAccessState,
 			transfers: {
 				payloadBytes: { ...this.payloadBytes },
