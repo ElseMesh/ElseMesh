@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { goBuildEnvironment } from './go-build-env.mjs';
 import { validZeroTierGateway } from '../src/network/WorldConnector.js';
+import { worldAssetCDNURL } from '../src/network/WorldAssetCDN.js';
 
 const projectRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
 const daemonDir = path.join( projectRoot, 'server', 'worldd' );
@@ -20,6 +21,7 @@ const processes = [];
 globalThis.crypto ||= webcrypto;
 let workerGateway;
 let secureGateway;
+let cdnServer;
 let vite;
 const liveDirectoryURL = process.env.ELSEMESH_TEST_DIRECTORY_URL || '';
 const livePublicGateway = process.env.ELSEMESH_TEST_PUBLIC_GATEWAY || '';
@@ -62,28 +64,15 @@ try {
 	await writeFile( assetSource, assetBytes, { mode: 0o600 } );
 	const assetID = runCli( binary, [ '--data', ownerData, '--import-asset', assetSource ] );
 	const assetHex = assetID.slice( 'sha256:'.length );
+	const cdnAssetSource = path.join( tempRoot, 'fixture-cdn.glb' );
+	const cdnAssetBytes = Buffer.from( 'ElseMesh operator-controlled CDN fixture\n'.repeat( 3500 ) );
+	await writeFile( cdnAssetSource, cdnAssetBytes, { mode: 0o600 } );
+	const cdnAssetID = runCli( binary, [ '--data', ownerData, '--import-asset', cdnAssetSource ] );
+	const cdnAssetHex = cdnAssetID.slice( 'sha256:'.length );
 	const worldID = `elsemesh:${Date.now().toString( 16 ).padStart( 16, '0' )}`;
 	const manifestInput = path.join( tempRoot, 'world-unsigned.json' );
 	const manifestPath = path.join( tempRoot, 'world-signed.json' );
 	const expiresAt = Math.floor( Date.now() / 1000 ) + 3600;
-	await writeFile( manifestInput, JSON.stringify( {
-		protocol: 'elsemesh.world/1',
-		worldId: worldID,
-		ownerPeerId: ownerPeerID,
-		authorityPeerId: ownerPeerID,
-		authorityEpoch: 1,
-		discoverable: true,
-		version: 1,
-		title: 'Live gateway fixture',
-		rules: { gravity: 1, maxVisitors: 2, spawnRadius: 8, avatarComplexity: 20000, physicsProfile: 'elsemesh-default' },
-		assets: [ { id: assetID, bytes: assetBytes.byteLength, kind: 'glb', priority: 'visible' } ],
-		objects: [],
-		components: [],
-		portals: [],
-		hosts: [ { peerId: cachePeerID, scopes: [ 'content-cache' ], expiresAt, epoch: 1 } ],
-		updatedAt: Math.floor( Date.now() / 1000 ),
-	} ), { mode: 0o600 } );
-	runCli( binary, [ '--data', ownerData, '--sign-manifest', manifestInput, '--manifest-out', manifestPath ] );
 
 	if ( configuredCacheP2PPort ) assert.ok( Number.isInteger( configuredCacheP2PPort ) && configuredCacheP2PPort > 0 && configuredCacheP2PPort <= 65535, 'test cache peer port must be an integer from 1 to 65535' );
 	const reservedPorts = new Set( [ liveHTTPPort, configuredCacheP2PPort ].filter( Boolean ) );
@@ -98,6 +87,31 @@ try {
 	const keyPath = path.join( tempRoot, 'gateway-key.pem' );
 	const certificate = spawnSync( 'openssl', [ 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', keyPath, '-out', certPath, '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:TRUE' ], { encoding: 'utf8', timeout: 30000 } );
 	assert.equal( certificate.status, 0, `local gateway test certificate generation failed:\n${certificate.stdout}\n${certificate.stderr}` );
+	cdnServer = await createCDNAssetServer( keyPath, certPath, [ [ assetHex, assetBytes ], [ cdnAssetHex, cdnAssetBytes ] ] );
+	const cdnBaseURL = cdnServer.url;
+	await writeFile( manifestInput, JSON.stringify( {
+		protocol: 'elsemesh.world/1',
+		worldId: worldID,
+		ownerPeerId: ownerPeerID,
+		authorityPeerId: ownerPeerID,
+		authorityEpoch: 1,
+		discoverable: true,
+		version: 1,
+		title: 'Live gateway fixture',
+		contentDelivery: 'hybrid',
+		cdnBaseURL,
+		rules: { gravity: 1, maxVisitors: 2, spawnRadius: 8, avatarComplexity: 20000, physicsProfile: 'elsemesh-default' },
+		assets: [
+			{ id: assetID, bytes: assetBytes.byteLength, kind: 'glb', priority: 'visible' },
+			{ id: cdnAssetID, bytes: cdnAssetBytes.byteLength, kind: 'glb', priority: 'visible', cdnURL: worldAssetCDNURL( cdnBaseURL, cdnAssetID ) },
+		],
+		objects: [],
+		components: [],
+		portals: [],
+		hosts: [ { peerId: cachePeerID, scopes: [ 'content-cache' ], expiresAt, epoch: 1 } ],
+		updatedAt: Math.floor( Date.now() / 1000 ),
+	} ), { mode: 0o600 } );
+	runCli( binary, [ '--data', ownerData, '--sign-manifest', manifestInput, '--manifest-out', manifestPath ] );
 	workerGateway = await createSecureGatewayProxy( cacheHTTPPort, keyPath, certPath );
 	secureGateway = liveDirectoryURL
 		? { url: livePublicGateway, upgrades: 0, lookups: 0, server: null }
@@ -236,6 +250,41 @@ try {
 	assert.equal( failedICEPeerResult.peerBytes, 0, `the failed ICE attempt delivered no accepted asset bytes; report=${JSON.stringify( failedICEPeerResult )}` );
 	assert.equal( failedICEPeerResult.worlddBytes, assetBytes.byteLength, `the authorized owner supplied the full asset after peer ICE failed; report=${JSON.stringify( failedICEPeerResult )}` );
 	console.log( 'ok   headless Chromium recovered through the owner after cache-peer ICE failed' );
+
+	const cdnInvite = makeInvite( 14, { gateway: secureGateway.url } );
+	const cdnInviteURL = new URL( cdnInvite );
+	const cdnBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	cdnBrowserURL.search = cdnInviteURL.search;
+	cdnBrowserURL.hash = cdnInviteURL.hash;
+	cdnBrowserURL.searchParams.set( 'assetId', cdnAssetID );
+	cdnBrowserURL.searchParams.set( 'expectedBytes', String( cdnAssetBytes.byteLength ) );
+	cdnBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	const cdnResult = await runPeerAssetBrowserClient( cdnBrowserURL.href, tempRoot );
+	assert.equal( cdnResult.status, 'passed', `browser CDN asset delivery failed: ${cdnResult.text}` );
+	assert.equal( cdnResult.cdnBytes, cdnAssetBytes.byteLength, `the signed hybrid asset was fetched from the configured CDN; report=${JSON.stringify( cdnResult )}` );
+	assert.equal( cdnResult.peerBytes, 0, `successful CDN delivery did not transfer peer bytes; report=${JSON.stringify( cdnResult )}` );
+	assert.equal( cdnResult.worlddBytes, 0, `successful CDN delivery did not transfer owner bytes; report=${JSON.stringify( cdnResult )}` );
+	assert.equal( cdnServer.requests, 1, 'the local CDN served exactly one cold browser asset request' );
+	console.log( 'ok   admitted browser fetched a hybrid asset from its signed CDN URL without worldd or peer bytes' );
+
+	cdnServer.setUnavailable( true );
+	const failedCDNPeerInvite = makeInvite( 15, { gateway: secureGateway.url } );
+	const failedCDNPeerInviteURL = new URL( failedCDNPeerInvite );
+	const failedCDNPeerBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	failedCDNPeerBrowserURL.search = failedCDNPeerInviteURL.search;
+	failedCDNPeerBrowserURL.hash = failedCDNPeerInviteURL.hash;
+	failedCDNPeerBrowserURL.searchParams.set( 'assetId', cdnAssetID );
+	failedCDNPeerBrowserURL.searchParams.set( 'expectedBytes', String( cdnAssetBytes.byteLength ) );
+	failedCDNPeerBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	failedCDNPeerBrowserURL.searchParams.set( 'failPeerICE', '1' );
+	const failedCDNPeerResult = await runPeerAssetBrowserClient( failedCDNPeerBrowserURL.href, tempRoot );
+	assert.equal( failedCDNPeerResult.status, 'passed', `browser failed to recover after CDN and peer ICE failed: ${failedCDNPeerResult.text}` );
+	assert.equal( failedCDNPeerResult.cdnFailures, 1, `the signed CDN URL was tried and failed; report=${JSON.stringify( failedCDNPeerResult )}` );
+	assert.equal( failedCDNPeerResult.peerICEFailureTriggered, true, `the cache peer then failed during ICE setup; report=${JSON.stringify( failedCDNPeerResult )}` );
+	assert.equal( failedCDNPeerResult.peerBytes, 0, `no cache-peer bytes were accepted after ICE failure; report=${JSON.stringify( failedCDNPeerResult )}` );
+	assert.equal( failedCDNPeerResult.worlddBytes, cdnAssetBytes.byteLength, `the configured authorized worldd fallback supplied the full asset; report=${JSON.stringify( failedCDNPeerResult )}` );
+	assert.equal( cdnServer.requests, 2, 'the second cold browser attempted the unavailable CDN once before peer fallback' );
+	console.log( 'ok   browser fell back to the authorized worldd after configured CDN and peer ICE failures' );
 
 	const interruptedPeerInvite = makeInvite( 12, { gateway: secureGateway.url } );
 	const interruptedPeerInviteURL = new URL( interruptedPeerInvite );
@@ -378,6 +427,7 @@ try {
 	for ( const child of processes.reverse() ) await stopDaemon( child );
 	if ( secureGateway?.server?.listening ) await new Promise( resolve => secureGateway.server.close( resolve ) );
 	if ( workerGateway?.server.listening ) await new Promise( resolve => workerGateway.server.close( resolve ) );
+	if ( cdnServer?.server?.listening ) await new Promise( resolve => cdnServer.server.close( resolve ) );
 	if ( vite ) await vite.close();
 	await rm( tempRoot, { recursive: true, force: true } );
 }
@@ -545,6 +595,42 @@ async function createSecureGatewayProxy( upstreamPort, keyPath, certPath ) {
 	await new Promise( ( resolve, reject ) => server.listen( 0, '127.0.0.1', resolve ).once( 'error', reject ) );
 	const { port } = server.address();
 	return { server, url: `https://127.0.0.1:${port}`, get upgrades() { return upgrades; }, get lookups() { return lookups; } };
+}
+
+async function createCDNAssetServer( keyPath, certPath, assets ) {
+	const payloads = new Map( assets.map( ( [ digest, bytes ] ) => [ digest, bytes ] ) );
+	let requests = 0;
+	let unavailable = false;
+	const server = https.createServer( { key: await readFile( keyPath ), cert: await readFile( certPath ) }, ( request, response ) => {
+		const url = new URL( request.url || '/', 'https://127.0.0.1' );
+		const digest = url.pathname.match( /^\/shared\/sha256\/([0-9a-f]{64})$/ )?.[ 1 ];
+		const bytes = digest ? payloads.get( digest ) : null;
+		if ( request.method !== 'GET' || ! bytes ) {
+			response.writeHead( 404, { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } );
+			response.end();
+			return;
+		}
+		requests ++;
+		if ( unavailable ) {
+			response.writeHead( 503, { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } );
+			response.end( 'test CDN unavailable' );
+			return;
+		}
+		response.writeHead( 200, {
+			'Content-Type': 'application/octet-stream',
+			'Content-Length': bytes.byteLength,
+			'Cache-Control': 'public, max-age=31536000, immutable',
+			'Access-Control-Allow-Origin': '*',
+		} );
+		response.end( bytes );
+	} );
+	await new Promise( ( resolve, reject ) => server.listen( 0, '127.0.0.1', resolve ).once( 'error', reject ) );
+	return {
+		server,
+		url: `https://127.0.0.1:${server.address().port}/shared`,
+		get requests() { return requests; },
+		setUnavailable( value ) { unavailable = value === true; },
+	};
 }
 
 async function createResolverServer( providerRecord, worldID, keyPath, certPath ) {
