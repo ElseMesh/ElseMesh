@@ -1754,3 +1754,9 @@ Android/arm64. ELF inspection identified both as AArch64; the Linux output is
 static, and the Android output uses `/system/bin/linker64`. Neither output
 contains `libzt.so`. These were compile and artifact checks, not runtime tests
 on either target.
+
+At 2026-12-29 17:08 UTC, Pi3 reached the public Tailscale Funnel. Read-only
+requests returned HTTP 200 for `/healthz`, 401 for `/api/world/manifest`, and
+401 for a syntactically valid fake asset digest. This verifies current public
+gateway reachability and pre-admission rejection from Pi3; no invite was
+redeemed and no manifest or asset bytes were returned.
