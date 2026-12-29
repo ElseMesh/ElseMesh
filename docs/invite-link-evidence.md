@@ -1669,3 +1669,8 @@ health check above and this browser result distinguish reachable libzt TCP
 from Chrome's failed private-route preflight. Flip7's ADB transport later
 disconnected, ending the virtual display; temporary captures and the DevTools
 forward were removed. The bearer URL is not stored here.
+
+At 2026-12-29 13:25 UTC, a read-only Rethink CLI query on Flip7 reported
+Chrome's per-app policy as allowed with no firewall. This rules out a Rethink
+package-policy block as the cause of the browser route difference; Chrome's
+Local Network Access behavior remains unresolved.
