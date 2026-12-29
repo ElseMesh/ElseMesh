@@ -1218,3 +1218,13 @@ and WSS invite/resolver delivery, the suite now injects a synthetic failed
 peer-asset bytes, and retrieved the complete fixture from the authorized
 owner. This verifies recovery from a post-connect failure state in Chromium;
 it is not a real network ICE failure or independent-network measurement.
+
+At 2026-12-29 00:34 UTC, source and external-build SHA-256 digests matched for
+`region_provider.go` and `region_provider_test.go`. The focused
+`go test -buildvcs=false -count=1 -run
+'^TestRegionProviderGatewayProxiesValidatedStreamingAPI$' .` passed. It
+verifies that the browser-facing dynamic-region descriptor includes only the
+entry-region IDs, strips provider-wide scope, spatial-selection zones, map
+graph and `candidateCount` fields, and returns 404 for the operator map-graph
+route. It also checks selected catalog and region-content forwarding; it does
+not inspect every live provider response body.
