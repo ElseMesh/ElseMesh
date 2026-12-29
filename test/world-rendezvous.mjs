@@ -94,6 +94,7 @@ let emitLateCandidate = false;
 let omitRegionHeaders = false;
 let omitSuccessRegionHeaders = false;
 let regionResponseOverride = null;
+let allowGatewayRegionData = false;
 const largeRegionBytes = Uint8Array.from( { length: 278_063 }, ( _, index ) => index % 251 );
 const largeRegionBody = Buffer.from( largeRegionBytes ).toString( 'base64' );
 
@@ -133,6 +134,14 @@ globalThis.WebSocket = class extends EventTarget {
 		} else if ( request.type === 'webrtc.candidate' ) candidateFrames.push( request.candidate );
 		else if ( request.type === 'manifest.get' && this.url.startsWith( 'ws://172.22.0.1:4333/' ) ) {
 			emit( this, 'message', JSON.stringify( { type: 'manifest', worldId, requestId: request.requestId, document: manifest } ) );
+		}
+		else if ( request.type === 'region.get' && allowGatewayRegionData && this.url === 'wss://owner.example/gateway' ) {
+			assert.equal( request.contentCapability, 'c'.repeat( 64 ), 'public world-data region requests carry the admitted content capability' );
+			const bytes = Buffer.from( 'selected dynamic region bytes' );
+			emit( this, 'message', JSON.stringify( {
+				type: 'region.response', worldId, requestId: request.requestId, regionStatus: 200,
+				regionHeaders: { 'Content-Type': 'application/octet-stream' }, regionBody: bytes.toString( 'base64' ),
+			} ) );
 		}
 		else throw new Error( `world data must not be sent over signaling (${request.type})` );
 	}
@@ -293,6 +302,27 @@ try {
 	unsupportedSigning.close();
 	globalThis.crypto.subtle.importKey = OldSubtleImportKey;
 	globalThis.RTCPeerConnection = undefined;
+	allowGatewayRegionData = true;
+	socketURLs.length = 0;
+	socketFrames.length = 0;
+	const worldDataGateway = new WorldConnector( {
+		worldId, nodeId: owner.peerId, gateway: 'https://owner.example', gatewayDataPolicy: 'world-data', contentCapability: 'c'.repeat( 64 ),
+	} );
+	const gatewayRegionResponse = await worldDataGateway.requestRegionProvider( 'https://owner.example/v1/regions/cells' );
+	assert.equal( gatewayRegionResponse.status, 200, 'world-data policy allows an admitted dynamic-region response over the public gateway' );
+	assert.equal( await gatewayRegionResponse.text(), 'selected dynamic region bytes' );
+	assert.deepEqual( socketFrames, [ 'connect', 'region.get' ], 'the signed world-data policy permits only the requested region RPC over WSS' );
+	worldDataGateway.close();
+	allowGatewayRegionData = false;
+	socketURLs.length = 0;
+	socketFrames.length = 0;
+	const controlOnlyGateway = new WorldConnector( {
+		worldId, nodeId: owner.peerId, gateway: 'https://owner.example', gatewayDataPolicy: 'control-only',
+	} );
+	await assert.rejects( controlOnlyGateway.requestRegionProvider( 'https://owner.example/v1/regions/cells' ), error => error.code === 'DIRECT_DATA_CHANNEL_REQUIRED', 'control-only gateways still refuse dynamic-region data over WSS' );
+	assert.deepEqual( socketFrames, [ 'connect' ], 'control-only mode does not send the region request to the public gateway' );
+	controlOnlyGateway.close();
+
 	const unsupported = new WorldConnector( { zeroTierNodeId: '0123456789', zeroTierNetworkId: 'e3918db4832a3056', directory: 'https://resolver.example' } );
 	await assert.rejects( unsupported.getManifest(), /does not support WebRTC required by the signaling rendezvous/ );
 	unsupported.close();

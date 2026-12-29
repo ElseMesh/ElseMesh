@@ -1502,7 +1502,7 @@ export class WorldConnector {
 				const reply = await this.#request( {
 					type: 'region.get', regionMethod: method, regionPath: url.pathname,
 					regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
-				}, { signal, directOnly: true } );
+				}, { signal, directOnly: this.gatewayDataPolicy === 'control-only' } );
 				const responseHeaders = reply?.regionHeaders === undefined ? {} : reply.regionHeaders;
 				let invalidResponse = '';
 				if ( ! reply || typeof reply !== 'object' || Array.isArray( reply ) ) invalidResponse = 'response is not an object';
