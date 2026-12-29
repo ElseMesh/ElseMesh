@@ -656,3 +656,10 @@ the public Funnel and received HTTP 401 for unauthenticated manifest and
 asset requests. This confirms the local bindings, current firewall path, and
 Funnel admission gate; upstream router/NAT exposure and external reachability
 of the WebRTC UDP port still need independent review.
+
+At 2026-12-29 08:53 UTC, the running `worldd` journal confirmed automatic
+UPnP mapping is skipped while embedded ZeroTier is active. The shared ICE mux
+uses the native UDP socket for public STUN candidates and the libzt UDP socket
+for the private ZeroTier candidate. This records the configured candidate
+paths; it does not prove that the public STUN-derived candidate is reachable
+through the owner's router or supports independent-network ICE checks.
