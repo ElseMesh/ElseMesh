@@ -1238,3 +1238,10 @@ uses temporary files and stub Wrangler executables, not a real CDN account or
 credentials. These checks cover configuration, local staging, and publication
 receipt behavior, not a live first-visit CDN download or deployed cache/CORS
 headers.
+
+At 2026-12-29 00:52 UTC, host `adb devices -l` listed no connected devices.
+The configured `flip7` SSH alias also failed its connection handshake. This
+host therefore could not verify Flip7's active ZeroTier membership, open its
+isolated virtual display, or observe the current invite flow. This is a host
+access limitation; it does not establish that the phone is offline. The
+separate Flip7 direct ElseMesh visual check remains open.
