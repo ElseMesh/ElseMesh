@@ -374,13 +374,13 @@ export class App {
 						zeroTierNodeId: routeConnector.zeroTierNodeId, zeroTierNetworkId: routeConnector.zeroTierNetworkId,
 						zeroTierGateway: routeConnector.zeroTierGateway, zeroTierNodeRecord: routeConnector.zeroTierNodeRecord,
 						ownerManifest: manifest, remoteRequest: ( input, options ) => routeConnector.requestRegionProvider( input, options ),
+						ownerConnector: routeConnector,
 						onConnectionTransfer: ( source, bytes ) => routeConnector.recordConnectionTransfer( source, bytes ),
 						onConnectionTransferFailure: ( source, error ) => routeConnector.recordConnectionTransferFailure( source, error ),
 						getConnectionDiagnostics: () => routeConnector.getConnectionDiagnostics(),
 					} );
 					try {
 						const dynamicManifest = await connector.getManifest();
-						routeConnector.close();
 						this.worldConnector = connector;
 						return { manifest: dynamicManifest };
 					} catch ( error ) {

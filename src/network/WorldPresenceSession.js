@@ -47,8 +47,6 @@ function ownerConnectionOptions( connector ) {
   identityRequired: connector.identityRequired === true,
   accountSessionToken: connector.accountSessionToken || '',
   inviteIdentityBindingPending: connector.inviteIdentityBindingPending === true,
-  contentCapability: connector.contentCapability || '',
-  contentCapabilityExpiresAt: connector.contentCapabilityExpiresAt || 0,
   inviteIdentityAuthenticated: connector.inviteIdentityAuthenticated === true,
   visitorIdentity: connector.visitorIdentity || null,
   visitorCacheUploadEnabled: connector.visitorCacheUploadEnabled === true,
@@ -62,6 +60,12 @@ function ownerConnectionOptions( connector ) {
   }
  }
  return options;
+}
+
+function existingOwnerConnection( connector ) {
+ const ownerPeerId = connector.manifest?.ownerPeerId;
+ return [ connector.ownerConnector, connector ].find( candidate => ownerPeerId && candidate?.nodeId === ownerPeerId
+  && typeof candidate.updatePresence === 'function' && typeof candidate.requestRegionProvider === 'function' ) || null;
 }
 
 // Entry admission is the first operation that registers a visitor. Asset loading
@@ -84,7 +88,10 @@ export class WorldPresenceSession {
   for ( const [ field, color ] of Object.entries( { ...avatarOption?.palette, ...entryPoint?.uniform } ) ) {
    if ( admittedAppearance[ field ] !== color ) throw new Error( 'Selected avatar appearance does not match the world-authored palette' );
   }
-  this.connector = createConnector(ownerConnectionOptions( connector ));
+  // Admission capabilities are bound to their gateway session. Keep the
+  // admitted owner connection when it is already available; a newly created
+  // owner connection must authenticate again instead of inheriting its token.
+  this.connector = existingOwnerConnection( connector ) || createConnector(ownerConnectionOptions( connector ));
   this.regionConnector = connector;
   this.regionConnector.setRegionTransport?.( this.connector );
   this.manifest = connector.manifest;

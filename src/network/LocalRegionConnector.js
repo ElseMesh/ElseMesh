@@ -203,7 +203,7 @@ async function parseByteRangeResponse( response ) {
 }
 
 export class LocalRegionConnector {
-	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, onConnectionTransfer = null, onConnectionTransferFailure = null, getConnectionDiagnostics = null, createWorldConnector = options => new WorldConnector( options ) } ) {
+	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerConnector = null, ownerManifest = null, onConnectionTransfer = null, onConnectionTransferFailure = null, getConnectionDiagnostics = null, createWorldConnector = options => new WorldConnector( options ) } ) {
 		this.localOnly = ! remoteRequest;
 		this.presenceEnabled = Boolean( worldId );
 		this.dynamicRegions = true;
@@ -226,6 +226,7 @@ export class LocalRegionConnector {
 		this.zeroTierGateway = zeroTierGateway;
 		this.zeroTierNodeRecord = zeroTierNodeRecord;
 		this.remoteRequest = remoteRequest;
+		this.ownerConnector = ownerConnector;
 		this.onConnectionTransfer = typeof onConnectionTransfer === 'function' ? onConnectionTransfer : null;
 		this.onConnectionTransferFailure = typeof onConnectionTransferFailure === 'function' ? onConnectionTransferFailure : null;
 		this.connectionDiagnosticsProvider = typeof getConnectionDiagnostics === 'function' ? getConnectionDiagnostics : null;
@@ -1615,6 +1616,8 @@ export class LocalRegionConnector {
 
 	close() {
 		this.closed = true;
+		this.ownerConnector?.close?.();
+		this.ownerConnector = null;
 		this.regionTransportConnector = null;
 		this.regionTransport = null;
 		this.regionSelectionUpdateController?.abort( new DOMException( 'Local region connector closed', 'AbortError' ) );

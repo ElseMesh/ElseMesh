@@ -44,6 +44,41 @@ assert.deepEqual(invitePresenceOptions.inviteTicket, admissionTicket, 'the owner
 assert.equal(invitePresenceOptions.accountSessionToken, 'account-session', 'the owner admission connector carries the visitor account session for identity binding');
 assert.equal(invitePresenceOptions.inviteIdentityBindingPending, true, 'the owner admission connector retains the pending identity binding state');
 inviteRouteSession.dispose();
+let reauthenticationOptions;
+const reauthenticationSession = new WorldPresenceSession({ connector: {
+ ...rendezvousRegion, inviteTicket: admissionTicket, contentCapability: 'f'.repeat(64),
+ contentCapabilityExpiresAt: Date.now() + 60_000,
+}, parent: { add() {} }, createConnector(value) { reauthenticationOptions = value; return { close() {} }; } });
+assert.deepEqual(reauthenticationOptions.inviteTicket, admissionTicket, 'a replacement owner connection can authenticate again with the invite ticket');
+assert.equal(reauthenticationOptions.contentCapability, undefined, 'a session-bound capability is not copied to a new owner connection');
+assert.equal(reauthenticationOptions.contentCapabilityExpiresAt, undefined, 'a session-bound capability expiry is not copied to a new owner connection');
+reauthenticationSession.dispose();
+
+let reusedOwnerPresence = 0, reusedTransport, reusedCapability = '';
+const admittedOwnerConnection = {
+ nodeId: 'owner', requestRegionProvider() {}, close() {},
+ updatePresence(pose, { spawnCandidates }) {
+  reusedOwnerPresence++;
+  return Promise.resolve({ type: 'presence', worldId: connector.worldId, requestId: 'reused-owner', playerId: own,
+   contentCapability: 'e'.repeat(64), contentCapabilityExpiresAt: Math.floor(Date.now() / 1000) + 3600,
+   players: [ { ...pose, position: spawnCandidates[ 0 ], id: own, updatedAt: Date.now() } ],
+  });
+ },
+};
+const dynamicOwnerRoute = {
+ ...connector, presenceEnabled: true, ownerConnector: admittedOwnerConnection,
+ setRegionTransport(value) { reusedTransport = value; },
+ setContentCapability(value) { reusedCapability = value; },
+};
+const reusedOwnerSession = new WorldPresenceSession({ connector: dynamicOwnerRoute, parent: { add() {} },
+ createConnector() { throw new Error('an already admitted dynamic world must keep its owner connection'); },
+});
+await reusedOwnerSession.admitAtSpawn({ position: [ 0, 3, 8 ] });
+assert.equal(reusedOwnerPresence, 1, 'dynamic presence uses the owner connection that admitted the invite');
+assert.equal(reusedTransport, admittedOwnerConnection, 'dynamic region requests share that admitted owner connection');
+assert.equal(reusedCapability, 'e'.repeat(64), 'the owner capability reaches the dynamic region connector');
+reusedOwnerSession.dispose();
+
 let workerResolvedOptions;
 const workerResolvedSession = new WorldPresenceSession({ connector: { ...rendezvousRegion, providers: [] }, parent: { add() {} },
  createConnector(value) { workerResolvedOptions = value; return { close() {} }; },
