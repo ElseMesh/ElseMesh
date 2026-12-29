@@ -1311,3 +1311,15 @@ syncing the implementation. The generated `dist/assets/index-D2bUk47R.js`
 contains the registration controls and `world-player-identity-submission`
 protocol. This confirms production-bundle inclusion; it does not verify the
 controls in a live browser or on Flip7.
+
+At 2026-12-29 03:03 UTC, `go test ./worldd -count=1` passed after adding
+`--replace-invite`. The regression test confirms the old unclaimed ticket is
+revoked, the replacement and another player's ticket remain valid, and claimed
+records are preserved.
+
+On 2026-12-29, a one-shot CLI built from the committed source replaced the
+active unclaimed player-1 ticket using the current signed-node locator and
+running P2P port. The new 24-hour URL carries the bearer in its fragment and
+the public gateway in its query. The running service remained active without
+restart. This creates a ready-to-test URL; browser redemption and rendering
+remain unverified.
