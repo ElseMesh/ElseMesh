@@ -542,3 +542,16 @@ reachable through that public path at that time; it does not prove that no
 manual router mapping exists, and it does not assess UDP reachability. The
 worldd ZeroTier UDP allowance remains intentional and needs a protocol-aware
 external test if direct public UDP reachability must be established.
+
+## External port scan and current host policy (2026-12-29 00:22 UTC)
+
+From Pi3 on a separate internet connection, an Nmap TCP SYN scan of the
+hosting host's top 1000 TCP ports found no open ports. A targeted UDP scan of
+ports `53, 80, 443, 1900, 6771, 9935, 9993, 42901, 42902, 54716, 55455`
+reported `open|filtered` with no response for every port. UDP silence cannot
+distinguish a listener from a firewall drop, so this is not proof those ports
+are closed. The live `inet filter` INPUT chain still has policy `drop`; its
+worldd ZeroTier exception is limited to UDP ports `{42901, 42902}` on the
+wireless interface. `upnpc -l` again found no IGD device. Funnel status maps
+only `/` to `http://127.0.0.1:45465`. Manual router/NAT rules were not
+inspected, and admitted browser or asset traffic was not tested in this scan.
