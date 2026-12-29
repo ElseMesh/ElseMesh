@@ -1542,3 +1542,9 @@ application request was sent. This verifies direct host-level TCP reachability
 only; Flip7's browser route selection, invite admission, asset delivery, and
 rendering remain unverified. The phone reported Dozing, so no browser or
 display interaction was attempted.
+
+At 2026-12-29 08:12-08:14 UTC, Pi3's route to the private worldd locator was
+classified as ZeroTier. Health requests from Pi3 returned HTTP 200 from both
+the private worldd locator and the public Tailscale Funnel hostname. These
+are separate network-path checks only; no invite was redeemed, and Pi3 was
+not used for browser or rendering assessment.
