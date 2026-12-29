@@ -1760,3 +1760,9 @@ requests returned HTTP 200 for `/healthz`, 401 for `/api/world/manifest`, and
 401 for a syntactically valid fake asset digest. This verifies current public
 gateway reachability and pre-admission rejection from Pi3; no invite was
 redeemed and no manifest or asset bytes were returned.
+
+At 2026-12-29 17:16 UTC, Pi3's route lookup for the public Funnel hostname
+selected `wlan0`, not the ElseMesh ZeroTier interface. This confirms that
+Pi3's public-gateway requests use its ordinary internet route even while the
+host may also be connected to ZeroTier. It does not establish a client run
+with ZeroTier disabled or a browser invite session.
