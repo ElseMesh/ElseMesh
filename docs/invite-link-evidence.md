@@ -1526,3 +1526,10 @@ reason appeared. The browser did not complete scene loading within the probe
 window, and this same-host check does not prove separate-network ICE or Flip7
 rendering. The short-lived spare claim remains unbound and expires; the
 player-1 invite was not used.
+
+At 2026-12-29 07:49 UTC, Pi3's host-level check confirmed it is joined to the
+shared ElseMesh ZeroTier network, its route to the current worldd private
+locator uses ZeroTier, and both the private worldd health endpoint and public
+Funnel health endpoint returned HTTP 200. Pi3 has Chromium 92. These results
+are connectivity evidence only; Pi3 was not used to assess graphics or
+rendering and no invite was redeemed from it.
