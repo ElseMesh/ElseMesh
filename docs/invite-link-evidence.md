@@ -1643,7 +1643,29 @@ At 2026-12-29 12:30 UTC, Flip7 was unlocked and awake, and its ElseMesh
 ZeroTier membership remained active. The old player-2 test link opened the
 expired-invite recovery prompt, so it did not test admission. The temporary
 scrcpy display was stopped and removed. On the worldd host, the ZeroTier
-service was active but no address in the shared `172.22.0.0/16` range was
-assigned. A fresh direct-ZeroTier invite test therefore needs the worldd host
-to rejoin that network; the public Funnel route remains separately
-available.
+service was active but no host-system address in the shared `172.22.0.0/16`
+range was assigned. That host-system observation alone does not determine the
+status of the daemon's per-world libzt node.
+
+At 2026-12-29 12:42 UTC, the browser's `verifySignedDocument` implementation
+verified the current public `elsemesh.node/1` record and its signer identity.
+Using the signed record's `zeroTierGateway` locator, Flip7 directly requested
+worldd `/healthz` and received HTTP 200 in 2.04 seconds. No invite bearer was
+sent. This confirms the per-world libzt route is reachable while the host's
+system ZeroTier client has no shared-network address; rejoining that host
+client is not required for this direct route. It does not verify browser
+Local Network Access, invite admission, asset delivery, or rendering.
+
+At 2026-12-29 13:17 UTC, a fresh 24-hour spare-player invite using that
+verified per-world libzt locator and the public Funnel route was opened in
+Chrome on Flip7's isolated virtual display. Existing player invites were not
+replaced. The deployed page marker was `8e89c654`. The browser reached the
+world-loading screen, but the live redacted connection report selected the
+public invite gateway over WebSocket with `world-data`; Local Network Access
+was `unavailable`, with no successful private browser route. It counted 7,024
+worldd payload bytes, zero CDN bytes, and zero WebRTC/WebTransport message
+bytes. The page remained at 7% without a rendered scene. The direct host-level
+health check above and this browser result distinguish reachable libzt TCP
+from Chrome's failed private-route preflight. Flip7's ADB transport later
+disconnected, ending the virtual display; temporary captures and the DevTools
+forward were removed. The bearer URL is not stored here.
