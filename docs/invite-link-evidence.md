@@ -1262,3 +1262,10 @@ gateway, checks Ed25519 proof of the shared non-extractable browser key, and
 checks no-cookie/no-cache request settings plus world-identity session use.
 Provider credentials and responses are mocked; this does not verify a live
 Google, Meta, or Telegram account or provider-console configuration.
+
+At 2026-12-29 01:18 UTC, `go test ./accountd -count=1` passed from the
+external build tree after source synchronization. The accountd tests exercise
+Google signature/audience/issuer and nonce checks, Facebook Graph token
+inspection and stable app-scoped identity, and Telegram OIDC code exchange,
+PKCE, signature, nonce, and state replay handling against test fixtures. They
+do not verify the configured production credentials or real provider callbacks.
