@@ -376,6 +376,7 @@ export class App {
 						ownerManifest: manifest, remoteRequest: ( input, options ) => routeConnector.requestRegionProvider( input, options ),
 						onConnectionTransfer: ( source, bytes ) => routeConnector.recordConnectionTransfer( source, bytes ),
 						onConnectionTransferFailure: ( source, error ) => routeConnector.recordConnectionTransferFailure( source, error ),
+						getConnectionDiagnostics: () => routeConnector.getConnectionDiagnostics(),
 					} );
 					try {
 						const dynamicManifest = await connector.getManifest();

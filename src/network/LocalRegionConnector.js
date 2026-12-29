@@ -203,7 +203,7 @@ async function parseByteRangeResponse( response ) {
 }
 
 export class LocalRegionConnector {
-	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, onConnectionTransfer = null, onConnectionTransferFailure = null, createWorldConnector = options => new WorldConnector( options ) } ) {
+	constructor( { localProvider, localMap, regionDiagnostics = false, worldId = '', nodeId = '', gateway = '', directory = '', providers = [], inviteTicket = null, identityRequired = false, accountSessionToken = '', inviteIdentityBindingPending = false, contentCapability = '', contentCapabilityExpiresAt = 0, inviteIdentityAuthenticated = !inviteTicket, visitorIdentity = null, zeroTierNodeId = '', zeroTierNetworkId = '', zeroTierGateway = '', zeroTierNodeRecord = null, remoteRequest = null, ownerManifest = null, onConnectionTransfer = null, onConnectionTransferFailure = null, getConnectionDiagnostics = null, createWorldConnector = options => new WorldConnector( options ) } ) {
 		this.localOnly = ! remoteRequest;
 		this.presenceEnabled = Boolean( worldId );
 		this.dynamicRegions = true;
@@ -228,6 +228,7 @@ export class LocalRegionConnector {
 		this.remoteRequest = remoteRequest;
 		this.onConnectionTransfer = typeof onConnectionTransfer === 'function' ? onConnectionTransfer : null;
 		this.onConnectionTransferFailure = typeof onConnectionTransferFailure === 'function' ? onConnectionTransferFailure : null;
+		this.connectionDiagnosticsProvider = typeof getConnectionDiagnostics === 'function' ? getConnectionDiagnostics : null;
 		this.regionTransport = null;
 		this.regionTransportConnector = null;
 		this.ownerManifest = ownerManifest;
@@ -282,6 +283,10 @@ export class LocalRegionConnector {
 		this.pendingDiskWriteBytes = 0;
 		this.pendingDiskWriteEntries = [];
 		this.diskWriteFlushTimer = null;
+	}
+
+	getConnectionDiagnostics() {
+		return this.connectionDiagnosticsProvider?.() || null;
 	}
 
 	setContentCapability( capability, expiresAtSeconds = 0 ) {

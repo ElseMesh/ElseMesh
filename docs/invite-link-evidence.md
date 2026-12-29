@@ -1506,3 +1506,14 @@ were not recorded. `go test ./accountd -count=1` and
 `npm run test:account-provider-client` passed. The browser test uses a mock
 world account gateway. These checks do not verify live provider sign-in,
 callback, identity matching, or claim recovery.
+
+At 2026-12-29 07:38 UTC, a short-lived spare invite was admitted by the live
+headless browser probe after its local-network prompt was clicked. The page
+logged local-region diagnostics and did not report an invalid dynamic-region
+response, but it stayed in its connection-loading stage and no rendered scene
+was assessed. The connection report had lost its selected route because `App`
+had replaced `WorldConnector` with `LocalRegionConnector`. The implementation
+now passes the owner connector's diagnostic snapshot through that replacement;
+focused local-region and world-gateway Chromium tests pass. A second live
+probe after deployment is needed to verify that the browser report exposes the
+selected route and transport.

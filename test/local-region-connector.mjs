@@ -322,6 +322,12 @@ try {
 	assert.deepEqual( [ hostedLocalLink.worldId, hostedLocalLink.nodeId, hostedLocalLink.gateway ], [ 'elsemesh:bridge-fixture', '12345678901234567890', 'http://127.0.0.1:4190' ], 'local dynamic regions can be paired with the owner-authenticated worldd presence route' );
 	const invalidIDConnector = new LocalRegionConnector( link );
 	assert.equal( invalidIDConnector.assetCacheBudgetBytes + invalidIDConnector.assetRangeCacheBudgetBytes, 128 * 1024 * 1024, 'browsers without a reported RAM hint use the conservative default cache budget' );
+	let connectionDiagnostics = { selected: { route: 'rendezvous', transport: 'webrtc' } };
+	const diagnosticsConnector = new LocalRegionConnector( { ...link, getConnectionDiagnostics: () => connectionDiagnostics } );
+	assert.deepEqual( diagnosticsConnector.getConnectionDiagnostics(), connectionDiagnostics, 'hosted dynamic-region connectors preserve the owner WorldConnector diagnostics after App swaps connectors' );
+	connectionDiagnostics = { selected: { route: 'invite-gateway', transport: 'websocket' } };
+	assert.deepEqual( diagnosticsConnector.getConnectionDiagnostics(), connectionDiagnostics, 'dynamic-region transfer diagnostics remain live after route selection changes' );
+	diagnosticsConnector.close();
 	const visualPriorityConnector = new LocalRegionConnector( link );
 	visualPriorityConnector.manifest = {
 		assets: [ 'near-prop', 'far-wall', 'near-large', 'near-small', 'collision' ].map( id => ( { id, kind: 'application/json' } ) ),
