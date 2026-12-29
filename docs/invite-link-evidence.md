@@ -1638,3 +1638,12 @@ with both physical displays off. No virtual display was created and no
 browser or invite was launched. Network membership alone does not prove that
 Chrome can use the private locator; the direct browser and rendered-scene
 checks remain open until Flip7 is unlocked for the isolated-display test.
+
+At 2026-12-29 12:30 UTC, Flip7 was unlocked and awake, and its ElseMesh
+ZeroTier membership remained active. The old player-2 test link opened the
+expired-invite recovery prompt, so it did not test admission. The temporary
+scrcpy display was stopped and removed. On the worldd host, the ZeroTier
+service was active but no address in the shared `172.22.0.0/16` range was
+assigned. A fresh direct-ZeroTier invite test therefore needs the worldd host
+to rejoin that network; the public Funnel route remains separately
+available.
