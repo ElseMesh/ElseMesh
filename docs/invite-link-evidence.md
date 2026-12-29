@@ -1433,3 +1433,10 @@ then received HTTP 200 from its advertised private ZeroTier worldd health
 endpoint. This is host-level connectivity evidence only. No invite ticket was
 used from Pi3, and this does not verify browser admission, asset delivery, or
 graphics.
+
+Also on 2026-12-29, a browser-User-Agent request to the deployed lazy JavaScript
+chunk containing the dynamic-region validator returned HTTP 200 and matched
+the local production artifact. The chunk includes specific messages for
+invalid response type, WorldID, status, headers, and body. This confirms the
+deployed client can report which field failed; it does not identify the cause
+of the earlier Flip7 error or verify its live region response.
