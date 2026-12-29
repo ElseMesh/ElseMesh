@@ -265,11 +265,23 @@ SSH available; use a separate, authenticated remote-administration method.
 ## Limits and relay alternative
 
 Tailscale documents Funnel as beta and applies non-configurable bandwidth
-limits. The allowed public HTTPS ports are fixed, and Funnel depends on the
-host, Tailscale daemon, and Tailscale's relay infrastructure remaining
-available. Treat it as a useful low-setup option, not an unlimited-capacity
-or availability commitment. Funnel is available on Tailscale plans today, but
-owners should re-check current plan and product terms before relying on it.
+limits, but does not publish a numeric bandwidth allowance on its Funnel
+overview. The allowed public HTTPS ports are fixed at `443`, `8443`, and
+`10000`. Funnel depends on the host, Tailscale daemon, and Tailscale's relay
+infrastructure remaining available. Treat it as a useful low-setup option,
+not an unlimited-capacity or availability commitment. Funnel is available on
+Tailscale plans today; owners should re-check current plan and product terms
+before relying on it.
+
+Cloudflare Quick Tunnels are a separate temporary testing product, not a
+comparable bandwidth allowance for Tailscale Funnel or a general limit for
+all Cloudflare Tunnels. Cloudflare currently documents no uptime guarantee,
+a limit of 200 in-flight requests per Quick Tunnel (additional requests
+receive `429`), no Server-Sent Events support, and a hostname that changes
+when the tunnel is recreated. Do not infer a 200-request limit for named
+Cloudflare Tunnels from this Quick Tunnel limit. Neither vendor's published
+figure provides a like-for-like monthly data-transfer allowance for comparing
+asset bandwidth.
 
 For higher or more predictable traffic, an ElseMesh relay/gateway could accept
 an outbound authenticated connection from `worldd` and provide a stable public
@@ -286,6 +298,8 @@ the world owner, the configured resolver plus a signed public route, or a
 temporary tunnel service for testing. All options must keep world content
 behind `worldd` admission.
 
-Official references: [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel),
-[the Funnel CLI](https://tailscale.com/docs/reference/tailscale-cli/funnel),
-and [Tailscale HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates).
+Official references, checked 2026-12-29: [Tailscale Funnel requirements and
+limitations](https://tailscale.com/docs/features/tailscale-funnel), [the
+Funnel CLI and allowed ports](https://tailscale.com/docs/reference/tailscale-cli/funnel),
+[Tailscale HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates),
+and [Cloudflare Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
