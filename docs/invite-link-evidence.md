@@ -1323,3 +1323,9 @@ running P2P port. The new 24-hour URL carries the bearer in its fragment and
 the public gateway in its query. The running service remained active without
 restart. This creates a ready-to-test URL; browser redemption and rendering
 remain unverified.
+
+At 2026-12-29 03:12 UTC, the new ticket's 47-byte payload was checked without
+redeeming it. Its WorldID, private IPv4-plus-port locator, and public gateway
+matched the live node record, and the player number was 1. The bearer remained
+in the URL fragment. This validates the generated link metadata, not client
+transport selection or world rendering.
