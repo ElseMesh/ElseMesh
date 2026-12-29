@@ -26,6 +26,12 @@
 
 - Use `/var/tmp` only for disposable or reproducible scratch, caches, and build output. Never keep the only copy of a source file, deliverable, or evidence that must survive cleanup there; put repository material in Git and other retained user data in an appropriate persistent location outside temporary storage.
 
+## Pi3 test scope
+
+- Pi3 is suitable for network and connectivity checks, such as ZeroTier membership, interface and route selection, reachability, and service responses. Do not use Pi3 to assess graphics, rendering quality, frame rate, or other visual performance; its old browser and low-powered hardware make those results unrepresentative. Use the Flip7 isolated virtual display for graphics and visual checks.
+- For graphics or visual checks from Flip7, connect Flip7 directly to the ElseMesh ZeroTier network and test its direct path to `worldd`; do not route the visual test through Pi3. Pi3 remains a separate network and connectivity test host.
+- Pi3 may be a secondary invite client when Flip7 is unavailable, but treat its host-level network checks and browser invite/rendering results as separate evidence.
+
 ## Evidence and assumptions
 
 - Do not present guessed values or behavior as verified facts. Check source code, runtime evidence, or authoritative documentation first. If a provisional assumption must be used, label it explicitly as an assumption in the relevant code comment or documentation, and record what evidence is still needed to verify it.

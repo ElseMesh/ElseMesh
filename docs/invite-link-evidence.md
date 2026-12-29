@@ -1440,3 +1440,11 @@ the local production artifact. The chunk includes specific messages for
 invalid response type, WorldID, status, headers, and body. This confirms the
 deployed client can report which field failed; it does not identify the cause
 of the earlier Flip7 error or verify its live region response.
+
+At 2026-12-29 06:25 UTC, source-tree regression checks passed: the roadmap
+progress validator (two TODO items), the browser WebRTC rendezvous test, the
+focused `worldd` invite/region Go tests, and `npm run test:world-gateway`. The
+gateway suite covered authorized WebRTC cache delivery and integrity fallback,
+peer negotiation/ICE/connection failures, hybrid CDN delivery and fallback,
+browser cache opt-in and seeding, and WSS invite/resolver/asset flow. These
+checks do not replace the open Flip7 direct-ZeroTier invite and rendering gate.
