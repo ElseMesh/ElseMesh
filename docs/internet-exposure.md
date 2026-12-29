@@ -673,3 +673,20 @@ worldd-UDP input-rule counter did not change. That UDP result is inconclusive
 and does not prove an external packet reached the host. The public Tailscale
 Funnel hostname remains reachable separately; no direct raw host TCP service
 was observed from Pi3.
+
+## Post-deployment Funnel admission checks (2026-12-29 16:15 UTC)
+
+After installing `worldd` revision `fcf53120`, read-only HTTPS probes through
+the public Tailscale Funnel returned 200 for the signed node record and public
+provider configuration, 401 for unauthenticated manifest, asset, and account
+session requests, and 204 for the allowed-Origin player-management preflight.
+This rechecks the public route and unauthenticated admission boundary after
+the deployment. It does not exercise a bearer invite, provider login, admitted
+asset transfer, or browser session.
+Read-only Tailscale Funnel/Serve status showed only `/` proxying to the
+loopback `worldd` gateway. `ss` confirmed the `worldd` HTTP, `accountd`, and
+region-provider listeners on loopback; the input firewall policy is drop, with
+an explicit inbound UDP rule for the embedded ZeroTier listener. No other
+public service mapping was present in the Funnel status.
+The trusted-origin `/api/challenge` preflight returned 204. An untrusted-origin
+preflight and an empty untrusted-origin challenge POST both returned 403.
