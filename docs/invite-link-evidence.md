@@ -1378,3 +1378,15 @@ The browser recorded the peer failure, accepted zero peer bytes, and retrieved
 the full asset from the authorized owner `worldd`. This is simulated
 connection-state failure handling; it does not demonstrate a real ICE/NAT
 failure, CDN selection after failure, or delivery across independent networks.
+
+At 2026-12-29 04:03 UTC, `npm run test:world-gateway` passed again from the
+synced external build tree. The fixture's signed hybrid manifest declares a
+private asset and one CDN-published asset at a local operator-controlled HTTPS
+test origin. A cold Chromium profile fetched the selected CDN asset from that
+origin and recorded its complete byte count as CDN traffic, with zero peer or
+worldd asset bytes. The test then made the local CDN return 503 and injected a
+failed peer connection after its answer; the browser recorded the CDN and
+peer failures, accepted zero peer bytes, and received the complete asset from
+the authorized owner worldd. This uses no Cloudflare service or account. It
+does not verify a real public CDN, real ICE/NAT failure, or cross-network
+performance.
