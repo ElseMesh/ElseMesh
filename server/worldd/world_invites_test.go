@@ -496,6 +496,7 @@ func TestBatchProviderIdentifierRegistrationIsAtomicAndStoresOnlyHashes(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	store = worldInviteStore{}
 	if err := json.Unmarshal(conflictContents, &store); err != nil {
 		t.Fatal(err)
 	}
