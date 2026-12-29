@@ -232,6 +232,22 @@ exhaustive penetration test, high-volume abuse resistance, or Flip7 gameplay.
 The Flip7 SSH endpoint was unavailable during this audit, so the current
 device network and egress route remain unverified.
 
+## Player management and bridge checks (2026-12-29 03:35 UTC)
+
+After deploying the current ZeroTier-enabled `worldd` revision, Pi3 reached
+the public Tailscale Funnel route. `GET /api/world/player-identities` returned
+405, an `OPTIONS` request from the configured ElseMesh Origin returned 204,
+and an empty unsigned JSON `POST` returned 403 with the validation error for
+the missing world sign-in ID. The request contained no provider token,
+account key, role grant, invite ticket, or identity value and did not mutate
+the player store. Source and focused tests separately cover the accepted
+owner-granted, account-key-signed registration/revocation format. This does
+not verify that the browser's real owner flow succeeds.
+
+The loopback region provider returned 200 for `/healthz` and its presentation
+logo. This confirms service liveness and one static route only; it does not
+prove that a visitor's selected dynamic region or complete scene renders.
+
 ## Live Funnel admission and Origin recheck (2026-12-27 23:06 UTC)
 
 Read-only checks through the active Funnel returned 200 for `/healthz`, the
