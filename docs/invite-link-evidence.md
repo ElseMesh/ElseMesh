@@ -1517,3 +1517,12 @@ now passes the owner connector's diagnostic snapshot through that replacement;
 focused local-region and world-gateway Chromium tests pass. A second live
 probe after deployment is needed to verify that the browser report exposes the
 selected route and transport.
+
+At 2026-12-29 07:43 UTC, the deployed diagnostic pass-through was verified in
+the live host-side headless browser. After Chrome reported local-network access
+as denied, the signed public invite gateway route connected with WebRTC and
+the client recorded payload transfers. No invalid dynamic-region response
+reason appeared. The browser did not complete scene loading within the probe
+window, and this same-host check does not prove separate-network ICE or Flip7
+rendering. The short-lived spare claim remains unbound and expires; the
+player-1 invite was not used.
