@@ -1815,3 +1815,11 @@ Telegram secret variable names; neither the worldd child nor the supervisor
 contained secret/token variables. The supervisor carried only public provider
 IDs, and no cloudflared child was running in the stable-Funnel configuration.
 This verifies the current secret-process boundary, not a live provider login.
+
+At 2026-12-29 18:04 UTC, a separate 24-hour player-4 test invite was created
+after local and public gateway health checks returned HTTP 200 and the signed
+node record's private locator matched the active invite listener. The invite
+store confirmed the ticket unrevoked and unclaimed until
+2026-12-30 18:04:27 UTC. The existing player-3 friend invite remained
+unrevoked and unclaimed. The test bearer URL was provided directly to the user
+and is intentionally not stored here; it has not yet been redeemed.
