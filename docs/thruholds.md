@@ -217,11 +217,12 @@ directoryd --http 127.0.0.1:<directoryd-port> --data ./directory-data
 
 `--public-gateway-data-policy` is signed into the node record. It defaults to
 `control-only`, allowing connection setup and small control messages while
-keeping static asset bytes on CDN, direct WebRTC, or an authorized private
-route. Set it to `world-data` only when the public HTTPS/WSS gateway is an
-approved asset path. The policy applies to all public gateways serving that
-`worldd` listener; leave it `control-only` when any such route is a Cloudflare
-Quick Tunnel.
+keeping asset and dynamic-region bytes on CDN, direct WebRTC, or an authorized
+private route. Set it to `world-data` only when the public HTTPS/WSS gateway is
+an approved content path. This permits admitted, currently selected region
+responses and asset requests over HTTPS/WSS; worldd continues enforcing the
+visitor capability and selection. The policy applies to all public gateways
+serving that `worldd` listener.
 
 For local use, `directoryd` asks the OS for an available loopback port and prints the selected address. A public reverse proxy or service manager needs a stable upstream, so configure an available loopback port explicitly as shown above.
 

@@ -117,16 +117,15 @@ service limits](https://www.namecheap.com/support/api/methods/domains-dns/)
 and Cloudflare's [partial DNS](https://developers.cloudflare.com/dns/zone-setups/partial-setup/)
 and [subdomain-zone availability](https://developers.cloudflare.com/dns/zone-setups/subdomain-setup/).
 
-If deployed, a named Tunnel must be restricted to bounded control traffic such
-as lookup and WebRTC offer/answer signaling. Do not create a public route that
-permits world-asset delivery through the Tunnel. The owner-signed node record
-now declares `gatewayDataPolicy`, which defaults to `control-only`; the client
-tries an opted-in CDN first and then refuses asset transfer over a control-only
-gateway when no direct WebRTC or private ZeroTier route is available. An owner
-can select `world-data` only for an approved public asset gateway. Keep the
-default when any route to the listener is a Cloudflare Tunnel. The supervised
-Quick Tunnel is a testing route; a durable named Cloudflare Tunnel has not
-been created or configured.
+The owner-signed node record declares `gatewayDataPolicy`, which defaults to
+`control-only`. In that mode, the client tries an opted-in CDN first and then
+requires direct WebRTC or the signed private ZeroTier route for asset and
+dynamic-region provider bytes. An owner may select `world-data` only for an
+approved public content gateway. In that mode, `worldd` still checks invite or
+portal admission, the current content capability, and the visitor's selected
+assets/regions before returning bytes over HTTPS/WSS. Public tunnels remain
+subject to their provider's limits and terms; prefer an operator-approved
+Tailscale Funnel or another gateway when it fits the owner's deployment.
 
 Direct WebRTC still needs public ICE reachability. Rendezvous mode defaults to Cloudflare's STUN endpoint
 `stun.cloudflare.com:3478`. The source now includes a signaling-only Durable
@@ -242,7 +241,7 @@ active, using a separate UDP socket; this does not support a local bind
 collision as the cause. Independent-network NAT reachability remains
 unresolved. See the dated probe details in [`PROGRESS.md`](../PROGRESS.md).
 
-The client supports ordered provider fallback, verifies signed ZeroTier node records, and validates the owner-signed world manifest after connecting. Source supports rendezvous-only signed advertisements, a host-identity challenge, bounded WebRTC signaling, and a browser that requires the direct WebRTC data channel for all world traffic. The Worker contract tests cover the signaling state machine and reject world-data messages.
+The client supports ordered provider fallback, verifies signed ZeroTier node records, and validates the owner-signed world manifest after connecting. Source supports rendezvous-only signed advertisements, a host-identity challenge, bounded WebRTC signaling, and direct WebRTC data channels. A public gateway carries world-data only when the owner-signed policy explicitly allows it; otherwise world-data stays on direct WebRTC or the signed private route. The Worker contract tests cover the signaling state machine and reject world-data messages.
 
 `test/world-rendezvous.mjs` exercises gateway-less HostID discovery, public-gateway failure followed by rendezvous, and confirms the browser client does not send manifest requests over the Worker. `server/worldd/rendezvous_test.go` runs the host handshake against a local signaling fixture and serves the signed manifest over a Pion WebRTC data channel. The opt-in `server/worldd/rendezvous_live_test.go` follows an invite through the deployed Worker and verifies the signed provider and Durable Object signaling. Its 2026-11-19 cross-internet run from pi3 completed lookup and signaling with visitor ZeroTier/tunnel ICE interfaces excluded, then failed direct ICE before a data channel opened. No browser rendering check has passed through this invite route.
 

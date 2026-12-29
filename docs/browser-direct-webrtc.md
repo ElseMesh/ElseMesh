@@ -57,9 +57,11 @@ deployment.
    `requestId`.
 6. The browser may use an explicitly approved direct WebTransport or WebSocket
    path if WebRTC setup fails. This fallback sequence does not change the
-   ZeroTier-first invite rule. It must not fall back to a Cloudflare Tunnel for
-   world assets. If the only available gateway is a control-only Tunnel, fail
-   asset requests clearly when direct data transport is unavailable. Mutating
+   ZeroTier-first invite rule. It must not fall back to a `control-only`
+   gateway for world-data bytes. An owner-approved `world-data` gateway may
+   carry admitted selected assets and dynamic-region responses over HTTPS/WSS.
+   If the only available gateway is `control-only`, fail data requests clearly
+   when direct transport is unavailable. Mutating
    presence updates are never retried after an ambiguous disconnect; this
    avoids applying the same sequence twice. Late responses on the closed
    channel have no matching pending request and are ignored.
@@ -130,13 +132,15 @@ lookup and WebRTC signaling, but must not carry large world-asset transfers.
 Each public gateway's owner-signed node record now carries a
 `gatewayDataPolicy`. It defaults to `control-only`; in that mode, the browser
 tries an opted-in CDN first, then requires a direct WebRTC channel for static
-asset bytes. It reports the blocked fallback instead of moving those bytes to
-the HTTPS/WSS gateway. An operator may set `--public-gateway-data-policy
-world-data` only when the public gateway is an approved content path. This
-policy applies to all public HTTPS/WSS routes to that `worldd` listener. A
-browser that reaches the signed private ZeroTier gateway can use that path for
-asset data. ZeroTier remains an optional daemon-to-daemon transport and does
-not make a browser join the overlay.
+asset bytes and dynamic-region provider responses. It reports the blocked
+fallback instead of moving those bytes to the HTTPS/WSS gateway. An operator
+may set `--public-gateway-data-policy world-data` only when the public gateway
+is an approved content path. That policy allows admitted, selected region
+responses and asset requests over public HTTPS/WSS routes to that `worldd`
+listener; it does not bypass invite/portal admission or the visitor's current
+asset selection. A browser that reaches the signed private ZeroTier gateway
+can use that path for world data. ZeroTier remains an optional daemon-to-daemon
+transport and does not make a browser join the overlay.
 
 ## Limits and safety
 
@@ -155,8 +159,8 @@ not make a browser join the overlay.
 - Do not report a direct connection until ICE reaches `connected` or
   `completed` and a request/reply round trip succeeds.
 - **TODO — 75% done — connection-path diagnostics:** the signed
-  `gatewayDataPolicy` defaults to `control-only`; the client blocks static
-  asset fallback over that path and shows the reason in connection help. The
+  `gatewayDataPolicy` defaults to `control-only`; the client blocks asset and
+  dynamic-region fallback over that path and shows the reason in connection help. The
   browser now keeps a bounded client-side report with selected route category,
   transport, gateway data policy, provider attempts, safe failure categories,
   local-network permission outcome, setup time, decoded CDN/worldd payload

@@ -111,13 +111,13 @@ tailnet ID, or Tailscale device identity.
 For resolver fallback, start the long-running `worldd` with
 `--public-gateway 'https://<machine>.<tailnet>.ts.net'`. Its signed node record
 defaults to `gatewayDataPolicy: control-only`: the browser uses Funnel for
-admission, signalling, and small control messages, while asset bytes use an
-opted-in CDN or direct WebRTC/ZeroTier path. Set
-`--public-gateway-data-policy world-data` only when you want asset bytes to
-cross that public gateway and have checked that route's bandwidth and service
-limits. The policy covers every public HTTPS/WSS route to the same `worldd`,
-including any Cloudflare Tunnel; keep the default when a Quick Tunnel is also
-configured.
+admission, signalling, and small control messages, while asset and dynamic-
+region bytes use an opted-in CDN or direct WebRTC/ZeroTier path. Set
+`--public-gateway-data-policy world-data` only when you want admitted, selected
+world content to cross that public gateway and have checked its bandwidth and
+service limits. worldd still enforces the visitor capability and current
+content selection. The policy covers every public HTTPS/WSS route to the same
+`worldd` listener.
 
 The browser first fetches only the gateway's signed `/.well-known/elsemesh/node`
 record. It checks that the signature, WorldID, and owner-key pin match the

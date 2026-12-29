@@ -117,7 +117,9 @@ protocol; it is not part of the current portal handoff.
   it does not replace worldd's admission decision.
 - WebRTC carries data directly between browser and `worldd` when ICE succeeds.
   A gateway can remain `control-only`; an owner may explicitly enable
-  `world-data` if the public HTTPS/WSS gateway is an approved asset path.
+  `world-data` if the public HTTPS/WSS gateway is an approved content path.
+  That permits admitted, currently selected dynamic-region responses and
+  asset requests over HTTPS/WSS without weakening worldd admission checks.
 - For peer-assisted delivery, `worldd` selects candidate cache daemons and
   authorizes only the visitor's currently selected assets. An authorized cache
   daemon synchronizes owner-approved immutable content over libp2p; the browser

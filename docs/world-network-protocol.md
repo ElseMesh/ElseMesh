@@ -284,12 +284,14 @@ target the loopback `worldd` port, never the `accountd` port. See
 
 Each public HTTPS/WSS gateway route in the signed node record has a
 `gatewayDataPolicy`. It defaults to `control-only`; the browser may use that
-route for admission and signalling but will not send static asset bytes over
-it. The browser tries an opted-in CDN first, then needs direct WebRTC or the
-signed private ZeroTier route. Set `--public-gateway-data-policy world-data`
-only when the public gateway is an approved asset path. The choice applies to
-all public routes serving the same `worldd` listener, so keep `control-only`
-if any route is a Cloudflare Quick Tunnel.
+route for admission and signalling but will not send asset or dynamic-region
+bytes over it. The browser tries an opted-in CDN first for eligible static
+assets, then needs direct WebRTC or the signed private ZeroTier route. Set
+`--public-gateway-data-policy world-data` only when the public gateway is an
+approved content path. That permits admitted, currently selected dynamic-region
+responses and asset requests over HTTPS/WSS; worldd still enforces the same
+capability and selection checks. The choice applies to all public routes
+serving the same `worldd` listener.
 
 ### Invite resolution and connection ports
 

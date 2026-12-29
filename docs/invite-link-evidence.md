@@ -1578,3 +1578,14 @@ through the public Tailscale Funnel hostname. Both returned HTTP 401 without
 an invite capability. This confirms the public fallback gateway preserves the
 same worldd admission gate; no invite bearer was sent, and no content was
 retrieved.
+
+During a 2026-12-29 09:25-09:28 UTC headless Chromium probe using a short-lived
+test invite, the browser clicked the explicit **Try ZeroTier route** action.
+It attempted the invite's private locator and then contacted the public
+Tailscale gateway; the signed node record reported `gatewayDataPolicy:
+world-data`. The loader reached 16% but made no dynamic-region request to
+worldd during the probe; it showed neither invite rejection nor the earlier
+invalid-region error. This was the deployed browser bundle before the source
+policy fix. It did not prove successful admission or scene loading; it exposed
+that the region request still required direct WebRTC even when the owner had
+approved public `world-data` delivery.
