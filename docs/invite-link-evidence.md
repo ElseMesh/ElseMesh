@@ -1601,3 +1601,17 @@ did not record the invite URL or selected region IDs. This was run on the same
 host as worldd, so it verifies the source client and live WSS gateway path but
 not a client on a separate internet connection. It did not test dynamic cell
 payloads, static assets, CDN delivery, Flip7, or rendered content.
+
+At 2026-12-29 10:53 UTC, Flip7 loaded the deployed browser bundle marked
+`addadb3e` in an isolated virtual display while connected directly to the
+shared ElseMesh ZeroTier network; Pi3 was not in the path. A fresh short-lived
+invite passed avatar selection and began loading the world without the earlier
+`invite_auth_required` failure. The browser diagnostics selected
+`invite-gateway` over WebSocket with `world-data`; Local Network Access was
+reported unavailable, so the browser did not use the ticket's private
+ZeroTier locator. Diagnostics counted 6,582,830 worldd payload bytes and zero
+CDN bytes. The loading screen remained at 16 of 123 starting items (37%) at
+4:31, with no rendered scene. This verifies deployed invite admission and the
+public WSS fallback from Flip7, but not browser-direct ZeroTier, completion of
+dynamic-region loading, or a playable scene. The temporary invite URL was not
+recorded.
