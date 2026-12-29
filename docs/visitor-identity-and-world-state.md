@@ -531,7 +531,7 @@ links must be shown as unavailable rather than invented. See the [Google People 
 [Meta profile-link permission notes](https://developers.facebook.com/docs/facebook-login/changelog/),
 and [Telegram login widget fields](https://core.telegram.org/widgets/login/).
 
-**Implementation — 65% done:** `accountd` returns the stable world-scoped
+**Implementation — 70% done:** `accountd` returns the stable world-scoped
 account subject plus hashes of verified provider claims; raw provider values
 are not sent to or persisted by `worldd`. `worldd` can pre-register an exact
 provider identifier, match one or more verified claim hashes to one player,

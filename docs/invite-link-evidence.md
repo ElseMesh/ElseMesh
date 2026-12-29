@@ -1295,3 +1295,13 @@ network integration coverage. It does not verify a live provider sign-in or a
 Flip7 session. The current Flip7 direct-ZeroTier graphics check remains
 unverified because neither ADB nor the configured SSH path could reach the
 device from this host.
+
+At 2026-12-29 02:28 UTC, `go test ./worldd ./accountd -count=1` passed from the
+external build tree after syncing the player identity management implementation.
+Server tests verify registration and revocation through the owner node, private
+store permissions, account-key and owner signatures, role scope and revocation
+checks, wrong-world rejection, raw-value rejection, and the one-year expiry
+bound. `node test/account-provider-client.mjs` and JavaScript syntax checks also
+passed; the browser test verifies the signed request with cookies omitted and
+cache disabled against a mock gateway. These checks do not verify a live world,
+provider account, or administrator handoff of the signed role grant.
