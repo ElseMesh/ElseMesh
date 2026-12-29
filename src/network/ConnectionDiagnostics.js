@@ -4,9 +4,34 @@ const MESSAGE_DIRECTIONS = new Set( [ 'sent', 'received' ] );
 const TRANSFER_SOURCES = new Set( [ 'cdn', 'worldd', 'peer' ] );
 const LOCAL_NETWORK_STATES = new Set( [ 'prompt', 'granted', 'denied', 'declined', 'unavailable' ] );
 const PRIVATE_ROUTE_PROBE_STATES = new Set( [ 'not-attempted', 'started', 'verified', 'blocked', 'failed', 'skipped' ] );
-const FAILURE_REASONS = new Set( [ 'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE' ] );
+const FAILURE_REASONS = new Set( [
+	'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE',
+	'invite_auth_required', 'invite_invalid', 'INVITE_INVALID', 'visitor_identity_required', 'asset_not_selected', 'content_cache_not_authorized',
+	'asset_not_in_manifest', 'invalid_asset_range', 'asset_unavailable', 'asset_offset_out_of_range', 'world_presence_required',
+	'dynamic_region_provider_unavailable', 'target_peer_unreachable', 'target_stream_unavailable', 'target_response_mismatch',
+] );
 const MAX_EVENTS = 64;
 const MAX_ROUTE_ATTEMPTS = 16;
+const MAX_WORK_RECORDS = 96;
+const MAX_REQUEST_RECORDS = 128;
+const MAX_ACTIVE_OPERATIONS = 32;
+const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'portal.admit', 'visitor.challenge', 'peer-assets.asset.get' ] );
+const WORK_STAGES = new Set( [ 'queued', 'fetching', 'preparing', 'installing', 'complete', 'failed' ] );
+
+function safeAssetID( value ) {
+	return typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test( value ) ? value : null;
+}
+
+function safeRequestID( value ) {
+	return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test( value ) ? value : 'invalid';
+}
+
+function responseBytes( response ) {
+	const encoded = response?.type === 'asset.chunk' ? response.chunk : response?.type === 'region.response' ? response.regionBody : null;
+	if ( typeof encoded !== 'string' ) return null;
+	const padding = encoded.endsWith( '==' ) ? 2 : encoded.endsWith( '=' ) ? 1 : 0;
+	return Math.max( 0, Math.floor( encoded.length * 3 / 4 ) - padding );
+}
 
 export function connectionFailureReason( error ) {
 	if ( error?.name === 'AbortError' ) return 'aborted';
@@ -29,6 +54,11 @@ export class ConnectionDiagnostics {
 		this.payloadBytes = { cdn: 0, worldd: 0 };
 		this.serializedMessageBytes = Object.fromEntries( [ ...TRANSPORTS ].map( transport => [ transport, { sent: 0, received: 0 } ] ) );
 		this.transferFailures = { cdn: 0, worldd: 0 };
+		this.nextWorkId = 1;
+		this.activeWork = new Map();
+		this.workHistory = [];
+		this.pendingRequests = new Map();
+		this.requestHistory = [];
 	}
 
 	#event( event ) {
@@ -108,9 +138,87 @@ export class ConnectionDiagnostics {
 		this.#event( { type: 'transfer-failed', source, reason: connectionFailureReason( error ) } );
 	}
 
+	startWork( { kind, assetId = null, stage = 'queued', phase = null, expectedBytes = null } = {} ) {
+		if ( kind !== 'startup-asset' || ! WORK_STAGES.has( stage ) ) return null;
+		if ( this.activeWork.size >= MAX_ACTIVE_OPERATIONS ) this.activeWork.delete( this.activeWork.keys().next().value );
+		const id = this.nextWorkId ++;
+		const now = Math.round( Math.max( 0, performance.now() - this.startedAt ) );
+		const work = {
+			id, kind, assetId: safeAssetID( assetId ), stage,
+			phase: typeof phase === 'string' && /^[a-z0-9-]{1,48}$/.test( phase ) ? phase : null,
+			startedAtMs: now, updatedAtMs: now,
+			expectedBytes: Number.isSafeInteger( expectedBytes ) && expectedBytes >= 0 ? expectedBytes : null,
+		};
+		this.activeWork.set( id, work );
+		this.#recordWork( { type: 'work-started', ...work } );
+		return id;
+	}
+
+	updateWork( id, stage, { bytes = null, phase = null } = {} ) {
+		const work = this.activeWork.get( id );
+		if ( ! work || ! WORK_STAGES.has( stage ) || stage === 'complete' || stage === 'failed' ) return;
+		work.stage = stage;
+		if ( typeof phase === 'string' && /^[a-z0-9-]{1,48}$/.test( phase ) ) work.phase = phase;
+		work.updatedAtMs = Math.round( Math.max( 0, performance.now() - this.startedAt ) );
+		if ( Number.isSafeInteger( bytes ) && bytes >= 0 ) work.bytes = bytes;
+		this.#recordWork( { type: 'work-stage', id, kind: work.kind, assetId: work.assetId, stage, phase: work.phase, bytes: work.bytes ?? null } );
+	}
+
+	finishWork( id, { success, error, bytes = null } = {} ) {
+		const work = this.activeWork.get( id );
+		if ( ! work ) return;
+		this.activeWork.delete( id );
+		const stage = success ? 'complete' : 'failed';
+		this.#recordWork( {
+			type: 'work-finished', id, kind: work.kind, assetId: work.assetId, stage,
+			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) - work.startedAtMs ),
+			bytes: Number.isSafeInteger( bytes ) && bytes >= 0 ? bytes : work.bytes ?? null,
+			reason: success ? undefined : connectionFailureReason( error ),
+		} );
+	}
+
+	#recordWork( record ) {
+		this.workHistory.push( { atMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ), ...record } );
+		if ( this.workHistory.length > MAX_WORK_RECORDS ) this.workHistory.splice( 0, this.workHistory.length - MAX_WORK_RECORDS );
+	}
+
+	startRequest( { requestId, type, assetId = null, offset = null, length = null } = {} ) {
+		if ( ! REQUEST_TYPES.has( type ) ) return null;
+		if ( this.pendingRequests.size >= MAX_ACTIVE_OPERATIONS ) this.pendingRequests.delete( this.pendingRequests.keys().next().value );
+		const atMs = Math.round( Math.max( 0, performance.now() - this.startedAt ) );
+		const record = {
+			requestId: safeRequestID( requestId ), type, assetId: safeAssetID( assetId ), atMs,
+			offset: Number.isSafeInteger( offset ) && offset >= 0 ? offset : null,
+			length: Number.isSafeInteger( length ) && length >= 0 ? length : null,
+		};
+		this.pendingRequests.set( record.requestId, record );
+		this.#recordRequest( { type: 'request-started', ...record } );
+		return record.requestId;
+	}
+
+	finishRequest( requestId, { response = null, error = null } = {} ) {
+		if ( ! requestId ) return;
+		const pending = this.pendingRequests.get( requestId );
+		if ( ! pending ) return;
+		this.pendingRequests.delete( requestId );
+		this.#recordRequest( {
+			type: 'request-finished', requestId, requestType: pending.type, assetId: pending.assetId,
+			atMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
+			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) - pending.atMs ),
+			route: this.selectedRoute, transport: this.transport,
+			responseType: typeof response?.type === 'string' && /^[a-z0-9.-]{1,64}$/.test( response.type ) ? response.type : null,
+			responseBytes: responseBytes( response ), reason: error ? connectionFailureReason( error ) : null,
+		} );
+	}
+
+	#recordRequest( record ) {
+		this.requestHistory.push( record );
+		if ( this.requestHistory.length > MAX_REQUEST_RECORDS ) this.requestHistory.splice( 0, this.requestHistory.length - MAX_REQUEST_RECORDS );
+	}
+
 	snapshot() {
 		return {
-			protocol: 'elsemesh.connection-diagnostics/3',
+			protocol: 'elsemesh.connection-diagnostics/4',
 			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
 			selected: this.selectedRoute ? {
 				route: this.selectedRoute,
@@ -127,6 +235,14 @@ export class ConnectionDiagnostics {
 				// base64 expansion, but browser APIs do not expose lower-layer bytes.
 				serializedMessageBytes: Object.fromEntries( Object.entries( this.serializedMessageBytes ).map( ( [ transport, directions ] ) => [ transport, { ...directions } ] ) ),
 				failures: { ...this.transferFailures },
+			},
+			startupWork: {
+				active: [ ...this.activeWork.values() ].map( work => ( { ...work, elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) - work.startedAtMs ), idleMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) - work.updatedAtMs ) } ) ),
+				history: this.workHistory.map( record => ( { ...record } ) ),
+			},
+			requests: {
+				pending: [ ...this.pendingRequests.values() ].map( request => ( { ...request, elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) - request.atMs ) } ) ),
+				history: this.requestHistory.map( record => ( { ...record } ) ),
 			},
 			events: this.events.map( event => ( { ...event } ) ),
 		};

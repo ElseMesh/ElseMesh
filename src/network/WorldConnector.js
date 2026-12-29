@@ -357,6 +357,18 @@ export class WorldConnector {
 		this.connectionDiagnostics.recordTransferFailure( source, error );
 	}
 
+	startStartupAsset( assetId, expectedBytes = null ) {
+		return this.connectionDiagnostics.startWork( { kind: 'startup-asset', assetId, stage: 'fetching', expectedBytes } );
+	}
+
+	updateStartupAsset( operation, stage, details ) {
+		this.connectionDiagnostics.updateWork( operation, stage, details );
+	}
+
+	finishStartupAsset( operation, result ) {
+		this.connectionDiagnostics.finishWork( operation, result );
+	}
+
 	recordLocalNetworkAccess( state ) {
 		this.connectionDiagnostics.recordLocalNetworkAccess( state );
 	}
@@ -1478,6 +1490,18 @@ export class WorldConnector {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get', 'peer-assets.upload.grant.get', 'peer-assets.candidates.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+		const diagnosticRequestId = this.connectionDiagnostics.startRequest( { requestId, type: message.type, assetId: message.assetId, offset: message.offset, length: message.length } );
+		try {
+			const response = await this.#performRequest( message, { signal, directOnly, requestId } );
+			this.connectionDiagnostics.finishRequest( diagnosticRequestId, { response } );
+			return response;
+		} catch ( error ) {
+			this.connectionDiagnostics.finishRequest( diagnosticRequestId, { error } );
+			throw error;
+		}
+	}
+
+	async #performRequest( message, { signal, directOnly, requestId } ) {
 		let connection = await this.#connection( signal );
 		throwIfAborted( signal );
 		if ( directOnly && connection.kind !== 'webrtc' ) throw directWorldPathError( 'This world gateway is control-only; asset bytes require a direct WebRTC data channel or an available CDN', 'DIRECT_DATA_CHANNEL_REQUIRED' );

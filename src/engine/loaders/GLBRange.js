@@ -16,11 +16,11 @@ const MAX_RANGES_PER_REQUEST = 64;
 
 function align4( value ) { return ( value + 3 ) & ~3; }
 
-async function requestRanges( connector, assetId, ranges, metadata, signal ) {
+async function requestRanges( connector, assetId, ranges, metadata, signal, diagnosticWork ) {
 	const result = [];
 	for ( let offset = 0; offset < ranges.length; offset += MAX_RANGES_PER_REQUEST ) {
 		const batch = ranges.slice( offset, offset + MAX_RANGES_PER_REQUEST );
-		result.push( ...await connector.getAssetRanges( assetId, batch, { ...metadata, signal } ) );
+		result.push( ...await connector.getAssetRanges( assetId, batch, { ...metadata, signal, diagnosticWork } ) );
 	}
 	return result;
 }
@@ -135,9 +135,12 @@ function bytesToBase64( bytes ) {
 }
 
 /** Fetch geometry and only the coarsest indexed mip for each embedded KTX2 image in a GLB. */
-export async function fetchGLBWithCoarseKTX2( connector, assetId, { signal } = {} ) {
+export async function fetchGLBWithCoarseKTX2( connector, assetId, { signal, onStage, diagnosticWork } = {} ) {
 	if ( typeof connector?.getAssetRange !== 'function' || typeof connector?.getAssetRanges !== 'function' ) throw new TypeError( 'Progressive GLB loading requires a range-capable connector' );
-	const first = await connector.getAssetRange( assetId, { start: 0, end: 19, signal } );
+	if ( onStage !== undefined && typeof onStage !== 'function' ) throw new TypeError( 'Progressive GLB stage callback must be a function' );
+	const stage = value => onStage?.( value );
+	stage( 'progressive-header-range' );
+	const first = await connector.getAssetRange( assetId, { start: 0, end: 19, signal, diagnosticWork } );
 	if ( first.bytes.byteLength !== 20 ) throw new Error( 'GLB header range is incomplete' );
 	const header = new DataView( first.bytes.buffer, first.bytes.byteOffset, first.bytes.byteLength );
 	if ( header.getUint32( 0, true ) !== GLB_MAGIC || header.getUint32( 4, true ) !== 2 ) return null;
@@ -145,7 +148,8 @@ export async function fetchGLBWithCoarseKTX2( connector, assetId, { signal } = {
 	const jsonLength = header.getUint32( 12, true );
 	if ( first.totalLength !== assetLength || header.getUint32( 16, true ) !== JSON_CHUNK || jsonLength < 2 || jsonLength > assetLength - 20 ) throw new Error( 'GLB header lengths are invalid' );
 	const metadata = { etag: first.etag, totalLength: assetLength };
-	const jsonRange = await connector.getAssetRange( assetId, { start: 20, end: 19 + jsonLength, ...metadata, signal } );
+	stage( 'progressive-json-range' );
+	const jsonRange = await connector.getAssetRange( assetId, { start: 20, end: 19 + jsonLength, ...metadata, signal, diagnosticWork } );
 	if ( jsonRange.bytes.byteLength !== jsonLength ) throw new Error( 'GLB JSON chunk range is incomplete' );
 	const json = JSON.parse( new TextDecoder().decode( jsonRange.bytes ) );
 	const imageViews = new Map();
@@ -171,7 +175,7 @@ export async function fetchGLBWithCoarseKTX2( connector, assetId, { signal } = {
 	const binOffset = 20 + jsonLength;
 	if ( assetLength === binOffset ) return null;
 	if ( assetLength < binOffset + 8 ) throw new Error( 'GLB BIN chunk header is incomplete' );
-	const binHeaderRange = await connector.getAssetRange( assetId, { start: binOffset, end: binOffset + 7, ...metadata, signal } );
+	const binHeaderRange = await connector.getAssetRange( assetId, { start: binOffset, end: binOffset + 7, ...metadata, signal, diagnosticWork } );
 	if ( binHeaderRange.bytes.byteLength !== 8 ) throw new Error( 'GLB BIN chunk header range is incomplete' );
 	const binHeader = new DataView( binHeaderRange.bytes.buffer, binHeaderRange.bytes.byteOffset, 8 );
 	const binLength = binHeader.getUint32( 0, true );
@@ -190,7 +194,8 @@ export async function fetchGLBWithCoarseKTX2( connector, assetId, { signal } = {
 	if ( geometryLength > binLength || geometryLength > 0 && imageRanges.some( range => range.view.byteOffset < geometryLength ) ) throw new Error( 'GLB geometry and texture ranges overlap' );
 	const initialRanges = [ ...imageRanges.map( range => ( { start: range.start, end: range.start + KTX2_HEADER_BYTES - 1 } ) ) ];
 	if ( geometryLength ) initialRanges.push( { start: binaryChunkOffset, end: binaryChunkOffset + geometryLength - 1 } );
-	const initialBytes = await requestRanges( connector, assetId, initialRanges, metadata, signal );
+	stage( 'progressive-geometry-ranges' );
+	const initialBytes = await requestRanges( connector, assetId, initialRanges, metadata, signal, diagnosticWork );
 	const geometry = geometryLength ? bytesForRange( initialBytes, binaryChunkOffset, binaryChunkOffset + geometryLength - 1 ) : new Uint8Array();
 	for ( const image of imageRanges ) {
 		image.header = bytesForRange( initialBytes, image.start, image.start + KTX2_HEADER_BYTES - 1 );
@@ -203,7 +208,7 @@ export async function fetchGLBWithCoarseKTX2( connector, assetId, { signal } = {
 	const indexRanges = imageRanges.filter( image => image.indexLength > KTX2_HEADER_BYTES ).map( image => ( {
 		start: image.start + KTX2_HEADER_BYTES, end: image.start + image.indexLength - 1,
 	} ) );
-	const indexBytes = indexRanges.length ? await requestRanges( connector, assetId, indexRanges, metadata, signal ) : [];
+	const indexBytes = indexRanges.length ? await requestRanges( connector, assetId, indexRanges, metadata, signal, diagnosticWork ) : [];
 	const payloadRanges = [];
 	for ( const image of imageRanges ) {
 		image.headerAndIndex = new Uint8Array( image.indexLength );
@@ -217,7 +222,9 @@ export async function fetchGLBWithCoarseKTX2( connector, assetId, { signal } = {
 			start: Math.max( range.start, image.start + image.indexLength ), end: range.end,
 		} ) ).filter( range => range.start <= range.end ) );
 	}
-	const payloadBytes = payloadRanges.length ? await requestRanges( connector, assetId, payloadRanges, metadata, signal ) : [];
+	stage( 'progressive-coarse-texture-ranges' );
+	const payloadBytes = payloadRanges.length ? await requestRanges( connector, assetId, payloadRanges, metadata, signal, diagnosticWork ) : [];
+	stage( 'progressive-assembly' );
 	const coarseImages = [];
 	const progressiveImages = [];
 	for ( const image of imageRanges ) {

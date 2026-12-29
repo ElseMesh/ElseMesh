@@ -1911,6 +1911,8 @@ export class UI {
 		this._buildPanel();
 		this._buildHelp();
 		this._buildStart();
+		this.loaderDiagnosticsButton = document.querySelector( '#loader .loader-diagnostics-button' );
+		this.loaderDiagnosticsButton?.addEventListener( 'click', () => this.#downloadConnectionDiagnostics() );
 		this.tipEl = h( 'div', 'em-tip', { role: 'tooltip', 'aria-hidden': 'true' } );
 		this.root.append( this.tipEl );
 		this.container.append( this.root );
@@ -2236,6 +2238,7 @@ export class UI {
 	setConnectionDiagnosticsProvider( provider ) {
 		this.connectionDiagnosticsProvider = typeof provider === 'function' ? provider : null;
 		if ( this.connectionDiagnosticsButton ) this.connectionDiagnosticsButton.hidden = ! this.connectionDiagnosticsProvider;
+		if ( this.loaderDiagnosticsButton ) this.loaderDiagnosticsButton.hidden = ! this.connectionDiagnosticsProvider;
 	}
 
 	setConnectionRetryHandler( handler ) {
@@ -2249,7 +2252,18 @@ export class UI {
 			this.toast( 'Connection report is not available yet' );
 			return;
 		}
-		const blob = new Blob( [ `${JSON.stringify( report, null, 2 )}\n` ], { type: 'application/json' } );
+		const loaderState = this._loaderState();
+		const diagnosticReport = {
+			...report,
+			loader: {
+				status: loaderState.status || null,
+				percentText: loaderState.pct?.textContent || null,
+				elapsedText: loaderState.time?.textContent || null,
+				detailDone: loaderState.detailDone,
+				detailTotal: loaderState.detailTotal,
+			},
+		};
+		const blob = new Blob( [ `${JSON.stringify( diagnosticReport, null, 2 )}\n` ], { type: 'application/json' } );
 		const url = URL.createObjectURL( blob );
 		const link = document.createElement( 'a' );
 		link.href = url;
@@ -3490,6 +3504,8 @@ export class UI {
 			ld.stageT = performance.now();
 			ld.tau = typeof until === 'number' ? 40000 : 6000;
 			ld.detail = - 1;
+			ld.detailDone = null;
+			ld.detailTotal = null;
 			if ( p >= 1 ) ld.shown = 1;
 
 		}
@@ -3511,6 +3527,8 @@ export class UI {
 		const ld = this._loaderState();
 		if ( ! ( total > 0 ) ) return;
 		ld.detail = clamp( done / total, 0, 1 );
+		ld.detailDone = done;
+		ld.detailTotal = total;
 		if ( status != null ) ld.status = String( status );
 		if ( ld.statusEl ) ld.statusEl.textContent = `${ ld.status.replace( /…$/, '' ) } · ${ done } / ${ total }`;
 		this._loaderPaint();
@@ -3693,7 +3711,7 @@ export class UI {
 		const L = document.getElementById( 'loader' );
 		const q = ( sel ) => L && L.querySelector( sel );
 		const ld = this._ld = {
-			from: 0, until: 0.05, shown: 0, stageT: performance.now(), tau: 6000, detail: - 1, status: '',
+			from: 0, until: 0.05, shown: 0, stageT: performance.now(), tau: 6000, detail: - 1, detailDone: null, detailTotal: null, status: '',
 			t0: performance.now(), stopped: false,
 			fill: q( '.loader-fill' ), pct: q( '.loader-pct' ), time: q( '.loader-time' ), statusEl: q( '.loader-status' ),
 		};

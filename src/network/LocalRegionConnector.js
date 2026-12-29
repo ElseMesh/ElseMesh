@@ -959,11 +959,12 @@ export class LocalRegionConnector {
 		}
 	}
 
-	async getAsset( assetId, { signal } = {} ) {
+	async getAsset( assetId, { signal, diagnosticWork = null } = {} ) {
 		abortIfNeeded( signal );
 		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
 		const cached = this.assets.get( assetId, cachePriorityRank );
 		if ( cached ) {
+			this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'browser-memory-cache' } );
 			await this.diskCache?.touch( assetId, cachePriorityRank );
 			return cached;
 		}
@@ -974,6 +975,7 @@ export class LocalRegionConnector {
 		const phaseMs = {};
 		let phaseStartedAt = performance.now();
 		let diskBytes = null;
+		this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'browser-disk-cache-read' } );
 		try { diskBytes = await this.diskCache?.get( assetId, cachePriorityRank ) || null; } catch ( error ) {
 			if ( this.regionDiagnostics ) console.warn( 'ElseMesh local-region disk cache read failed:', error );
 		}
@@ -989,6 +991,7 @@ export class LocalRegionConnector {
 			}
 		}
 		if ( diskBytes ) {
+			this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'browser-disk-cache-verify' } );
 			if ( this.regionPayloadAssets.has( assetId ) && ! await this.#verifyRegionPayload( assetId, diskBytes ) ) diskBytes = null;
 		}
 		if ( diskBytes ) {
@@ -1002,6 +1005,7 @@ export class LocalRegionConnector {
 		const publicAsset = this.#publicCDNAsset( assetId );
 		if ( publicAsset && publicAsset.bytes <= MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES ) {
 			try {
+				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'shared-cdn' } );
 				const bytes = await this.#loadPublicCDNAsset( publicAsset, signal, cachePriorityRank, assetId );
 				return this.#cacheAsset( assetId, bytes );
 			} catch ( error ) {
@@ -1011,6 +1015,7 @@ export class LocalRegionConnector {
 		}
 		if ( this.regionTransportConnector?.fetchPeerAsset && /^sha256:[0-9a-f]{64}$/.test( assetId ) ) {
 			try {
+				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'peer-cache' } );
 				const bytes = await this.regionTransportConnector.fetchPeerAsset( assetId, { signal } );
 				if ( bytes && bytes.byteLength > 0 && bytes.byteLength <= MAX_LOCAL_REGION_BYTES && await this.#verifyRegionPayload( assetId, bytes ) ) {
 					this.#registerExternalTextureAssets( assetId, bytes );
@@ -1025,12 +1030,14 @@ export class LocalRegionConnector {
 			}
 		}
 		if ( syntheticAssetLoader ) {
+			this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'generated-asset' } );
 			const bytes = await syntheticAssetLoader( signal );
 			requireValue( bytes instanceof Uint8Array && bytes.byteLength > 0 && bytes.byteLength <= MAX_STATIC_MODEL_INSTANCE_SET_BYTES, 'Generated local static-model descriptor exceeds its size limit' );
 			this.#persistDiskEntries( [ { assetId, bytes, digest: null, priorityRank: cachePriorityRank } ], 'local static-model descriptor' );
 			if ( this.regionDiagnostics ) console.info( 'ElseMesh local static-model descriptor generated:', JSON.stringify( { assetId, bytes: bytes.byteLength, elapsedMs: performance.now() - startedAt } ) );
 			return this.#cacheAsset( assetId, bytes );
 		}
+		this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'world-provider' } );
 		const bytes = await this.#withRegionLease( assetURL, signal, async ( response, leaseSignal ) => {
 			if ( response.status === 404 ) {
 				if ( this.regionPayloadAssets.has( assetId ) ) throw new Error( 'Local provider omitted a declared cell payload asset' );
@@ -1143,7 +1150,7 @@ export class LocalRegionConnector {
 		for ( const textureAssetId of externalTextureAssetIDs( bytes ) ) this.registerExternalTextureAsset( parentAssetId, textureAssetId );
 	}
 
-	async getAssetRange( assetId, { start, end, etag, sha256, totalLength, signal } = {} ) {
+	async getAssetRange( assetId, { start, end, etag, sha256, totalLength, signal, diagnosticWork = null } = {} ) {
 		abortIfNeeded( signal );
 		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
 		requireValue( this.manifest && this.regionAssets.has( assetId ), 'Local region asset was not declared by the provider' );
@@ -1154,6 +1161,7 @@ export class LocalRegionConnector {
 		const rangeKey = `${assetId}\n${etag || ''}\n${start}-${end}`;
 		const cached = this.#getAssetRange( rangeKey, cachePriorityRank );
 		if ( cached ) {
+			this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'browser-memory-range-cache' } );
 			if ( etag && totalLength !== undefined ) await this.diskCache?.touch( `${assetId}\0range\0${etag}\0${start}-${end}`, cachePriorityRank );
 			if ( sha256 ) requireValue( await this.#matchesSHA256( cached.bytes, sha256 ), 'Cached local region range does not match its digest' );
 			return cached;
@@ -1161,6 +1169,7 @@ export class LocalRegionConnector {
 		const diskKey = etag ? `${assetId}\0range\0${etag}\0${start}-${end}` : null;
 		if ( diskKey && totalLength !== undefined && this.diskCache ) {
 			try {
+				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'range-disk-cache-read' } );
 				const diskReadStartedAt = performance.now();
 				const bytes = await this.diskCache.get( diskKey, cachePriorityRank );
 				if ( bytes && bytes.byteLength === end - start + 1 && ( ! sha256 || await this.#matchesSHA256( bytes, sha256 ) ) ) {
@@ -1175,6 +1184,7 @@ export class LocalRegionConnector {
 		}
 		const fullAsset = this.assets.get( assetId, cachePriorityRank );
 		if ( fullAsset ) {
+			this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'browser-memory-asset-cache' } );
 			await this.diskCache?.touch( assetId, cachePriorityRank );
 			let fullETag = textureAssetETag( assetId );
 			if ( ! fullETag ) {
@@ -1196,6 +1206,7 @@ export class LocalRegionConnector {
 		const publicETag = publicAsset ? `"sha256-${assetId.slice( 'sha256:'.length )}"` : '';
 		if ( publicAsset && ( totalLength === undefined || totalLength === publicAsset.bytes ) && ( etag === undefined || etag === publicETag ) ) {
 			try {
+				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'shared-cdn-range-source' } );
 				const fullBytes = await this.#loadPublicCDNAsset( publicAsset, signal, cachePriorityRank );
 				this.#cacheAsset( assetId, fullBytes );
 				const rangeEnd = Math.min( end, fullBytes.byteLength - 1 );
@@ -1210,6 +1221,7 @@ export class LocalRegionConnector {
 			}
 		}
 		const assetURL = this.regionAssets.get( assetId );
+		this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'world-provider-range-source' } );
 		return this.#withRegionLease( assetURL, signal, async ( response, leaseSignal ) => {
 			if ( response.status !== 206 ) throw new Error( `Local region byte-range request returned HTTP ${response.status}; restart from fresh range metadata` );
 			const returnedETag = response.headers.get( 'ETag' );
@@ -1233,8 +1245,9 @@ export class LocalRegionConnector {
 		}, {}, { Range: `bytes=${start}-${end}` } );
 	}
 
-	async getAssetRanges( assetId, ranges, { etag, totalLength, signal } = {} ) {
+	async getAssetRanges( assetId, ranges, { etag, totalLength, signal, diagnosticWork = null } = {} ) {
 		abortIfNeeded( signal );
+		this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'range-cache-check' } );
 		const cachePriorityRank = this.#assetCachePriorityRank( assetId );
 		requireValue( this.manifest && this.regionAssets.has( assetId ), 'Local region asset was not declared by the provider' );
 		requireValue( Array.isArray( ranges ) && ranges.length >= 1 && ranges.length <= 64 && ranges.every( range => Number.isSafeInteger( range?.start ) && range.start >= 0 && Number.isSafeInteger( range?.end ) && range.end >= range.start && range.end - range.start + 1 <= MAX_LOCAL_REGION_BYTES ), 'Local region byte-range set is invalid' );
@@ -1292,19 +1305,24 @@ export class LocalRegionConnector {
 			offset += batch.length;
 		}
 		missing.sort( ( a, b ) => a.index - b.index );
-		if ( missing.length === 0 ) return results;
+		if ( missing.length === 0 ) {
+			this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'browser-range-cache' } );
+			return results;
+		}
 		if ( missing.length === 1 ) {
 			const range = missing[ 0 ];
-			results[ range.index ] = await this.getAssetRange( assetId, { ...range, etag, totalLength, signal } );
+			results[ range.index ] = await this.getAssetRange( assetId, { ...range, etag, totalLength, signal, diagnosticWork } );
 			return results;
 		}
 		if ( this.regionTransport ) {
+			this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'world-provider-range-batch' } );
 			await Promise.all( missing.map( async range => {
-				results[ range.index ] = await this.getAssetRange( assetId, { ...range, etag, totalLength, signal } );
+				results[ range.index ] = await this.getAssetRange( assetId, { ...range, etag, totalLength, signal, diagnosticWork } );
 			} ) );
 			return results;
 		}
 		const assetURL = this.regionAssets.get( assetId );
+		this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'world-provider-range-batch' } );
 		return this.#withRegionLease( assetURL, signal, async response => {
 			if ( response.status !== 206 ) throw new Error( `Local region multi-range request returned HTTP ${response.status}; restart from fresh range metadata` );
 			const returnedETag = response.headers.get( 'ETag' );
@@ -1553,12 +1571,20 @@ export class LocalRegionConnector {
 			const kind = assetKinds.get( assetId );
 			const isGLB = kind === 'glb' || kind === 'model/gltf-binary';
 			const retryKey = this.#assetRetryKey( assetId );
+			const expectedBytes = this.manifest.assets.find( asset => asset.id === assetId )?.bytes ?? null;
+			const diagnosticWork = this.ownerConnector?.startStartupAsset?.( assetId, expectedBytes ) ?? null;
 			try {
-				const progressive = this.collisionAssetIDs.has( assetId ) || ! isGLB ? null : await fetchGLBWithCoarseKTX2( this, assetId, { signal } );
-				const bytes = progressive?.bytes || await this.getAsset( assetId, { signal } );
+				const progressive = this.collisionAssetIDs.has( assetId ) || ! isGLB ? null : await fetchGLBWithCoarseKTX2( this, assetId, {
+					signal,
+					diagnosticWork,
+					onStage: phase => this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase } ),
+				} );
+				if ( ! progressive ) this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'fetching', { phase: 'full-asset' } );
+				const bytes = progressive?.bytes || await this.getAsset( assetId, { signal, diagnosticWork } );
 				this.forbiddenAssetRetry.delete( retryKey );
-				return { assetId, bytes, progressive };
+				return { assetId, bytes, progressive, diagnosticWork };
 			} catch ( error ) {
+				this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: false, error } );
 				if ( error?.status === 403 ) {
 					const previous = this.forbiddenAssetRetry.get( retryKey );
 					const delayMs = Math.min( REGION_ASSET_FORBIDDEN_RETRY_MAX_MS,
@@ -1571,14 +1597,17 @@ export class LocalRegionConnector {
 			}
 		};
 		const installAsset = async ( prepared, index ) => {
-			const { assetId, bytes, progressive } = prepared;
+			const { assetId, bytes, progressive, diagnosticWork } = prepared;
 			const retain = retainAssets || retainAssetIDs.has( assetId );
 			const installStartedAt = performance.now();
 			try {
+				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'installing', { bytes: bytes.byteLength } );
 				if ( onAsset ) await onAsset( assetId, bytes, progressive );
 				if ( retain ) loaded.set( assetId, bytes );
 				if ( this.regionDiagnostics && onAsset ) console.info( 'ElseMesh local-region installed:', JSON.stringify( { assetId, bytes: bytes.byteLength, elapsedMs: Math.round( performance.now() - installStartedAt ) } ) );
+				this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: true, bytes: bytes.byteLength } );
 			} catch ( error ) {
+				this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: false, error, bytes: bytes.byteLength } );
 				if ( this.regionDiagnostics ) {
 					const log = error?.name === 'AbortError' ? console.debug : console.error;
 					log( error?.name === 'AbortError' ? 'ElseMesh local-region install cancelled:' : 'ElseMesh local-region install failed:', JSON.stringify( { assetId, bytes: bytes.byteLength, elapsedMs: Math.round( performance.now() - installStartedAt ), error: error?.stack || String( error ) } ) );

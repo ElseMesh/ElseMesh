@@ -1,0 +1,40 @@
+# Connection and startup diagnostics
+
+Invite clients have a **Download diagnostics** button on the loading screen. It
+exports the current loader stage and detail count, route and transport outcome,
+bounded startup-asset history, and recent or still-pending gateway requests.
+For startup assets it records the content hash, byte size when known, whether
+the browser is fetching, preparing, or installing it, the current source/cache
+phase, elapsed and idle time, and safe failure categories. Progressive GLB
+loads identify the range or assembly phase.
+
+The report keeps the newest 96 startup-work events and 128 gateway-request
+events, plus at most 32 active operations. It records no invite ticket,
+content capability, account token, provider URL, region path, or raw exception
+text. Asset SHA-256 IDs and request IDs are included so a world operator can
+match browser activity with `worldd` logs.
+
+`worldd` emits paired `worldd request trace` log entries for manifest,
+role-revocation, asset, dynamic-region, portal, visitor-challenge, and peer
+asset requests. Match the `request_id` in the browser report to the server
+entry. The start entry shows that `worldd` received the request; the completion
+entry includes outcome, safe failure category, elapsed time, response type,
+response bytes, and region HTTP status when applicable. Logs omit visitor
+credentials, IP addresses, world identifiers, region paths, and raw error
+messages.
+
+## Reading a stuck load
+
+- A pending browser request with a matching server start and no completion
+  points to work that has not returned from `worldd` or its provider.
+- A pending request with no matching server start points to delivery, gateway
+  queueing, or a request that did not reach `worldd`.
+- A completed server entry with the same request ID, while the browser still
+  lists it as pending, points to response delivery or browser-side dispatch.
+- An active startup asset with no pending gateway request identifies the
+  browser phase: cache access, shared CDN, peer cache, progressive GLB assembly,
+  or installation into the scene.
+
+These records narrow the failing stage. Browser console or device logs may
+still be needed for browser crashes, GPU failures, or process termination that
+prevents the report from being downloaded.

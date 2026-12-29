@@ -250,6 +250,26 @@ body {
 	transition: opacity 600ms var(--em-ease), max-height 600ms var(--em-ease);
 }
 
+.loader-diagnostics-button {
+	align-self: center;
+	min-height: 36px;
+	padding: 0 calc(12 * var(--em-u));
+	border: 1px solid var(--world-loader-border, var(--em-line-2));
+	border-radius: var(--em-r-sm);
+	background: var(--world-loader-surface, var(--em-fill-2));
+	color: var(--world-loader-text, var(--em-ink));
+	font: inherit;
+	cursor: pointer;
+}
+
+.loader-diagnostics-button:hover {
+	background: rgba(95, 227, 212, 0.18);
+}
+
+.loader-diagnostics-button[hidden] {
+	display: none;
+}
+
 #loader.is-compiling .loader-note {
 	max-height: 4em;
 	opacity: 1;

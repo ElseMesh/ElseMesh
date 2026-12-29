@@ -2405,7 +2405,15 @@ func (d *daemon) handlePeerStream(stream network.Stream) {
 	_ = json.NewEncoder(stream).Encode(response)
 }
 
-func (d *daemon) localRequest(request gatewayMessage) (peerResponse, error) {
+func (d *daemon) localRequest(request gatewayMessage) (response peerResponse, err error) {
+	traceRequest := traceableWorldRequest(request.Type)
+	startedAt := time.Now()
+	if traceRequest {
+		logWorldRequestDiagnostic("start", request, peerResponse{}, nil, 0)
+		defer func() {
+			logWorldRequestDiagnostic("complete", request, response, err, time.Since(startedAt))
+		}()
+	}
 	if request.WorldID != d.world.WorldID {
 		return peerResponse{}, errors.New("world_not_hosted")
 	}
