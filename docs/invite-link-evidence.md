@@ -1561,3 +1561,9 @@ passed for private, hybrid, and public delivery settings. It denies missing
 and expired capabilities, rejects an asset outside the current selection, and
 serves a selected asset with a valid capability. The full `go test ./worldd
 -count=1` suite passed from the external build tree with network permissions.
+
+At 2026-12-29 08:38 UTC, an unauthenticated `GET /api/world/manifest` from
+Flip7 over the direct ZeroTier locator returned `HTTP/1.0 401 Unauthorized`;
+the response contained no manifest document. No invite bearer was sent. This
+confirms the live direct endpoint preserves manifest admission gating, but
+does not verify successful invite admission or asset delivery.
