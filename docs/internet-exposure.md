@@ -640,3 +640,19 @@ the known worldd, accountd, provider, and P2P ports did not complete through
 the public Funnel hostname. These checks cover Funnel's public name, not a
 raw host ingress address. No UDP probe was made, and Flip7's use of the
 Modest Henry egress path remains unverified.
+
+## Current listener and firewall check (2026-12-29 08:48 UTC)
+
+The live Tailscale Funnel status still maps its public HTTPS origin to the
+loopback `worldd` listener. The HTTP gateway, `accountd`, and the region
+provider listeners are all bound to loopback. The host's `inet filter` INPUT
+chain has default-drop policy; the `worldd_zerotier_ports` set is allowed for
+UDP on the Wi-Fi interface, and there is no corresponding new TCP accept for
+the loopback HTTP ports on that interface. `worldd` also has UDP sockets on
+loopback and a wildcard address. Source and runtime state identify the
+wildcard socket as the shared WebRTC ICE UDP port; it is intended for direct
+peer connectivity and is included in the worldd UDP allow set. Pi3 reached
+the public Funnel and received HTTP 401 for unauthenticated manifest and
+asset requests. This confirms the local bindings, current firewall path, and
+Funnel admission gate; upstream router/NAT exposure and external reachability
+of the WebRTC UDP port still need independent review.
