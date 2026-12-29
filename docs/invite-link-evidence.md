@@ -1548,3 +1548,10 @@ classified as ZeroTier. Health requests from Pi3 returned HTTP 200 from both
 the private worldd locator and the public Tailscale Funnel hostname. These
 are separate network-path checks only; no invite was redeemed, and Pi3 was
 not used for browser or rendering assessment.
+
+At 2026-12-29 08:20 UTC, Flip7 itself sent `GET /healthz` to the direct
+worldd ZeroTier locator and received `HTTP/1.0 200 OK`. Pi3 was not in the
+path and no invite bearer was sent. This verifies HTTP service reachability
+from Flip7 over ZeroTier; browser Local Network Access, signed node-record
+verification, invite admission, asset delivery, and rendering remain
+unverified.
