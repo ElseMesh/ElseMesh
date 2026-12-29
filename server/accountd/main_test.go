@@ -268,6 +268,84 @@ func TestFacebookSessionHashesVerifiedAppScopedIDPerWorld(t *testing.T) {
 	if strings.Contains(identityResponse.Body.String(), facebookUserID) {
 		t.Fatal("Facebook response exposed the raw app-scoped user ID")
 	}
+	profileURLHash, err := worldidentity.Hash(worldID, worldidentity.Identifier{Provider: "facebook", Kind: "url", Value: "https://facebook.com/exampleuser"})
+	if err != nil || slices.Contains(identity.Identifiers, profileURLHash) {
+		t.Fatalf("Facebook profile URL was included without a verified user_link permission: %+v err=%v", identity, err)
+	}
+}
+
+type facebookGraphRewriteTransport struct{ target *url.URL }
+
+func (t facebookGraphRewriteTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	forwarded := request.Clone(request.Context())
+	forwarded.URL.Scheme = t.target.Scheme
+	forwarded.URL.Host = t.target.Host
+	forwarded.Host = t.target.Host
+	return http.DefaultTransport.RoundTrip(forwarded)
+}
+
+func TestFacebookProfileURLRequiresVerifiedUserLinkAndMatchingSubject(t *testing.T) {
+	const appID = "facebook-profile-test-app"
+	const appSecret = "facebook-profile-test-secret"
+	const accessToken = "facebook-profile-access-token"
+	const userID = "app-scoped-profile-user"
+	const link = "https://www.facebook.com/ExampleUser/"
+	for _, test := range []struct {
+		name          string
+		scopes        []string
+		profileUserID string
+		wantURL       string
+		wantRequests  int
+	}{
+		{name: "verified permission and matching user", scopes: []string{"public_profile", "user_link"}, profileUserID: userID, wantURL: "https://facebook.com/exampleuser", wantRequests: 1},
+		{name: "permission absent", scopes: []string{"public_profile"}, wantURL: "", wantRequests: 0},
+		{name: "profile belongs to another user", scopes: []string{"public_profile", "user_link"}, profileUserID: "different-app-scoped-user", wantURL: "", wantRequests: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			profileRequests := 0
+			graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/debug_token":
+					if r.URL.Query().Get("input_token") != accessToken || r.URL.Query().Get("access_token") != appID+"|"+appSecret {
+						t.Errorf("unexpected Facebook token inspection request: %s %s", r.Method, r.URL)
+						http.Error(w, "invalid test request", http.StatusBadRequest)
+						return
+					}
+					writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+						"app_id": appID, "user_id": userID, "is_valid": true,
+						"expires_at": time.Now().Add(time.Hour).Unix(), "scopes": test.scopes,
+					}})
+				case "/v27.0/me":
+					profileRequests++
+					if r.Header.Get("Authorization") != "Bearer "+accessToken || r.URL.Query().Get("fields") != "id,link" {
+						t.Errorf("unexpected Facebook profile request: %s %s", r.Method, r.URL)
+						http.Error(w, "invalid test request", http.StatusBadRequest)
+						return
+					}
+					writeJSON(w, http.StatusOK, map[string]string{"id": test.profileUserID, "link": link})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer graph.Close()
+			target, err := url.Parse(graph.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			verifier := graphFacebookTokenVerifier{
+				appID: appID, appSecret: appSecret,
+				client:   &http.Client{Transport: facebookGraphRewriteTransport{target: target}},
+				endpoint: graph.URL + "/debug_token", profileEndpoint: "https://graph.facebook.com/v27.0/me",
+			}
+			identity, err := verifier.Verify(context.Background(), accessToken)
+			if err != nil {
+				t.Fatalf("verify Facebook identity: %v", err)
+			}
+			if identity.Subject != userID || identity.ProfileURL != test.wantURL || profileRequests != test.wantRequests {
+				t.Fatalf("verified Facebook identity = %+v, profile requests=%d; want URL %q and %d requests", identity, profileRequests, test.wantURL, test.wantRequests)
+			}
+		})
+	}
 }
 
 func TestBrokerRejectsWrongOriginAndGoogleNonce(t *testing.T) {
