@@ -328,6 +328,35 @@ try {
 	connectionDiagnostics = { selected: { route: 'invite-gateway', transport: 'websocket' } };
 	assert.deepEqual( diagnosticsConnector.getConnectionDiagnostics(), connectionDiagnostics, 'dynamic-region transfer diagnostics remain live after route selection changes' );
 	diagnosticsConnector.close();
+	const diagnosticAssetID = `sha256:${'d'.repeat( 64 )}`;
+	const diagnosticWorkID = 7;
+	const correlatedRegionRequests = [];
+	const correlatedRegionConnector = new LocalRegionConnector( {
+		...link,
+		worldId: 'elsemesh:diagnostic-fixture',
+		gateway: 'http://127.0.0.1:4190',
+		ownerConnector: {
+			updateStartupAsset() {},
+		},
+		remoteRequest: async ( input, options ) => {
+			correlatedRegionRequests.push( { diagnosticAssetId: options.diagnosticAssetId, diagnosticWork: options.diagnosticWork } );
+			const url = new URL( input );
+			if ( url.pathname.endsWith( '/leases' ) ) return Response.json( { leaseId: '1'.repeat( 32 ), expiresInSeconds: 30 } );
+			if ( url.pathname.endsWith( '/release' ) ) return new Response( null, { status: 204 } );
+			return new Response( new Uint8Array( [ 1, 2, 3 ] ), { status: 206, headers: {
+				ETag: `"sha256-${'d'.repeat( 64 )}"`,
+				'Content-Range': 'bytes 0-2/3',
+				'Content-Length': '3',
+			} } );
+		},
+	} );
+	correlatedRegionConnector.setContentCapability( 'c'.repeat( 64 ) );
+	correlatedRegionConnector.manifest = { assets: [ { id: diagnosticAssetID, kind: 'application/octet-stream' } ] };
+	correlatedRegionConnector.regionAssets.set( diagnosticAssetID, 'http://127.0.0.1:4179/v1/regions/test/assets' );
+	await correlatedRegionConnector.getAssetRange( diagnosticAssetID, { start: 0, end: 2, diagnosticWork: diagnosticWorkID } );
+	assert.ok( correlatedRegionRequests.length >= 3, 'a provider asset range uses lease, content, and release requests' );
+	assert.ok( correlatedRegionRequests.every( request => request.diagnosticAssetId === diagnosticAssetID && request.diagnosticWork === diagnosticWorkID ), 'all dynamic-region provider requests retain their startup asset and work correlation' );
+	correlatedRegionConnector.close();
 	const visualPriorityConnector = new LocalRegionConnector( link );
 	visualPriorityConnector.manifest = {
 		assets: [ 'near-prop', 'far-wall', 'near-large', 'near-small', 'collision' ].map( id => ( { id, kind: 'application/json' } ) ),
