@@ -1337,3 +1337,21 @@ negotiation and connection closure, no-peer fallback, opt-in browser seeding,
 and WSS invite/resolver/asset flow against test fixtures. It does not redeem
 the player-1 URL created above or measure transfer across independent networks
 or on Flip7.
+
+At 2026-12-29 03:28 UTC, `go test ./worldd -run
+'TestWorldPlayerIdentityManagement' -count=1` passed from the external build
+tree. The committed source was synchronized and the ZeroTier-enabled Linux
+worldd was rebuilt as revision `2cd0a75b74a0e98a1efacfc5f79d62b677fb14a1`.
+The installed friend-invite service was restarted with that binary while
+preserving its world and account data. Local `/healthz` returned HTTP 200 and
+`OPTIONS /api/world/player-identities` returned HTTP 204. The public Tailscale
+Funnel returned HTTP 200 for `/healthz` and HTTP 204 for the same preflight.
+This proves that the new endpoint is mounted and reachable; it does not prove
+the owner-authorized registration request succeeds in a browser.
+
+At 2026-12-29 03:28 UTC, a fresh 24-hour player-1 bearer invite was created
+with direct ZeroTier locator `172.22.251.0:42901` and the public Tailscale
+Funnel fallback. The prior active unclaimed player-1 invite was replaced.
+The bearer URL was delivered directly to the user and is intentionally not
+stored here. Flip7 redemption, selected transport, provider authentication,
+and rendered gameplay remain unverified.
