@@ -36,6 +36,32 @@ func (v fakeVerifier) Validate(_ context.Context, token, audience string) (*idto
 	return v.claims, nil
 }
 
+func TestReadPrivateSecretRequiresPrivateRegularFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "FACEBOOK_APP_SECRET")
+	if got, err := readPrivateSecret(path); err != nil || got != "" {
+		t.Fatalf("missing secret = %q, %v; want empty without error", got, err)
+	}
+	if err := os.WriteFile(path, []byte("provider-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readPrivateSecret(path); err != nil || got != "provider-secret" {
+		t.Fatalf("private secret = %q, %v; want trimmed file value", got, err)
+	}
+	if err := os.Chmod(path, 0640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPrivateSecret(path); err == nil {
+		t.Fatal("group-readable secret file was accepted")
+	}
+	link := filepath.Join(t.TempDir(), "secret-link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPrivateSecret(link); err == nil {
+		t.Fatal("secret symlink was accepted")
+	}
+}
+
 func TestBrokerLoginProofNoncePersistenceAndDeletion(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	root := t.TempDir()
