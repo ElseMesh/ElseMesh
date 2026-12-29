@@ -41,4 +41,12 @@ assert.deepEqual( afterTraffic.routeAttempts.map( attempt => [ attempt.route, at
 	[ 'private-zerotier', 'connected' ],
 ], 'route summary survives when message events rotate out of the event ring' );
 assert.equal( afterTraffic.routeAttempts[ 0 ].reason, 'request-failed', 'route summary retains only a safe failure category' );
+for ( let index = 0; index < 20; index ++ ) {
+	const attempt = diagnostics.startAttempt( index % 2 ? 'private-zerotier' : 'invite-gateway' );
+	diagnostics.finishAttempt( attempt, { success: false } );
+}
+const boundedAttempts = diagnostics.snapshot().routeAttempts;
+assert.equal( boundedAttempts.length, 16, 'route attempt summary is bounded independently of event history' );
+assert.equal( boundedAttempts[ 0 ].route, 'invite-gateway', 'bounded summary retains the most recent attempts' );
+assert.equal( boundedAttempts.at( -1 ).route, 'private-zerotier', 'bounded summary keeps newest attempt last' );
 console.log( 'connection diagnostics retain bounded route summaries after message events rotate out of the event ring' );
