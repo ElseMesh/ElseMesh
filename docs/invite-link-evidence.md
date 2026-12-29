@@ -1629,3 +1629,12 @@ OPTIONS request returned 204 with the ordinary CORS origin header. This
 confirms service reachability and standard CORS on that path; it does not
 explain Flip7 Chrome's unavailable Local Network Access probe or prove the
 Flip7 browser's direct route.
+
+At 2026-12-29 11:54 UTC, Flip7's Rethink/ZeroTier network listing showed the
+shared ElseMesh network active with an assigned `172.22.0.0/16` address. The
+management SSH path was unavailable, but an authorized ADB connection allowed
+read-only state inspection. Android reported the device locked and dozing,
+with both physical displays off. No virtual display was created and no
+browser or invite was launched. Network membership alone does not prove that
+Chrome can use the private locator; the direct browser and rendered-scene
+checks remain open until Flip7 is unlocked for the isolated-display test.
