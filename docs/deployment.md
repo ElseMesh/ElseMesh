@@ -38,7 +38,9 @@ ticket. The route format and lookup path are in the
 For invite-gated presence, `worldd --create-invite PLAYER_NUMBER` requires
 `--invite-private-ipv4 <172.22-address>` and the same fixed `--p2p-port` as the
 running daemon. It creates a versioned `i3-` ticket and prints an
-`https://elsemesh.org/#invite=...` URL. The default lifetime is 24 hours. Its
+`https://elsemesh.org/#invite=...` URL. Invites do not expire by default;
+owners can set a shorter bearer window with `--invite-expires-in 24h` (the
+maximum is 24 hours). Its
 47-byte payload contains an 8-byte persistent WorldID, required 4-byte private IPv4-plus-port locator, 16-bit
 player number, 16-byte owner PeerID fingerprint, and 16-byte random secret,
 plus a one-byte mode header. It contains neither a ZeroTier NodeID nor network
@@ -52,8 +54,20 @@ To issue a fresh URL for a player whose old unclaimed bearer link was lost or
 needs replacement, add `--replace-invite` to the same `--create-invite`
 command. `worldd` revokes active unclaimed links for that player atomically
 with the new ticket; already claimed invites and other players' links remain
-unchanged. Share the newly printed URL because the old unclaimed link will no
-longer work.
+unchanged. To revoke one ticket whether it is unclaimed or claimed, pass its
+ticket on stdin to `worldd --revoke-invite`:
+
+```sh
+read -r -s -p 'Invite ticket: ' invite_ticket; printf '\n';
+printf '%s\n' "$invite_ticket" | worldd --world-profile <profile> --revoke-invite
+unset invite_ticket
+```
+
+This revokes that ticket's future admissions. A content capability already
+issued to a live session remains bounded by its own 24-hour maximum lifetime;
+restarting `worldd` also clears its in-memory sessions. Revoking a ticket does
+not revoke an independently registered provider or ZeroTier identity; use the
+identity revocation controls for that.
 
 For a known invitee, an owner can pre-register one or more provider identifiers
 for a world-local player, then share an identity-required route from **Share
@@ -184,8 +198,8 @@ carries world data directly between browser and `worldd` when ICE succeeds.
 The [WebRTC POC](browser-webrtc-pi3-poc.md) records the verified path and its
 limits.
 
-A Cloudflare Quick Tunnel's process must be supervised for at least the
-invite's 24-hour lifetime. The example
+A Cloudflare Quick Tunnel's process must be supervised for the full period
+that its invite is expected to work. The example
 [`elsemesh-worldd-quick-tunnel.service`](../deploy/systemd/elsemesh-worldd-quick-tunnel.service.example)
 starts `cloudflared` first, passes its generated HTTPS origin to `worldd`, and
 stops/restarts both together if either exits. A restart can produce a different
@@ -202,7 +216,7 @@ The current invite ticket uses WorldID lookup. Do not rely on a
 Quick Tunnel as the sole route for an invite until independent visitors can
 reach it reliably throughout the invite window. Use a stable named tunnel for
 deployments that need a fixed hostname. Keep the resolver and gateway service
-available for the invite's 24-hour lifetime. `worldd` publishes its signed
+available for as long as the invite is intended to work. `worldd` publishes its signed
 provider data at startup, when that data changes, and every 29 days; the
 resolver removes entries that have not been updated in 30 days. A stable tunnel
 hostname hides changes to the owner's public IP, so those do not require a
@@ -249,8 +263,8 @@ without redirect query-string handling. If deployment later changes to an
 HTTP redirect to another origin, configure it to preserve the complete query
 string and verify the final app receives `invite` unchanged.
 
-An invite ticket is valid for 24 hours and can authorize package delivery
-during that period. Every hosted world rejects manifest, package, region and
+An invite ticket has no expiry by default. Owners may choose an expiry of up
+to 24 hours with `--invite-expires-in`; tickets may also be revoked. Every hosted world rejects manifest, package, region and
 presence requests unless the browser presents a valid bearer ticket or a
 previously bound identity. After expiry, a browser key permits silent return
 only if it was linked to a verified account identity on the claim; the key

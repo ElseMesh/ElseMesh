@@ -165,6 +165,89 @@ func TestWorldInviteBearerLifetimeCannotExceed24Hours(t *testing.T) {
 	}
 }
 
+func TestWorldInviteWithoutExpiryRemainsUsableUntilRevokedOrLinked(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	dataDir := filepath.Join(t.TempDir(), "world")
+	code, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 9, time.Time{}, now)
+	if err != nil {
+		t.Fatalf("create invite without expiry: %v", err)
+	}
+	if player, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(365*24*time.Hour)); err != nil || player != 9 {
+		t.Fatalf("non-expiring invite after one year = player %d, %v; want player 9", player, err)
+	}
+	if player, expiry, err := validateWorldInviteContent(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(365*24*time.Hour)); err != nil || player != 9 || !expiry.IsZero() {
+		t.Fatalf("non-expiring invite content = player %d, expiry %v, %v; want player 9 and zero expiry", player, expiry, err)
+	}
+	if err := pruneExpiredWorldInvites(dataDir, now.Add(365*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if player, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(365*24*time.Hour)); err != nil || player != 9 {
+		t.Fatalf("maintenance removed non-expiring invite: player %d, %v", player, err)
+	}
+	if err := updateWorldInviteStore(dataDir, now.Add(365*24*time.Hour), func(store *worldInviteStore) error {
+		for key, record := range store.Invites {
+			record.Revoked = true
+			store.Invites[key] = record
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, "", now.Add(365*24*time.Hour)); err == nil {
+		t.Fatal("revoked non-expiring invite remained valid")
+	}
+}
+
+func TestReplaceWorldInviteCanReplaceNonExpiringInvite(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	dataDir := t.TempDir()
+	oldCode, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 1, time.Time{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newCode, err := createWorldInviteWithRouteReplacing(dataDir, testInviteWorldID, testInvitePrivateIPv4, testInvitePrivatePort, testInviteOwnerPeerID, 1, time.Time{}, now.Add(time.Second), true)
+	if err != nil {
+		t.Fatalf("replace non-expiring invite: %v", err)
+	}
+	if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, oldCode, "", now.Add(time.Second)); err == nil {
+		t.Fatal("replaced non-expiring invite remained valid")
+	}
+	if player, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, newCode, "", now.Add(time.Second)); err != nil || player != 1 {
+		t.Fatalf("replacement invite = player %d, %v; want player 1", player, err)
+	}
+}
+
+func TestRevokeWorldInviteStopsUnclaimedAndClaimedTickets(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	dataDir := t.TempDir()
+	unclaimedCode, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 1, time.Time{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimedCode, err := createWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, 2, time.Time{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visitor := "sha256:" + strings.Repeat("a", 64)
+	if _, err := bindWorldInviteVisitor(dataDir, testInviteWorldID, testInviteOwnerPeerID, claimedCode, visitor, now.Add(time.Second)); err != nil {
+		t.Fatalf("claim invite: %v", err)
+	}
+	if revoked, err := revokeWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, unclaimedCode, now.Add(2*time.Second)); err != nil || !revoked {
+		t.Fatalf("revoke unclaimed invite: revoked=%t err=%v", revoked, err)
+	}
+	if revoked, err := revokeWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, claimedCode, now.Add(2*time.Second)); err != nil || !revoked {
+		t.Fatalf("revoke claimed invite: revoked=%t err=%v", revoked, err)
+	}
+	for _, code := range []string{unclaimedCode, claimedCode} {
+		if _, err := validateWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, code, visitor, now.Add(3*time.Second)); err == nil {
+			t.Fatal("revoked invite remained valid")
+		}
+	}
+	if revoked, err := revokeWorldInvite(dataDir, testInviteWorldID, testInviteOwnerPeerID, claimedCode, now.Add(3*time.Second)); err != nil || revoked {
+		t.Fatalf("second revocation = revoked %t, err %v; want no change", revoked, err)
+	}
+}
+
 func TestReplaceWorldInviteRevokesOnlyUnclaimedInvitesForPlayer(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	dataDir := t.TempDir()

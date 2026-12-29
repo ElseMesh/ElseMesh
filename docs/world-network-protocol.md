@@ -171,20 +171,22 @@ route hint, not an identity proof.
 It never contains a ZeroTier NodeID, network ID, or embedded signed node
 record. `worldd` stores only a SHA-256 verifier with the player number,
 expiration, revocation state, optional world-scoped provider subject, and the
-fingerprint of a browser key linked to that verified identity. The default
-ticket lifetime is 24 hours; an owner may choose a shorter period but cannot
-extend it. Every hosted world requires admission from startup. `worldd` gates
+fingerprint of a browser key linked to that verified identity. Tickets have no
+expiry by default. An owner may set an expiry of up to 24 hours or revoke a
+ticket at any time. Every hosted world requires admission from startup. `worldd` gates
 manifest, package, region and presence requests behind an issued capability.
-During its 24-hour lifetime,
-the bearer ticket itself authorizes admission and package delivery. After
-expiry, `worldd` requires the verified identity bound to the claim or a fresh
+While a ticket remains valid,
+the bearer ticket itself authorizes admission and package delivery. After an
+optional expiry, `worldd` requires the verified identity bound to the claim or a fresh
 challenge signed by the browser key already linked to that identity; an
 unlinked key cannot make an anonymous bearer claim persistent. If that key is
 lost, the previously bound and freshly verified provider identity can
-authorize its replacement. Claims made without a verified provider identity
-expire with the bearer ticket: both the admission capability and any
-presence-scoped content capability are clamped to that ticket's original
-deadline, so refreshing presence cannot extend access. Linking an identity
+authorize its replacement. When a ticket has an expiry, claims made without a
+verified provider identity expire with it: both the admission capability and
+any presence-scoped content capability are clamped to that ticket's original
+deadline, so refreshing presence cannot extend access. Tickets without an
+expiry remain usable until revoked or linked to a verified identity; each
+issued content capability still has its own bounded lifetime. Linking an identity
 revokes existing bearer-only capabilities immediately. Private asset bytes
 remain on authorized providers; hybrid/public modes may serve selected or all
 static asset bytes publicly. This does not authorize the manifest or play. The
@@ -426,8 +428,9 @@ port on their router. As in the [WebRTC POC](browser-webrtc-pi3-poc.md), the
 tunnel carries page/signaling requests only; after negotiation, browser and
 `worldd` exchange world requests and state directly over the WebRTC data
 channel. Do not use a temporary Quick Tunnel URL for a shareable invite: its
-hostname can change when restarted. A 24-hour invite requires the resolver and
-stable tunnel/rendezvous endpoint to remain available for those 24 hours. The
+hostname can change when restarted. A non-expiring invite requires the
+resolver and stable tunnel/rendezvous endpoint to remain available for as long
+as the owner wants the link to work. The
 signed provider locator remains in the resolver until replaced or until 30
 days pass without an update; that lifetime does not consume or invalidate the
 invite. A time-limited host grant remains enforced separately by the signed
@@ -492,9 +495,10 @@ invite ticket and any already-bound browser-key or account proof to
 `worldd`. The daemon returns a short-lived content capability only after
 admission. Manifest, asset, role-revocation, and dynamic-region requests
 require that capability; an unrecognized browser cannot fetch the package
-before admission. Invite tickets alone expire after 24 hours, while the
-recognized bound identity can authorize a new capability for a returning
-visitor.
+before admission. Invite tickets do not expire by default; an owner can set an
+expiry of up to 24 hours or revoke them. A recognized bound identity can
+authorize a new capability for a returning visitor after an optional ticket
+expiry.
 
 Dynamic-region descriptor and explicitly scoped catalog requests may happen
 after content admission but before the visitor's first presence update. They

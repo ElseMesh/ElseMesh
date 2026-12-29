@@ -244,9 +244,10 @@ func run() error {
 	verifyPackagePath := flag.String("verify-package", "", "verify referenced assets in a hash-named directory without copying them, then exit")
 	assetSourcePath := flag.String("asset-source", "", "read world assets from this content-addressed directory without copying them into worldd data")
 	printNodeID := flag.Bool("print-node-id", false, "print this data directory's persistent node PeerID, then exit")
-	createInviteNumber := flag.Int("create-invite", -1, "create a short-lived invite for a 16-bit player number, print its ElseMesh URL, then exit")
+	createInviteNumber := flag.Int("create-invite", -1, "create an invite for a 16-bit player number, print its ElseMesh URL, then exit")
 	replaceInvite := flag.Bool("replace-invite", false, "revoke active unclaimed invites for --create-invite's player number before creating a new ticket")
-	inviteExpiresIn := flag.Duration("invite-expires-in", 24*time.Hour, "bearer lifetime for --create-invite (maximum 24 hours)")
+	revokeInvite := flag.Bool("revoke-invite", false, "revoke one invite ticket read from stdin, then exit")
+	inviteExpiresIn := flag.Duration("invite-expires-in", 0, "optional bearer lifetime for --create-invite (default: no expiry; maximum 24 hours)")
 	inviteBaseURL := flag.String("invite-base-url", "https://elsemesh.org/", "ElseMesh app root used by --create-invite")
 	inviteGateway := flag.String("invite-gateway", "", "optional public HTTPS/WSS gateway origin to embed alongside the bearer ticket")
 	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "required 172.22.0.0/16 ZeroTier gateway address encoded in a new invite; port comes from --p2p-port")
@@ -342,7 +343,7 @@ func run() error {
 		worldDirectory = positional[0]
 	}
 	operationCount := 0
-	for _, requested := range []bool{*newWorldID, *printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *registerProviderIdentifier != "", *registerProviderIdentifiers, *revokeVisitorSubject != "", *revokeProviderIdentifier != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
+	for _, requested := range []bool{*newWorldID, *printNodeID, *createInviteNumber >= 0, *revokeInvite, *registerVisitorSubject != "", *registerProviderIdentifier != "", *registerProviderIdentifiers, *revokeVisitorSubject != "", *revokeProviderIdentifier != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
 		if requested {
 			operationCount++
 		}
@@ -355,7 +356,7 @@ func run() error {
 		return errors.New("choose one one-shot operation; publish, signing, and proposal export flags require their matching inputs")
 	}
 	providerIdentityOperation := *registerProviderIdentifier != "" || *registerProviderIdentifiers || *revokeProviderIdentifier != ""
-	if worldDirectory != "" && (operationCount > 0 && *createInviteNumber < 0 && !providerIdentityOperation || *worldProfile != "" || *manifestPath != "") {
+	if worldDirectory != "" && (operationCount > 0 && *createInviteNumber < 0 && !*revokeInvite && !providerIdentityOperation || *worldProfile != "" || *manifestPath != "") {
 		return errors.New("a world directory cannot be combined with one-shot operations, --world-profile, or --manifest")
 	}
 	if *newWorldID {
@@ -367,8 +368,8 @@ func run() error {
 		return nil
 	}
 	if *createInviteNumber >= 0 {
-		if *createInviteNumber == 0 || *createInviteNumber > 0xffff || *inviteExpiresIn <= 0 || *inviteExpiresIn > worldInviteMaxLifetime {
-			return errors.New("--create-invite requires a player number from 1 to 65535 and --invite-expires-in from 1 second to 24 hours")
+		if *createInviteNumber == 0 || *createInviteNumber > 0xffff || *inviteExpiresIn < 0 || *inviteExpiresIn > worldInviteMaxLifetime {
+			return errors.New("--create-invite requires a player number from 1 to 65535 and --invite-expires-in from 0 (no expiry) to 24 hours")
 		}
 		if *invitePrivateIPv4 == "" || *listenPort < 1 || *listenPort > 0xffff {
 			return errors.New("--create-invite requires --invite-private-ipv4 and the running world's nonzero --p2p-port so every invite has a direct ZeroTier locator")
@@ -393,7 +394,7 @@ func run() error {
 	if *replaceInvite && *createInviteNumber < 0 {
 		return errors.New("--replace-invite requires --create-invite")
 	}
-	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *inviteGateway != "") {
+	if *createInviteNumber < 0 && (*invitePrivateIPv4 != "" || *inviteGateway != "" || *inviteExpiresIn != 0) {
 		return errors.New("invite route options require --create-invite")
 	}
 	if *registerVisitorSubject != "" && (!validWorldVisitorSubject(*registerVisitorSubject) || *visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0) {
@@ -575,7 +576,11 @@ func run() error {
 		if !isCompactWorldID(world.WorldID) {
 			return errors.New("invite world manifest must use an 8-byte persistent WorldID; assign one in world-source.json and rebuild the manifest")
 		}
-		code, inviteErr := createWorldInviteWithRouteReplacing(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*listenPort), localID.String(), uint16(*createInviteNumber), now.Add(*inviteExpiresIn), now, *replaceInvite)
+		expiresAt := time.Time{}
+		if *inviteExpiresIn > 0 {
+			expiresAt = now.Add(*inviteExpiresIn)
+		}
+		code, inviteErr := createWorldInviteWithRouteReplacing(*dataDir, world.WorldID, *invitePrivateIPv4, uint16(*listenPort), localID.String(), uint16(*createInviteNumber), expiresAt, now, *replaceInvite)
 		if inviteErr != nil {
 			return inviteErr
 		}
@@ -584,6 +589,30 @@ func run() error {
 			return fmt.Errorf("construct invite URL: %w", parseErr)
 		}
 		fmt.Println(inviteURL)
+		return nil
+	}
+	if *revokeInvite {
+		codeBytes, readErr := io.ReadAll(io.LimitReader(os.Stdin, worldInviteCodeChars+2))
+		if readErr != nil {
+			return fmt.Errorf("read invite ticket from stdin: %w", readErr)
+		}
+		code := strings.TrimSpace(string(codeBytes))
+		if len(code) > worldInviteCodeChars || code == "" {
+			return errors.New("--revoke-invite requires one invite ticket on stdin")
+		}
+		document, loadErr := loadWorldManifest(*manifestPath, *dataDir, *worldName, localID.String(), key, "", nil)
+		if loadErr != nil {
+			return fmt.Errorf("load invite world manifest: %w", loadErr)
+		}
+		world, decodeErr := decodeManifest(document, localID.String(), time.Now())
+		if decodeErr != nil {
+			return fmt.Errorf("invite world manifest: %w", decodeErr)
+		}
+		revoked, revokeErr := revokeWorldInvite(*dataDir, world.WorldID, localID.String(), code, time.Now())
+		if revokeErr != nil || !revoked {
+			return errors.New("invite is invalid, expired, or already revoked")
+		}
+		fmt.Println("Invite revoked.")
 		return nil
 	}
 	if *registerVisitorSubject != "" {

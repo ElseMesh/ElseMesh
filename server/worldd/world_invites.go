@@ -101,6 +101,10 @@ func validWorldVisitorSubject(value string) bool {
 	return err == nil && strings.ToLower(value[7:]) == value[7:]
 }
 
+func worldInviteRecordNotExpired(record worldInviteRecord, now time.Time) bool {
+	return record.ExpiresAt == 0 || record.ExpiresAt > now.Unix()
+}
+
 func registerWorldVisitorIdentity(dataDir, subject string, playerNumber uint16, expiresAt, now time.Time) error {
 	if !validWorldVisitorSubject(subject) || !expiresAt.After(now) {
 		return errors.New("invalid visitor identity or expiry")
@@ -420,8 +424,8 @@ func createWorldInviteWithRoute(dataDir, worldID, privateIPv4 string, port uint1
 }
 
 func createWorldInviteWithRouteReplacing(dataDir, worldID, privateIPv4 string, port uint16, ownerPeerID string, playerNumber uint16, expiresAt time.Time, now time.Time, replaceUnclaimed bool) (string, error) {
-	if !isCompactWorldID(worldID) || playerNumber == 0 || !expiresAt.After(now) || expiresAt.Sub(now) > worldInviteMaxLifetime {
-		return "", errors.New("invalid world invite WorldID or expiry; bearer lifetime must not exceed 24 hours")
+	if !isCompactWorldID(worldID) || playerNumber == 0 || !expiresAt.IsZero() && (!expiresAt.After(now) || expiresAt.Sub(now) > worldInviteMaxLifetime) {
+		return "", errors.New("invalid world invite WorldID or expiry; choose no expiry or a bearer lifetime up to 24 hours")
 	}
 	ownerHash, err := worldInviteOwnerFingerprint(ownerPeerID)
 	if err != nil {
@@ -440,7 +444,7 @@ func createWorldInviteWithRouteReplacing(dataDir, worldID, privateIPv4 string, p
 	key := hex.EncodeToString(secretHash[:])
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		for existingKey, existing := range store.Invites {
-			if existing.PlayerNumber == playerNumber && !existing.Revoked && existing.ExpiresAt > now.Unix() && existing.BoundVisitor == "" {
+			if existing.PlayerNumber == playerNumber && !existing.Revoked && worldInviteRecordNotExpired(existing, now) && existing.BoundVisitor == "" {
 				if !replaceUnclaimed {
 					return errors.New("an active unclaimed invite already exists for this player number")
 				}
@@ -448,7 +452,11 @@ func createWorldInviteWithRouteReplacing(dataDir, worldID, privateIPv4 string, p
 				store.Invites[existingKey] = existing
 			}
 		}
-		store.Invites[key] = worldInviteRecord{PlayerNumber: playerNumber, CreatedAt: now.Unix(), ExpiresAt: expiresAt.Unix()}
+		record := worldInviteRecord{PlayerNumber: playerNumber, CreatedAt: now.Unix()}
+		if !expiresAt.IsZero() {
+			record.ExpiresAt = expiresAt.Unix()
+		}
+		store.Invites[key] = record
 		if store.ResolverCreatedAt == 0 {
 			store.ResolverCreatedAt = now.Unix()
 		}
@@ -497,6 +505,34 @@ func worldInviteClaimKey(code string) (string, error) {
 	return hex.EncodeToString(digest[:]), nil
 }
 
+func revokeWorldInvite(dataDir, worldID, ownerPeerID, code string, now time.Time) (bool, error) {
+	ticket, err := decodeWorldInviteTicket(code)
+	if err != nil || !inviteTicketMatchesWorld(ticket, worldID, ownerPeerID) {
+		return false, errors.New("invite_invalid")
+	}
+	key, err := worldInviteClaimKey(code)
+	if err != nil {
+		return false, errors.New("invite_invalid")
+	}
+	revoked := false
+	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		for _, records := range []map[string]worldInviteRecord{store.Invites, store.Claims} {
+			record, exists := records[key]
+			if !exists || record.PlayerNumber != ticket.PlayerNumber || record.Revoked {
+				continue
+			}
+			record.Revoked = true
+			records[key] = record
+			revoked = true
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return revoked, nil
+}
+
 func worldInviteStorePaths(dataDir string) (string, string) {
 	return filepath.Join(dataDir, "invites.json"), filepath.Join(dataDir, "invites.lock")
 }
@@ -519,7 +555,7 @@ func validateWorldInvite(dataDir, worldID, ownerPeerID, code, visitorSubject str
 		if !exists {
 			record, exists = store.Claims[key]
 		}
-		valid = exists && !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && record.BoundVisitor == visitorSubject && (record.ExpiresAt > now.Unix() || visitorSubject != "")
+		valid = exists && !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && record.BoundVisitor == visitorSubject && (worldInviteRecordNotExpired(record, now) || visitorSubject != "")
 		if valid {
 			playerNumber = record.PlayerNumber
 		}
@@ -586,7 +622,7 @@ func bindWorldInviteVisitorWithIdentities(dataDir, worldID, ownerPeerID, code, v
 			return nil
 		}
 		record, exists := store.Invites[key]
-		if !exists || record.Revoked || record.PlayerNumber != ticket.PlayerNumber || record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundVisitor == "" && record.ExpiresAt <= now.Unix() {
+		if !exists || record.Revoked || record.PlayerNumber != ticket.PlayerNumber || record.BoundVisitor != "" && record.BoundVisitor != visitorSubject || record.BoundVisitor == "" && !worldInviteRecordNotExpired(record, now) {
 			return nil
 		}
 		record.BoundVisitor = visitorSubject
@@ -663,7 +699,7 @@ func bindWorldInviteCredentialWithIdentities(dataDir, worldID, ownerPeerID, code
 					return nil
 				}
 				identityAuthenticated = true
-			} else if record.ExpiresAt > now.Unix() {
+			} else if worldInviteRecordNotExpired(record, now) {
 				// The bearer ticket remains usable only through its expiry. A browser
 				// key alone must never turn that temporary access into a lasting claim.
 				if visitorSubject != "" {
@@ -692,7 +728,7 @@ func bindWorldInviteCredentialWithIdentities(dataDir, worldID, ownerPeerID, code
 			return nil
 		}
 		record, exists := store.Invites[key]
-		if !exists || record.Revoked || record.PlayerNumber != ticket.PlayerNumber || record.ExpiresAt <= now.Unix() {
+		if !exists || record.Revoked || record.PlayerNumber != ticket.PlayerNumber || !worldInviteRecordNotExpired(record, now) {
 			return nil
 		}
 		if record.BoundVisitor != "" && record.BoundVisitor != visitorSubject {
@@ -739,17 +775,21 @@ func validateWorldInviteContent(dataDir, worldID, ownerPeerID, code, visitorSubj
 	err = updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
 		if record, exists := store.Claims[key]; exists {
 			subjectMatches := visitorSubject != "" && record.BoundVisitor != "" && subtle.ConstantTimeCompare([]byte(record.BoundVisitor), []byte(visitorSubject)) == 1
-			bearerValid := record.BoundVisitor == "" && record.ExpiresAt > now.Unix()
+			bearerValid := record.BoundVisitor == "" && worldInviteRecordNotExpired(record, now)
 			if !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && (bearerValid || subjectMatches) {
 				playerNumber, valid = record.PlayerNumber, true
-				expiresAt = time.Unix(record.ExpiresAt, 0)
+				if record.ExpiresAt != 0 {
+					expiresAt = time.Unix(record.ExpiresAt, 0)
+				}
 			}
 			return nil
 		}
 		record, exists := store.Invites[key]
-		if exists && !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && record.ExpiresAt > now.Unix() && (record.BoundVisitor == "" || visitorSubject != "" && record.BoundVisitor == visitorSubject) {
+		if exists && !record.Revoked && record.PlayerNumber == ticket.PlayerNumber && worldInviteRecordNotExpired(record, now) && (record.BoundVisitor == "" || visitorSubject != "" && record.BoundVisitor == visitorSubject) {
 			playerNumber, valid = record.PlayerNumber, true
-			expiresAt = time.Unix(record.ExpiresAt, 0)
+			if record.ExpiresAt != 0 {
+				expiresAt = time.Unix(record.ExpiresAt, 0)
+			}
 		}
 		return nil
 	})
@@ -808,12 +848,12 @@ func updateWorldInviteStore(dataDir string, now time.Time, update func(*worldInv
 		return fmt.Errorf("read world invite store: %w", err)
 	}
 	for key, record := range store.Invites {
-		if record.Revoked || record.ExpiresAt <= now.Unix() {
+		if record.Revoked || !worldInviteRecordNotExpired(record, now) {
 			delete(store.Invites, key)
 		}
 	}
 	for key, record := range store.Claims {
-		if record.Revoked || record.BoundVisitor == "" && record.ExpiresAt <= now.Unix() {
+		if record.Revoked || record.BoundVisitor == "" && !worldInviteRecordNotExpired(record, now) {
 			delete(store.Claims, key)
 		}
 	}

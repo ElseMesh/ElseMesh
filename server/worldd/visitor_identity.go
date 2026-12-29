@@ -331,6 +331,11 @@ func (d *daemon) admitInvite(request gatewayMessage, now time.Time) (peerRespons
 	if err != nil {
 		return peerResponse{}, errors.New("invite_invalid")
 	}
+	if contentExpiresAt.IsZero() {
+		// Non-expiring invites still issue bounded content capabilities. The
+		// browser must present the invite again when this capability expires.
+		contentExpiresAt = now.Add(inviteContentTokenLifetime)
+	}
 	inviteClaimKey := ""
 	if request.InviteTicket != "" {
 		inviteClaimKey, err = worldInviteClaimKey(request.InviteTicket)
