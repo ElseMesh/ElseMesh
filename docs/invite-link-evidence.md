@@ -1390,3 +1390,9 @@ peer failures, accepted zero peer bytes, and received the complete asset from
 the authorized owner worldd. This uses no Cloudflare service or account. It
 does not verify a real public CDN, real ICE/NAT failure, or cross-network
 performance.
+
+At 2026-12-29 04:23 UTC, Pi3's direct ZeroTier health check and public Funnel
+health check both returned HTTP 200. These are separate host-level reachability
+checks; neither demonstrates Flip7's selected transport, admission, or rendered
+scene. Invite-store expiry details are intentionally omitted from this public
+evidence log.

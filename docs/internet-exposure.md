@@ -632,3 +632,10 @@ returned 204 for `https://elsemesh.org` and 403 for `https://example.invalid`.
 No provider token, account session, invite ticket, or identity value was sent.
 This verifies the current provider-config route, unauthenticated account gate,
 and Origin policy; it does not verify a real provider sign-in.
+
+At 2026-12-29 04:22-04:23 UTC, Pi3 confirmed that its configured Modest Henry
+network and Funnel host-health checks responded. Targeted TCP connections to
+the known worldd, accountd, provider, and P2P ports did not complete through
+the public Funnel hostname. These checks cover Funnel's public name, not a
+raw host ingress address. No UDP probe was made, and Flip7's use of the
+Modest Henry egress path remains unverified.
