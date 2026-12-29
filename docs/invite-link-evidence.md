@@ -1228,3 +1228,13 @@ entry-region IDs, strips provider-wide scope, spatial-selection zones, map
 graph and `candidateCount` fields, and returns 404 for the operator map-graph
 route. It also checks selected catalog and region-content forwarding; it does
 not inspect every live provider response body.
+
+At 2026-12-29 00:38 UTC, `node test/world-source-manifest.mjs`,
+`node test/world-cdn-publisher.mjs`, and the focused Go
+`TestWorldManifestContentDeliveryModes` test passed. The source-to-manifest
+fixture checks the default-private mode and hybrid/public URL rules; the Go
+test validates all three signed-manifest delivery modes. The publisher test
+uses temporary files and stub Wrangler executables, not a real CDN account or
+credentials. These checks cover configuration, local staging, and publication
+receipt behavior, not a live first-visit CDN download or deployed cache/CORS
+headers.
