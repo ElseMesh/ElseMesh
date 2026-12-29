@@ -1688,3 +1688,17 @@ returned HTTP 204 with standard `Access-Control-Allow-Origin` and
 legacy `Access-Control-Allow-Private-Network` header. This confirms the direct
 HTTP endpoint's ordinary CORS response; it does not demonstrate Chrome's
 Local Network Access permission or browser route selection.
+
+On 2026-12-29, after the browser report gained a redacted private-route probe
+status, the deployed page marker was `b58d4ab1` and the local worldd health
+check returned 200. A fresh 24-hour spare-player-7 invite was created without
+replacing another player's invite. The bearer URL is not stored here. An
+isolated scrcpy virtual display was created on Flip7 and Chrome was launched
+there. The captured recording frame showed a previously open no-ip page, while
+SurfaceFlinger screenshots of the virtual display were black; ADB then stopped
+responding and disconnected. Therefore this attempt does not verify that the
+new invite opened, its private-route probe result, admission, or scene
+rendering. No Pi3 route was used, and Flip7's current LSMASH membership was not
+independently confirmed during this attempt. The task-owned scrcpy client and
+Android server were stopped, the virtual display was removed, and both
+physical displays were verified off.
