@@ -1555,3 +1555,9 @@ path and no invite bearer was sent. This verifies HTTP service reachability
 from Flip7 over ZeroTier; browser Local Network Access, signed node-record
 verification, invite admission, asset delivery, and rendering remain
 unverified.
+
+At 2026-12-29 08:30 UTC, `TestHTTPManifestAndAssetRequireValidInviteCapability`
+passed for private, hybrid, and public delivery settings. It denies missing
+and expired capabilities, rejects an asset outside the current selection, and
+serves a selected asset with a valid capability. The full `go test ./worldd
+-count=1` suite passed from the external build tree with network permissions.
