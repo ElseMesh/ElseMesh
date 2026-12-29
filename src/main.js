@@ -3,7 +3,7 @@ import { App } from './App.js';
 import { UI } from './ui/UI.js';
 import { AppUI, addPeerAssetSharingControls } from './ui/AppUI.js';
 import { defaultHomeWorldURL } from './network/WorldLauncher.js';
-import { createWorldInviteRetryURL, worldLinkFromLocation } from './network/WorldConnector.js';
+import { createWorldInviteRetryURL, worldLinkFromLocation, WORLD_INVITE_HISTORY_STATE_KEY } from './network/WorldConnector.js';
 import { AccountClient, accountConfiguration } from './network/AccountClient.js';
 import { connectionHelpForError } from './network/ConnectionHelp.js';
 import { loadWorldProviders } from 'virtual:elsemesh-world-providers';
@@ -87,10 +87,11 @@ try {
 	console.warn( 'Optional ElseMesh account configuration is unavailable:', error.message );
 }
 
+const startupWorldLink = worldLinkFromLocation();
 if ( new URLSearchParams( location.search ).has( 'aiPortals' ) || new URLSearchParams( location.search ).has( 'aiPortal' ) ) {
 	await ( await import( './compat/AIPortals.js' ) ).launchAIPortals();
 } else {
-	const homeWorldURL = defaultHomeWorldURL();
+	const homeWorldURL = startupWorldLink ? '' : defaultHomeWorldURL();
 	if ( homeWorldURL ) location.replace( homeWorldURL );
 	else {
 
@@ -109,12 +110,13 @@ const ui = new UI();
 const accountConfig = accountConfiguration();
 const accountClient = new AccountClient( accountConfig );
 accountClient.promptSignIn = () => promptAccountSignIn( accountClient );
-const inviteLink = worldLinkFromLocation();
+const inviteLink = startupWorldLink;
 if ( inviteLink?.inviteTicket ) {
 	const cleanURL = new URL( location.href );
 	cleanURL.searchParams.delete( 'invite' );
 	cleanURL.hash = '';
-	history.replaceState( history.state, '', cleanURL.href );
+	const existingState = history.state && typeof history.state === 'object' ? history.state : {};
+	history.replaceState( { ...existingState, [ WORLD_INVITE_HISTORY_STATE_KEY ]: inviteLink.inviteTicket.ticketCode }, '', cleanURL.href );
 	ui.setConnectionRetryHandler( () => {
 		location.replace( createWorldInviteRetryURL( { pageURL: location.href, ticketCode: inviteLink.inviteTicket.ticketCode } ) );
 	} );

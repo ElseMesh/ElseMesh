@@ -46,10 +46,11 @@ flowchart LR
 1. The browser loads the static app and public client configuration from
    `elsemesh.org`. This does not include a world's private manifest, selected
    regions, or live state.
-2. The browser reads the invite ticket from the URL fragment and removes it
-   from browser history. The ticket contains the persistent WorldID, owner
-   pin, bearer credential, and direct `172.22.0.0/16` IPv4-plus-port locator;
-   it never contains a ZeroTier network ID or NodeID.
+2. The browser reads the invite ticket from the URL fragment, removes it from
+   the visible URL, and retains the validated ticket in the current history
+   entry's state so a reload can restore it. The ticket contains the persistent
+   WorldID, owner pin, bearer credential, and direct `172.22.0.0/16`
+   IPv4-plus-port locator; it never contains a ZeroTier network ID or NodeID.
 3. The browser fetches and verifies the signed node record at that embedded
    ZeroTier address, then attempts the direct ZeroTier connection first. A
    browser must be on the shared ElseMesh ZeroTier network for this route to

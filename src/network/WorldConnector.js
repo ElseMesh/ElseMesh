@@ -25,6 +25,7 @@ const PEER_ASSET_TRANSFER_TIMEOUT_MS = 20_000;
 const PRIORITY_ORDER = Object.freeze( [ 'visible', 'nearby', 'background' ] );
 const DIRECT_WORLD_PATH_ERROR_CODE = 'DIRECT_WORLD_PATH_UNAVAILABLE';
 export const DEFAULT_ZEROTIER_NETWORK_ID = 'e3918db4832a3056';
+export const WORLD_INVITE_HISTORY_STATE_KEY = '__elsemeshInviteTicketCode';
 // Provisional budget: an unavailable optional overlay route must not make
 // ordinary browser visitors wait for the general 20-second gateway timeout.
 // Tune this from observed Local Network Access and private-route timings.
@@ -106,9 +107,18 @@ export function assetConcurrencyForConnection( connection = globalThis.navigator
 	return 3;
 }
 
-export function worldLinkFromLocation( location = globalThis.location ) {
+export function worldLinkFromLocation( location = globalThis.location, historyState = globalThis.history?.state ) {
 	const outerParams = new URLSearchParams( location.search );
 	const inviteCodes = worldInviteCodesFromLocation( location );
+	if ( ! inviteCodes.length && historyState && typeof historyState === 'object' && ! Array.isArray( historyState ) ) {
+		const restoredTicketCode = historyState[ WORLD_INVITE_HISTORY_STATE_KEY ];
+		if ( typeof restoredTicketCode === 'string' && isWorldInviteTicketCode( restoredTicketCode ) ) {
+			try {
+				decodeWorldInviteTicket( restoredTicketCode );
+				inviteCodes.push( restoredTicketCode );
+			} catch { /* Corrupted history state is not an invite credential. */ }
+		}
+	}
 	let params = outerParams;
 	let inviteTicket = null;
 	let inviteGateway = '';

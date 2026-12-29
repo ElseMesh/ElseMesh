@@ -4,9 +4,10 @@
 
 The static browser application is public. Invite tickets are credentials and
 belong in the URL fragment, not the query string: fragments are not sent in the
-initial request to the website host or CDN. The app removes the fragment from
-browser history after parsing it, and the page sets a no-referrer policy before
-loading subresources. The Cloudflare zone for
+initial request to the website host or CDN. After parsing, the app removes the
+fragment from the visible URL and retains the validated bearer ticket in the
+current history entry's state for same-entry reload recovery. The page sets a
+no-referrer policy before loading subresources. The Cloudflare zone for
 the site also applies `no-referrer`, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, one-year HSTS, and an enforced CSP. The CSP
 limits scripts to same-origin code plus the Google and Facebook sign-in

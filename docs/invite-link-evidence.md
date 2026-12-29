@@ -684,6 +684,14 @@ remains client-side and is removed again by normal startup parsing. This fix
 does not identify why the ZeroTier/WebRTC path failed or change the
 `control-only` asset policy.
 
+That retry-button fix did not cover a normal page reload: the ticket was held
+only by the current JavaScript closure after its URL fragment was cleared. The
+current implementation stores the validated ticket in the same browser
+history entry's state and restores it before default-world redirection, while
+keeping the URL clean. Portal navigation replaces that state.
+`test/world-launcher.mjs` now checks reload recovery of the original ticket
+and private locator, and rejects invalid or corrupted history-state values.
+
 At 2026-12-27, the external-build-tree `node test/world-gateway-e2e.mjs`
 integration passed after its fixture was changed to issue real compact bearer
 invites. Three independent player tickets admitted through the owner's WSS
@@ -1458,3 +1466,11 @@ fixture checks agree on the response fields, including an explicit empty
 source/fixture field-name mismatch less likely, but does not reproduce the
 browser failure or identify its cause. The live invalid-response report
 remains unresolved.
+
+At 2026-12-29 06:45 UTC, `node test/world-launcher.mjs`,
+`node test/connection-help.mjs`, and `npm run test:roadmap-progress` passed
+after adding same-entry history-state recovery for sanitized invite reloads.
+The launcher test verifies that reload restores the same ticket and embedded
+ZeroTier locator, while malformed and corrupted history-state values cannot
+create an invite. These are source-level checks; a live browser reload and
+Flip7 admission remain unverified.

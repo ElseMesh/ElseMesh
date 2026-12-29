@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { builtInWorldURL, clearHomeWorld, defaultHomeWorldURL, getHomeWorld, homeWorldStorageKey, listVisitedWorlds, parseWorldInviteURL, rememberWorldVisit, setHomeWorld, worldLauncherStorageKey } from '../src/network/WorldLauncher.js';
-import { createWorldInviteRetryURL, createWorldInviteURL, worldLinkFromLocation } from '../src/network/WorldConnector.js';
+import { createWorldInviteRetryURL, createWorldInviteURL, worldLinkFromLocation, WORLD_INVITE_HISTORY_STATE_KEY } from '../src/network/WorldConnector.js';
 import { decodeWorldInviteRoute, decodeWorldInviteTicket, encodeWorldInviteRoute, encodeWorldInviteTicket, isWorldInviteTicketCode, worldInviteOwnerMatches, WORLD_INVITE_TICKET_CODE_CHARS } from '../src/network/WorldInvite.js';
 
 class MemoryStorage {
@@ -72,6 +72,11 @@ assert.equal( new URLSearchParams( retryInviteURL.hash.slice( 1 ) ).get( 'invite
 const retriedInvite = worldLinkFromLocation( retryInviteURL );
 assert.equal( retriedInvite.inviteTicket.ticketCode, ticketCode, 'retry parses back to the same invite ticket' );
 assert.equal( retriedInvite.zeroTierGateway, 'http://172.22.18.42:43127', 'retry retains the ticket-embedded ZeroTier locator' );
+const reloadedInvite = worldLinkFromLocation( sanitizedInvitePage, { [ WORLD_INVITE_HISTORY_STATE_KEY ]: ticketCode } );
+assert.equal( reloadedInvite.inviteTicket.ticketCode, ticketCode, 'a sanitized invite reload restores the ticket from the current browser history entry' );
+assert.equal( reloadedInvite.zeroTierGateway, 'http://172.22.18.42:43127', 'reload recovery retains the invite-embedded ZeroTier locator' );
+assert.equal( worldLinkFromLocation( sanitizedInvitePage, { [ WORLD_INVITE_HISTORY_STATE_KEY ]: 'invalid' } ), null, 'invalid history state cannot manufacture an invite route' );
+assert.equal( worldLinkFromLocation( sanitizedInvitePage, { [ WORLD_INVITE_HISTORY_STATE_KEY ]: `i3-${ 'A'.repeat( 63 ) }` } ), null, 'corrupted ticket-shaped history state is ignored' );
 const gatewayInviteURL = new URL( createWorldInviteURL( {
 	pageURL, inviteTicket: ticketFields, inviteGateway: 'https://world-gateway.example',
 } ) );
