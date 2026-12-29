@@ -217,6 +217,26 @@ try {
 	assert.equal( failedPeerResult.worlddBytes, assetBytes.byteLength, `the authorized owner supplied the full asset after peer setup failed; report=${JSON.stringify( failedPeerResult )}` );
 	console.log( 'ok   headless Chromium recovered through the owner after cache-peer WebRTC negotiation failed' );
 
+	const failedICEPeerInvite = makeInvite( 13, { gateway: secureGateway.url } );
+	const failedICEPeerInviteURL = new URL( failedICEPeerInvite );
+	const failedICEPeerBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );
+	failedICEPeerBrowserURL.search = failedICEPeerInviteURL.search;
+	failedICEPeerBrowserURL.hash = failedICEPeerInviteURL.hash;
+	failedICEPeerBrowserURL.searchParams.set( 'assetId', assetID );
+	failedICEPeerBrowserURL.searchParams.set( 'expectedBytes', String( assetBytes.byteLength ) );
+	failedICEPeerBrowserURL.searchParams.set( 'cachePeerId', cachePeerID );
+	failedICEPeerBrowserURL.searchParams.set( 'failPeerICE', '1' );
+	const failedICEPeerResult = await runPeerAssetBrowserClient( failedICEPeerBrowserURL.href, tempRoot );
+	assert.equal( failedICEPeerResult.status, 'passed', `browser failed to recover after cache-peer ICE setup failed: ${failedICEPeerResult.text}` );
+	assert.deepEqual( failedICEPeerResult.candidates, [ cachePeerID ], `the ICE failure fixture should have an available cache candidate; report=${JSON.stringify( failedICEPeerResult )}` );
+	assert.equal( failedICEPeerResult.peerICEFailureTriggered, true, `the cache-peer connection must enter the failed state after the answer; report=${JSON.stringify( failedICEPeerResult )}` );
+	assert.notEqual( failedICEPeerResult.peerConnectionStateBeforeForcedICEFailure, 'failed', `the ICE failure is injected after the peer connection has started; report=${JSON.stringify( failedICEPeerResult )}` );
+	assert.equal( failedICEPeerResult.peerConnectionStateAfterForcedICEFailure, 'failed', `the browser must observe the injected failed state; report=${JSON.stringify( failedICEPeerResult )}` );
+	assert.ok( failedICEPeerResult.peerFailures > 0, `the failed ICE setup was recorded; report=${JSON.stringify( failedICEPeerResult )}` );
+	assert.equal( failedICEPeerResult.peerBytes, 0, `the failed ICE attempt delivered no accepted asset bytes; report=${JSON.stringify( failedICEPeerResult )}` );
+	assert.equal( failedICEPeerResult.worlddBytes, assetBytes.byteLength, `the authorized owner supplied the full asset after peer ICE failed; report=${JSON.stringify( failedICEPeerResult )}` );
+	console.log( 'ok   headless Chromium recovered through the owner after cache-peer ICE failed' );
+
 	const interruptedPeerInvite = makeInvite( 12, { gateway: secureGateway.url } );
 	const interruptedPeerInviteURL = new URL( interruptedPeerInvite );
 	const interruptedPeerBrowserURL = new URL( '/test/world-gateway-browser-client.html', browserOrigin );

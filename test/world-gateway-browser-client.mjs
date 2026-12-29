@@ -9,12 +9,16 @@ const expectedBytes = Number( params.get( 'expectedBytes' ) );
 const expectedCachePeerId = params.get( 'cachePeerId' ) || '';
 const tamperPeerAsset = params.get( 'tamperPeerAsset' ) === '1';
 const failPeerTransport = params.get( 'failPeerTransport' ) === '1';
+const failPeerICE = params.get( 'failPeerICE' ) === '1';
 const closePeerAfterConnected = params.get( 'closePeerAfterConnected' ) === '1';
 const visitorUpload = params.get( 'visitorUpload' ) === '1';
 let tamperedPeerChunks = 0;
 let peerCloseTriggered = false;
 let peerConnectionStateBeforeForcedClose = '';
 let peerConnectionStateAfterForcedClose = '';
+let peerICEFailureTriggered = false;
+let peerConnectionStateBeforeForcedICEFailure = '';
+let peerConnectionStateAfterForcedICEFailure = '';
 let peerFailureArmed = false;
 let presenceActive = false;
 
@@ -73,6 +77,21 @@ try {
 		globalThis.RTCPeerConnection = class extends nativePeerConnection {
 			async setRemoteDescription() {
 				throw new DOMException( 'Injected cache-peer WebRTC negotiation failure', 'OperationError' );
+			}
+		};
+	}
+	if ( failPeerICE ) {
+		const nativePeerConnection = globalThis.RTCPeerConnection;
+		globalThis.RTCPeerConnection = class extends nativePeerConnection {
+			get connectionState() { return this.injectedICEFailure ? 'failed' : super.connectionState; }
+			async setRemoteDescription( ...args ) {
+				const result = await super.setRemoteDescription( ...args );
+				peerConnectionStateBeforeForcedICEFailure = super.connectionState;
+				this.injectedICEFailure = true;
+				peerICEFailureTriggered = true;
+				this.dispatchEvent( new Event( 'connectionstatechange' ) );
+				peerConnectionStateAfterForcedICEFailure = this.connectionState;
+				return result;
 			}
 		};
 	}
@@ -151,6 +170,9 @@ try {
 			peerCloseTriggered,
 			peerConnectionStateBeforeForcedClose,
 			peerConnectionStateAfterForcedClose,
+			peerICEFailureTriggered,
+			peerConnectionStateBeforeForcedICEFailure,
+			peerConnectionStateAfterForcedICEFailure,
 			peerEvents: diagnostics.events.filter( event => event.type === 'transfer-failed' && event.source === 'peer' ),
 			tamperedPeerChunks,
 			visitorUploadStored: connector.completedVisitorCacheUploads.has( assetId ),
