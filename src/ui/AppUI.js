@@ -252,6 +252,53 @@ export class AppUI {
 					ui.toast( 'World sign-in ID copied. Send it privately to this world owner for pre-registration.' );
 				} catch ( error ) { ui.toast( `Could not copy world sign-in ID: ${ error.message }`, 4200 ); }
 			} } );
+			const copyAccountFingerprint = accountFolder.addButton( { label: 'Copy account-key fingerprint', icon: 'copy', onClick: async () => {
+				try {
+					if ( ! account.fingerprint ) throw new Error( 'Sign in first' );
+					await navigator.clipboard.writeText( account.fingerprint );
+					ui.toast( 'Account-key fingerprint copied for a world-owner role grant.' );
+				} catch ( error ) { ui.toast( `Could not copy account-key fingerprint: ${ error.message }`, 4200 ); }
+			} } );
+			const registerWorldIdentity = accountFolder.addButton( { label: 'Register player identity', icon: 'user-plus', onClick: async () => {
+				const connector = app.worldConnector;
+				if ( ! connector?.manifest || ! connector.gateway ) { ui.toast( 'Enter a world with a secure public gateway first.', 3600 ); return; }
+				const grantText = window.prompt( 'Paste the owner-signed role grant for this account key. It must include world.players.manage.' );
+				if ( grantText === null ) return;
+				let grant;
+				try { grant = JSON.parse( grantText ); } catch { ui.toast( 'The role grant must be valid JSON.', 3600 ); return; }
+				const playerText = window.prompt( 'Player number to register (1–65535)' );
+				if ( playerText === null ) return;
+				const playerNumber = Number( playerText );
+				if ( ! Number.isInteger( playerNumber ) || playerNumber < 1 || playerNumber > 65535 ) { ui.toast( 'Enter a player number from 1 to 65535.', 3600 ); return; }
+				const subject = window.prompt( 'Paste the player’s world sign-in ID (sha256:…)' );
+				if ( subject === null ) return;
+				try {
+					await account.manageWorldPlayerIdentity( connector.gateway, {
+						protocol: 'elsemesh.world-player-identity-submission/1', worldId: connector.worldId,
+						action: 'register', subject: subject.trim(), playerNumber,
+						expiresAt: Math.floor( Date.now() / 1000 ) + 365 * 24 * 60 * 60,
+					}, grant );
+					ui.toast( `Registered world identity for player ${ playerNumber }.` );
+				} catch ( error ) { ui.toast( `Could not register player identity: ${ error.message }`, 4200 ); }
+			} } );
+			const revokeWorldIdentity = accountFolder.addButton( { label: 'Remove registered player identity', icon: 'unlink', variant: 'ghost', onClick: async () => {
+				const connector = app.worldConnector;
+				if ( ! connector?.manifest || ! connector.gateway ) { ui.toast( 'Enter a world with a secure public gateway first.', 3600 ); return; }
+				const grantText = window.prompt( 'Paste the owner-signed role grant for this account key. It must include world.players.manage.' );
+				if ( grantText === null ) return;
+				let grant;
+				try { grant = JSON.parse( grantText ); } catch { ui.toast( 'The role grant must be valid JSON.', 3600 ); return; }
+				const subject = window.prompt( 'Paste the player’s world sign-in ID (sha256:…)' );
+				if ( subject === null ) return;
+				if ( ! window.confirm( 'Revoke this world sign-in ID? The player will no longer match it for future admission.' ) ) return;
+				try {
+					await account.manageWorldPlayerIdentity( connector.gateway, {
+						protocol: 'elsemesh.world-player-identity-submission/1', worldId: connector.worldId,
+						action: 'revoke', subject: subject.trim(),
+					}, grant );
+					ui.toast( 'Registered world identity revoked.' );
+				} catch ( error ) { ui.toast( `Could not revoke player identity: ${ error.message }`, 4200 ); }
+			} } );
 			const signInButtons = [];
 			signInButtons.push( [ accountFolder.addButton( { label: 'Sign in with Google', icon: 'user', onClick: async () => {
 				try { await account.signIn(); }
@@ -279,7 +326,7 @@ export class AppUI {
 				try { await account.deleteAccount(); ui.toast( 'Account association deleted' ); }
 				catch ( error ) { ui.toast( `Could not delete account association: ${ error.message }`, 4200 ); }
 			} } );
-			accountControls = [ ...signInButtons.map( ( [ control, field ] ) => [ control, () => account.providersLoaded && ! account.signedIn && !! account.config[ field ] ] ), [ copyWorldIdentity, () => account.signedIn && !! app.worldConnector?.worldId ], [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
+			accountControls = [ ...signInButtons.map( ( [ control, field ] ) => [ control, () => account.providersLoaded && ! account.signedIn && !! account.config[ field ] ] ), [ copyWorldIdentity, () => account.signedIn && !! app.worldConnector?.worldId ], [ copyAccountFingerprint, () => account.signedIn ], [ registerWorldIdentity, () => account.signedIn && !! app.worldConnector?.gateway ], [ revokeWorldIdentity, () => account.signedIn && !! app.worldConnector?.gateway ], [ signOut, () => account.signedIn ], [ unlinkKey, () => account.signedIn ], [ deleteAccount, () => account.signedIn ] ];
 			for ( const [ control, visible ] of accountControls ) control.setVisible( visible() );
 			if ( account.signedIn ) updateAccountConnectors( account );
 

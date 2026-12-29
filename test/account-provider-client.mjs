@@ -163,6 +163,13 @@ globalThis.fetch = async ( input, options = {} ) => {
 		assert.equal( options.headers.get( 'Authorization' ), 'Bearer current-session-token' );
 		return jsonResponse( { worldId: url.searchParams.get( 'worldId' ), subject: `sha256:${ 'a'.repeat( 64 ) }` } );
 	}
+	if ( url.pathname === '/api/world/player-identities' ) {
+		const publicKey = await webcrypto.subtle.importKey( 'raw', decodeBase64URL( body.accountPublicKey ), { name: 'Ed25519' }, false, [ 'verify' ] );
+		const unsigned = { protocol: body.protocol, accountPublicKey: body.accountPublicKey, grant: body.grant, action: body.action };
+		const message = new TextEncoder().encode( `elsemesh.world-player-identity-submission/1\n${ canonicalJSONStringify( unsigned ) }` );
+		assert.equal( await webcrypto.subtle.verify( { name: 'Ed25519' }, publicKey, decodeBase64URL( body.signature ), message ), true, 'registered-player management proves possession of the account key' );
+		return jsonResponse( { protocol: body.protocol, action: body.action.action, subject: body.action.subject } );
+	}
 	if ( url.pathname === '/api/logout' ) return new Response( null, { status: 204 } );
 	throw new Error( `Unexpected account API request: ${ options.method || 'GET' } ${ url.pathname }` );
 };
@@ -170,6 +177,13 @@ globalThis.fetch = async ( input, options = {} ) => {
 function session( provider, accountKeyFingerprint ) {
 	records.set( 'account-key-fingerprint', accountKeyFingerprint );
 	return { sessionToken: 'current-session-token', expiresAt: Math.floor( Date.now() / 1000 ) + 3600, accountKeyFingerprint, provider };
+}
+
+function canonicalJSONStringify( value ) {
+	if ( Array.isArray( value ) ) return `[${ value.map( canonicalJSONStringify ).join( ',' ) }]`;
+	if ( value && typeof value === 'object' ) return `{${ Object.keys( value ).sort().map( key => `${ JSON.stringify( key ) }:${ canonicalJSONStringify( value[ key ] ) }` ).join( ',' ) }}`;
+	if ( typeof value === 'string' ) return JSON.stringify( value ).replace( /[<>&\u2028\u2029]/g, character => `\\u${ character.charCodeAt( 0 ).toString( 16 ).padStart( 4, '0' )}` );
+	return JSON.stringify( value );
 }
 
 try {
@@ -181,6 +195,13 @@ try {
 	await client.signIn();
 	assert.equal( client.signedIn, true, 'Google GIS credential becomes a world-gateway account session' );
 	await client.getWorldIdentity( 'elsemesh:provider-client-test' );
+	const managementGrant = { protocol: 'elsemesh.world-role/1', payload: { worldId: 'elsemesh:provider-client-test', scopes: [ 'world.players.manage' ] }, signer: 'owner', signature: 'owner-signature', publicKey: 'owner-key' };
+	const managedIdentity = await client.manageWorldPlayerIdentity( worldOrigin, {
+		protocol: 'elsemesh.world-player-identity-submission/1', worldId: 'elsemesh:provider-client-test',
+		action: 'register', subject: `sha256:${ 'b'.repeat( 64 ) }`, playerNumber: 1,
+		expiresAt: Math.floor( Date.now() / 1000 ) + 3600,
+	}, managementGrant );
+	assert.equal( managedIdentity.action, 'register', 'account client can submit an owner-granted player registration' );
 	await client.logout();
 
 	await client.signInWithFacebook();

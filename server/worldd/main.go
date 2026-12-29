@@ -1076,6 +1076,7 @@ func run() error {
 	mux.HandleFunc("/api/lookup", d.handleLookup)
 	mux.HandleFunc("/api/world/manifest", d.handleManifest)
 	mux.HandleFunc("/api/world/roles/revocations", d.handleRoleRevocations)
+	mux.HandleFunc("/api/world/player-identities", d.handleWorldPlayerIdentityManagement)
 	mux.HandleFunc("/api/world/proposals", d.handleWorldProposalSubmission)
 	mux.HandleFunc("/api/assets/", d.handleAsset)
 	if accountdProxy, proxyErr := newAccountdBrowserProxy(d.accountdURL); proxyErr != nil {

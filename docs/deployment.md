@@ -93,6 +93,16 @@ batch accepts up to 16 identifiers and writes nothing if any entry is invalid,
 duplicates another normalized identity, or conflicts with another player.
 Only WorldID-scoped hashes are persisted.
 
+For browser-based administration of a world account subject, an owner can
+issue a short-lived `world.players.manage` grant for the administrator's
+account-key fingerprint. In the connected world's Account panel, that
+administrator can register or revoke a player's copied world sign-in ID.
+This changes only the world-local identity-to-player mapping; it does not
+create an invite or admit the player by itself. Provider identifiers can
+still be registered directly with the local CLI. The signed grant and fresh
+owner revocation-state requirements are documented in
+[account roles](account-roles.md#registered-player-identity-management).
+
 Provider account binding requires the host to enable `accountd` and `worldd` to
 point to its loopback or configured HTTPS listener. The browser always sends
 account requests to the connected world's secure gateway; `worldd` proxies

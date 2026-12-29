@@ -562,8 +562,19 @@ are `google/email`, `google/sub`, `facebook/id`, `facebook/url`,
 returned and verified by the selected provider can match. Replace `--register`
 with `--revoke-provider-identifier` to revoke an entry. Remaining work includes
 provider-specific end-to-end verification, Meta's permission/app review for
-profile URLs, a world-owner UI for managing registrations, clearer recovery
-UX, and validated public-profile selection and visibility consent.
+profile URLs, clearer recovery UX, and validated public-profile selection and
+visibility consent.
+
+For browser administration of an account subject, the connected world Account
+panel can register or revoke the player's copied **world sign-in ID**. The
+administrator must sign in and present an exact-world owner-signed
+`world.players.manage` role grant bound to the browser account-key fingerprint.
+`worldd` accepts the bounded signed request only on the owner node and only
+while owner revocation state is fresh. This browser action stores only the
+world-scoped subject hash; it does not accept a player's raw email, phone
+number, or provider subject. Use the local CLI above when registering verified
+provider identifiers directly. The browser flow is covered by source tests;
+its live provider and real-device use remains unverified.
 
 ## Reusing authentication through a trusted neighboring world
 

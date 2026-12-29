@@ -49,7 +49,7 @@ The provider-app choice and player authority are separate settings. The current 
 
 Each account device generates an Ed25519 signing key locally and sends only its public key to the broker after proving possession. The browser persists the non-extractable private `CryptoKey` in IndexedDB. The public key is exportable for the broker's proof-of-possession exchange. This follows the Ed25519 key-generation rules in the [Web Cryptography specification](https://www.w3.org/TR/WebCryptoAPI/#ed25519-operations). Browser profile access, device compromise, or clearing site data can expose or destroy locally held credentials. The private key never goes to a provider, the broker, or a world node. Provider-specific key registration and cross-provider recovery need end-to-end verification. Account recovery does not recover a world-owner key.
 
-The first role-grant format accepts Ed25519 account keys. The public fingerprint is `sha256:` followed by lowercase hex SHA-256 of the raw 32-byte Ed25519 public key. Signed role payloads use canonical JSON and reject unknown fields. Initial supported scopes are `world.content.edit`, `world.portals.manage`, and `world.roles.manage`; a client or daemon must reject any other scope until a protocol version defines it.
+The first role-grant format accepts Ed25519 account keys. The public fingerprint is `sha256:` followed by lowercase hex SHA-256 of the raw 32-byte Ed25519 public key. Signed role payloads use canonical JSON and reject unknown fields. Supported scopes are `world.content.edit`, `world.players.manage`, `world.portals.manage`, and `world.roles.manage`; a client or daemon must reject any other scope until a protocol version defines it.
 
 The owner issues a versioned, owner-signed `elsemesh.world-role/1` grant that binds:
 
@@ -62,6 +62,57 @@ The owner issues a versioned, owner-signed `elsemesh.world-role/1` grant that bi
 Role grants cannot change the manifest, alter host grants, or grant ownership. `visitor` and read-only access require no role grant. `builder` and other future roles authorize only explicit actions defined by a versioned world capability; clients and nodes reject unknown scopes. The grant is not authority for concurrent simulation writes.
 
 The owner publishes signed revocation state with a monotonically increasing serial and an expiry. A `worldd` gateway accepts an owner-signed state at `PUT /api/world/roles/revocations`, persists the complete signed document with mode `0600`, and rejects serial rollback. There is no public HTTP `GET`: the document can contain stable account-key fingerprints, and browser visitors do not need it. Nodes sync over authenticated libp2p from configured peers using `--role-state-from <peer-id>`; source documents are checked against the exact world and owner signatures, and old serials never replace newer local state. This may be pointed directly at the owner or at another already-synced world node. A persisted document remains a rollback floor after its 15-minute freshness window expires, but consumers must reject it for authorization until a fresh document arrives. Guest reads do not depend on role-state availability. A new owner key must explicitly transfer world ownership and reissue or revoke roles; a Google account cannot transfer a world.
+
+## Registered-player identity management
+
+The connected world's Account panel exposes **Register player identity** and
+**Remove registered player identity** to a signed-in browser. The browser asks
+for a signed role grant, a player number, and the player's world sign-in ID.
+The sign-in ID is the world-scoped SHA-256 account subject returned by
+`accountd`; the player can copy it with **Copy world sign-in ID**. The browser
+key signs the request and `worldd` stores only the subject hash, player number,
+and expiry. Provider identifiers remain available through the local CLI for
+owners who need to pre-register individual verified Google, Facebook, or
+Telegram claims directly.
+
+The request is accepted only by the owner node, only when its exact-world
+owner-signed grant names the submitting account-key fingerprint and includes
+`world.players.manage`, and only while fresh owner revocation state is
+available and the grant is not revoked. The request is bounded, no-store, and
+signed over canonical JSON with the
+`elsemesh.world-player-identity-submission/1` domain. CORS and gateway
+reachability do not authorize the action. Registration expires within one
+year; removing an identity marks it revoked. If the owner revokes the grant,
+the account loses the ability to manage more identities, while identities
+already registered to players remain until they expire or are individually
+revoked.
+
+To prepare the grant, the administrator signs in to the world and copies the
+account-key fingerprint shown by the Account panel. The owner signs a grant
+for that exact fingerprint using the local owner key:
+
+```json
+{
+  "protocol": "elsemesh.world-role/1",
+  "worldId": "elsemesh:<world-id>",
+  "ownerPeerId": "<owner-peer-id>",
+  "grantId": "grant_<random-unique-id>",
+  "version": 1,
+  "accountKeyFingerprint": "sha256:<account-key-sha256>",
+  "scopes": ["world.players.manage"],
+  "issuedAt": 1798500000,
+  "expiresAt": 1798503600
+}
+```
+
+The example timestamps are illustrative; the owner tool validates them against
+the current clock and the 90-day grant maximum. Pass this unsigned payload to
+`worldd --sign-role-grant <payload.json> --role-document-out <signed.json>`
+with the selected world's signed manifest and owner profile. Share the signed
+document with the administrator. The role state must also be freshly
+published; the player-management endpoint fails closed when it is missing or
+older than 15 minutes. Keep the owner private key on the world host and do not
+put it in the browser or a role-grant file.
 
 ## Delegated proposal intake
 

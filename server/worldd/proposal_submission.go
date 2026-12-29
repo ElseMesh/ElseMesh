@@ -388,29 +388,9 @@ func (d *daemon) validateWorldProposalSubmission(submission worldProposalSubmiss
 	if err != nil || len(signature) != ed25519.SignatureSize {
 		return errors.New("invalid account signature")
 	}
-	digest := sha256.Sum256(publicKey)
-	fingerprint := "sha256:" + hex.EncodeToString(digest[:])
-	grant, err := validateWorldRoleGrant(submission.Grant, d.world.WorldID, d.world.OwnerPeerID, now)
+	grant, err := d.validateAccountRoleGrant(publicKey, submission.Grant, now)
 	if err != nil {
-		return fmt.Errorf("invalid owner role grant: %w", err)
-	}
-	if grant.AccountKeyFingerprint != fingerprint {
-		return errors.New("role grant does not target this account")
-	}
-	d.roleStateMu.RLock()
-	if d.roleStateSerial == 0 {
-		d.roleStateMu.RUnlock()
-		return errors.New("fresh owner revocation state is required")
-	}
-	revocationsDocument := d.roleState
-	serial := d.roleStateSerial
-	d.roleStateMu.RUnlock()
-	revocations, err := validateWorldRoleRevocations(revocationsDocument, d.world.WorldID, d.world.OwnerPeerID, serial, now)
-	if err != nil {
-		return fmt.Errorf("fresh owner revocation state is required: %w", err)
-	}
-	if roleGrantIsRevoked(grant, revocations) {
-		return errors.New("account key or role grant has been revoked")
+		return err
 	}
 	var proposal worldProposalHeader
 	proposalDecoder := json.NewDecoder(bytes.NewReader(submission.Proposal))

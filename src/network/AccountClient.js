@@ -11,6 +11,8 @@ const TELEGRAM_CALLBACK_URI = `${TELEGRAM_CALLBACK_ORIGIN}/api/auth/telegram/cal
 const PROOF_DOMAIN = 'elsemesh.account-proof/1\n';
 const WORLD_PROPOSAL_DOMAIN = 'elsemesh.world-proposal-submission/1\n';
 const WORLD_PROPOSAL_PROTOCOL = 'elsemesh.world-proposal-submission/1';
+const WORLD_PLAYER_IDENTITY_DOMAIN = 'elsemesh.world-player-identity-submission/1\n';
+const WORLD_PLAYER_IDENTITY_PROTOCOL = 'elsemesh.world-player-identity-submission/1';
 
 export function accountConfiguration( config = globalThis.ELSEMESH_CONFIG, worldAccountd = '' ) {
 	if ( ! config || typeof config !== 'object' ) config = {};
@@ -62,6 +64,15 @@ export async function createWorldProposalSubmission( proposal, grant, keyPair ) 
 	const accountPublicKey = encodeBase64URL( new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) ) );
 	const unsigned = { protocol: WORLD_PROPOSAL_PROTOCOL, accountPublicKey, grant: JSON.parse( JSON.stringify( grant ) ), proposal: JSON.parse( JSON.stringify( proposal ) ) };
 	const message = new TextEncoder().encode( WORLD_PROPOSAL_DOMAIN + canonicalJSONStringify( unsigned ) );
+	const signature = encodeBase64URL( new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, message ) ) );
+	return { ...unsigned, signature };
+}
+
+export async function createWorldPlayerIdentitySubmission( action, grant, keyPair ) {
+	if ( ! keyPair?.privateKey || ! keyPair?.publicKey || action?.protocol !== WORLD_PLAYER_IDENTITY_PROTOCOL || ! isWorldID( action.worldId ) || ! [ 'register', 'revoke' ].includes( action.action ) || ! /^sha256:[a-f0-9]{64}$/.test( action.subject || '' ) || grant?.protocol !== 'elsemesh.world-role/1' ) throw new Error( 'Invalid world player identity submission inputs' );
+	const accountPublicKey = encodeBase64URL( new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) ) );
+	const unsigned = { protocol: WORLD_PLAYER_IDENTITY_PROTOCOL, accountPublicKey, grant: JSON.parse( JSON.stringify( grant ) ), action: JSON.parse( JSON.stringify( action ) ) };
+	const message = new TextEncoder().encode( WORLD_PLAYER_IDENTITY_DOMAIN + canonicalJSONStringify( unsigned ) );
 	const signature = encodeBase64URL( new Uint8Array( await crypto.subtle.sign( { name: 'Ed25519' }, keyPair.privateKey, message ) ) );
 	return { ...unsigned, signature };
 }
@@ -395,6 +406,33 @@ export class AccountClient {
 			throw new Error( detail || `World proposal gateway returned HTTP ${ response.status}` );
 		}
 		return response.json();
+	}
+
+	async manageWorldPlayerIdentity( gateway, action, grant ) {
+		if ( ! this.signedIn ) throw new Error( 'Sign in before managing registered world identities' );
+		if ( ! globalThis.crypto?.subtle || ! globalThis.indexedDB ) throw new Error( 'Secure context, WebCrypto, and IndexedDB are required' );
+		const keyPair = await this.#keyPair();
+		const publicKey = new Uint8Array( await crypto.subtle.exportKey( 'raw', keyPair.publicKey ) );
+		const fingerprintBytes = new Uint8Array( await crypto.subtle.digest( 'SHA-256', publicKey ) );
+		const fingerprint = `sha256:${ Array.from( fingerprintBytes, ( byte ) => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' ) }`;
+		if ( fingerprint !== this.fingerprint ) throw new Error( 'Signed-in account key no longer matches this browser key' );
+		const endpoint = new URL( gateway );
+		if ( endpoint.protocol === 'wss:' ) endpoint.protocol = 'https:';
+		if ( endpoint.protocol === 'ws:' ) endpoint.protocol = 'http:';
+		const localGateway = endpoint.protocol === 'http:' && [ 'localhost', '127.0.0.1', '[::1]' ].includes( endpoint.hostname );
+		if ( ( endpoint.protocol !== 'https:' && ! localGateway ) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ) throw new Error( 'World identity gateway must use HTTPS (or loopback HTTP for development)' );
+		const submission = await createWorldPlayerIdentitySubmission( action, grant, keyPair );
+		const response = await fetch( new URL( '/api/world/player-identities', endpoint.origin ), {
+			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( submission ),
+			credentials: 'omit', cache: 'no-store', redirect: 'error',
+		} );
+		if ( ! response.ok ) {
+			const detail = ( await response.text() ).trim().slice( 0, 240 );
+			throw new Error( detail || `World identity gateway returned HTTP ${ response.status}` );
+		}
+		const result = await response.json();
+		if ( result?.protocol !== WORLD_PLAYER_IDENTITY_PROTOCOL || result.action !== action.action || result.subject !== action.subject ) throw new Error( 'World identity gateway returned an invalid response' );
+		return result;
 	}
 
 	async #request( path, { method = 'GET', body, authenticated = false, signal } = {} ) {

@@ -63,7 +63,7 @@ edge router. A listening socket alone does not establish that it is reachable
 from the public Internet; verify the host firewall, router/NAT, and public
 address separately.
 
-## Current worldd HTTP route inventory (source review, 2026-12-28)
+## Current worldd HTTP route inventory (source review, 2026-12-29)
 
 These routes are mounted by `server/worldd/main.go`. Route presence does not
 imply public access to world content; every hosted world enables invite
@@ -77,6 +77,7 @@ protection.
 | `/api/world/manifest` | `GET` | Requires a valid world content capability and a node authorized to serve the manifest. Response is `private, no-store`. |
 | `/api/assets/<sha256>` | `GET`, `HEAD` | Requires a valid world content capability, an owner or active content-cache grant, a manifest-declared asset, and a verified local asset file. Caps concurrent streams at 128 globally and eight per direct remote address; proxied streams share the global cap. Responses are private and immutable for up to 30 days. |
 | `/api/world/roles/revocations` | `GET`, `PUT`, `OPTIONS` | Browser `GET` returns 404. `PUT` is rate-limited and accepts only a bounded, strictly decoded, owner-signed, current-serial revocation document. |
+| `/api/world/player-identities` | `POST`, `OPTIONS` | Owner node only; bounded, no-store, Ed25519-account-key-signed registration or revocation; exact-world owner grant must include `world.players.manage`, and fresh owner revocation state is required. Stores only a world-scoped identity hash. Uses the shared signed-write rate limit. |
 | `/api/world/proposals` | `POST`, `OPTIONS` | Always mounted; returns 503 when the owner proposal inbox is not configured. When enabled, owner node only, with bounded body, signed submission validation, and shared signed-write rate limit. |
 | `/gateway` | WebSocket upgrade | Exact allowed browser Origin, connection and message limits, and a 10-second server write deadline. Establishes a session; manifest, asset, region, and gameplay requests still pass their own admission and scope checks. |
 | `/browser-host` | WebSocket upgrade | Exact allowed browser Origin, connection/message limits, and five-second server write deadline. A nonce challenge and signed world registration are required before the host is installed. |

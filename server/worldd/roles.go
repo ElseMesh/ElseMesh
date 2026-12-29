@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,7 @@ var (
 	keyFingerprintPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	roleScopes            = map[string]struct{}{
 		"world.content.edit":   {},
+		"world.players.manage": {},
 		"world.portals.manage": {},
 		"world.roles.manage":   {},
 	}
@@ -162,6 +164,37 @@ func roleGrantIsRevoked(grant worldRoleGrant, state worldRoleRevocations) bool {
 		}
 	}
 	return false
+}
+
+func (d *daemon) validateAccountRoleGrant(publicKey []byte, document signedDocument, now time.Time) (worldRoleGrant, error) {
+	if len(publicKey) != ed25519.PublicKeySize {
+		return worldRoleGrant{}, errors.New("invalid account public key")
+	}
+	digest := sha256.Sum256(publicKey)
+	fingerprint := "sha256:" + hex.EncodeToString(digest[:])
+	grant, err := validateWorldRoleGrant(document, d.world.WorldID, d.world.OwnerPeerID, now)
+	if err != nil {
+		return worldRoleGrant{}, fmt.Errorf("invalid owner role grant: %w", err)
+	}
+	if grant.AccountKeyFingerprint != fingerprint {
+		return worldRoleGrant{}, errors.New("role grant does not target this account")
+	}
+	d.roleStateMu.RLock()
+	if d.roleStateSerial == 0 {
+		d.roleStateMu.RUnlock()
+		return worldRoleGrant{}, errors.New("fresh owner revocation state is required")
+	}
+	revocationDocument := d.roleState
+	serial := d.roleStateSerial
+	d.roleStateMu.RUnlock()
+	revocations, err := validateWorldRoleRevocations(revocationDocument, d.world.WorldID, d.world.OwnerPeerID, serial, now)
+	if err != nil {
+		return worldRoleGrant{}, fmt.Errorf("fresh owner revocation state is required: %w", err)
+	}
+	if roleGrantIsRevoked(grant, revocations) {
+		return worldRoleGrant{}, errors.New("account key or role grant has been revoked")
+	}
+	return grant, nil
 }
 
 func signWorldRoleGrantFile(source, destination string, world worldManifest, key crypto.PrivKey, now time.Time) error {
