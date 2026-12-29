@@ -1498,3 +1498,11 @@ ZeroTier locator were restored while the ticket stayed out of the URL. It then
 cleared history state and confirmed the previous invite no longer resolved.
 This verifies browser history behavior in Chromium, not Flip7's live invite or
 transport selection.
+
+At 2026-12-29 07:10 UTC, a request to the live local world gateway's public
+provider-config route returned HTTP 200 for the allowed ElseMesh origin and
+reported configured Google, Facebook, and Telegram client IDs; their values
+were not recorded. `go test ./accountd -count=1` and
+`npm run test:account-provider-client` passed. The browser test uses a mock
+world account gateway. These checks do not verify live provider sign-in,
+callback, identity matching, or claim recovery.
