@@ -1572,3 +1572,9 @@ At 2026-12-29 08:40 UTC, an unauthenticated direct request from Flip7 for a
 nonexistent asset ID also returned `HTTP/1.0 401 Unauthorized`. The handler
 checks admission before asset lookup, so this response did not include asset
 bytes. No invite bearer was sent.
+
+At 2026-12-29 08:43 UTC, Pi3 requested the manifest and a nonexistent asset
+through the public Tailscale Funnel hostname. Both returned HTTP 401 without
+an invite capability. This confirms the public fallback gateway preserves the
+same worldd admission gate; no invite bearer was sent, and no content was
+retrieved.
