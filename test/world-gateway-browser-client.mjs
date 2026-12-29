@@ -14,6 +14,7 @@ const visitorUpload = params.get( 'visitorUpload' ) === '1';
 let tamperedPeerChunks = 0;
 let peerFailureInjected = false;
 let peerConnectionStateBeforeInjectedFailure = '';
+let peerFailureArmed = false;
 let presenceActive = false;
 
 function encodeBase64URL( bytes ) {
@@ -81,6 +82,7 @@ try {
 			get connectionState() { return this.injectedConnectionFailure ? 'failed' : super.connectionState; }
 			createDataChannel( ...args ) {
 				const channel = super.createDataChannel( ...args );
+				if ( ! peerFailureArmed ) return channel;
 				channel.addEventListener( 'open', () => {
 					const injectFailure = () => {
 						if ( channel.readyState === 'open' && super.connectionState === 'connected' ) {
@@ -129,6 +131,7 @@ try {
 		stage = 'ask worldd for authorized cache candidates';
 		const candidates = await connector.getPeerAssetCandidates( [ assetId ] );
 		stage = 'download asset through candidate cache peer';
+		peerFailureArmed = failPeerAfterConnected;
 		const bytes = await connector.getAsset( assetId );
 		if ( visitorUpload ) {
 			stage = 'seed verified asset into the authorized cache peer';

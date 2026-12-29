@@ -1207,3 +1207,14 @@ unauthenticated `/api/world/manifest` request and for `/api/assets/` with a
 syntactically valid but nonexistent SHA-256 ID. No invite capability or real
 asset ID was sent. This confirms the live private gateway rejects these
 unauthenticated requests; it does not verify an admitted invite or asset flow.
+
+At 2026-12-29 00:06 UTC, `npm run test:world-gateway` passed from the source
+tree with the freshly built external `worldd` binary and exit code 0. In
+addition to authorized WebRTC cache delivery, tampered-chunk rejection,
+negotiation-failure recovery, missing-peer fallback, opt-in visitor seeding,
+and WSS invite/resolver delivery, the suite now injects a synthetic failed
+`RTCPeerConnection.connectionState` after the cache-peer data channel reaches
+`connected`. The browser rejected that peer attempt, accepted zero incomplete
+peer-asset bytes, and retrieved the complete fixture from the authorized
+owner. This verifies recovery from a post-connect failure state in Chromium;
+it is not a real network ICE failure or independent-network measurement.
