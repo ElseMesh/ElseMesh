@@ -4,6 +4,12 @@ This document records dated implementation and runtime observations for the
 invite-link work. These are point-in-time results, not current-state guarantees;
 rerun checks before relying on live service or device state.
 
+On 2026-12-29, Flip7 was unavailable from this host: `adb devices -l` listed
+no devices, direct SSH to its Termux port returned `No route to host`, and the
+configured SSH proxy could not complete its connection. No network settings
+were changed and no browser or virtual-display session was started. The
+Flip7 invite, direct ZeroTier browser, and scene-rendering checks remain open.
+
 ## Gateway exposure and service checks
 
 On 2026-12-24, the supervised friend-invite gateway returned health 200 and a
