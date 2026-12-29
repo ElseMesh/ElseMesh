@@ -1674,3 +1674,9 @@ At 2026-12-29 13:25 UTC, a read-only Rethink CLI query on Flip7 reported
 Chrome's per-app policy as allowed with no firewall. This rules out a Rethink
 package-policy block as the cause of the browser route difference; Chrome's
 Local Network Access behavior remains unresolved.
+
+At 2026-12-29 13:30 UTC, a read-only ZeroTier query on Pi3 showed both the
+Modest Henry and ElseMesh networks online. Pi3 is therefore not a non-ElseMesh
+client for the public-fallback invite test in its current state; its public
+Funnel health response is connectivity evidence, not proof of an invite flow
+without the shared ElseMesh overlay.
