@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/elsemesh/elsemesh/server/internal/worldidentity"
 )
 
 func TestNewCompactWorldID(t *testing.T) {
@@ -49,5 +51,29 @@ func TestProviderRegistrationReadsValueFromStdinAndWorldIDFromRepository(t *test
 	worldID, err := worldIdentityOperationWorldID(worldDirectory, "", "", "", nil)
 	if err != nil || worldID != "elsemesh:0123456789abcdef" {
 		t.Fatalf("provider registration world ID = %q, %v", worldID, err)
+	}
+}
+
+func TestProviderIdentifierBatchReadsStrictBoundedJSONFromStdin(t *testing.T) {
+	identifiers, err := readProviderIdentifierBatchInput(strings.NewReader(`[
+		{"type":"google/email","value":"Friend@Example.com"},
+		{"type":"telegram/username","value":"friend_123"}
+	]`))
+	if err != nil || len(identifiers) != 2 || identifiers[0] != (worldidentity.Identifier{Provider: "google", Kind: "email", Value: "Friend@Example.com"}) || identifiers[1] != (worldidentity.Identifier{Provider: "telegram", Kind: "username", Value: "friend_123"}) {
+		t.Fatalf("provider identifier batch = %+v, %v", identifiers, err)
+	}
+	for _, input := range []string{
+		"[]",
+		`[{"type":"unknown/id","value":"x"}]`,
+		`[{"type":"google/email","value":"x","extra":true}]`,
+		`[{"type":"google/email","value":"x"}] {"extra":true}`,
+		"not json",
+	} {
+		if _, err := readProviderIdentifierBatchInput(strings.NewReader(input)); err == nil {
+			t.Errorf("invalid provider identifier batch was accepted: %s", input)
+		}
+	}
+	if _, err := readProviderIdentifierBatchInput(strings.NewReader(strings.Repeat("x", 16<<10+1))); err == nil {
+		t.Fatal("oversized provider identifier batch was accepted")
 	}
 }

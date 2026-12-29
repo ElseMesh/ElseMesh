@@ -273,11 +273,44 @@ func bindWorldVisitorIdentityCandidates(dataDir, subject string, identifiers []s
 }
 
 func registerWorldProviderIdentifier(dataDir, worldID string, identifier worldidentity.Identifier, playerNumber uint16, expiresAt, now time.Time) error {
-	hash, err := worldidentity.Hash(worldID, identifier)
-	if err != nil {
-		return err
+	return registerWorldProviderIdentifiers(dataDir, worldID, []worldidentity.Identifier{identifier}, playerNumber, expiresAt, now)
+}
+
+func registerWorldProviderIdentifiers(dataDir, worldID string, identifiers []worldidentity.Identifier, playerNumber uint16, expiresAt, now time.Time) error {
+	if len(identifiers) == 0 || len(identifiers) > 16 || !expiresAt.After(now) {
+		return errors.New("provider identifier batch must contain 1 to 16 valid entries and a future expiry")
 	}
-	return registerWorldVisitorIdentity(dataDir, hash, playerNumber, expiresAt, now)
+	hashes := make([]string, 0, len(identifiers))
+	seen := make(map[string]struct{}, len(identifiers))
+	for _, identifier := range identifiers {
+		hash, err := worldidentity.Hash(worldID, identifier)
+		if err != nil {
+			return err
+		}
+		if _, duplicate := seen[hash]; duplicate {
+			return errors.New("provider identifier batch contains a duplicate identity")
+		}
+		seen[hash] = struct{}{}
+		hashes = append(hashes, hash)
+	}
+	return updateWorldInviteStore(dataDir, now, func(store *worldInviteStore) error {
+		for _, hash := range hashes {
+			if old, exists := store.VisitorIdentities[hash]; exists && !old.Revoked && old.PlayerNumber != playerNumber {
+				return errors.New("provider identity is already registered to another player")
+			}
+		}
+		for _, hash := range hashes {
+			old := store.VisitorIdentities[hash]
+			if old.CreatedAt == 0 || old.Revoked {
+				old = worldVisitorIdentityRecord{PlayerNumber: playerNumber, CreatedAt: now.Unix()}
+			}
+			old.PlayerNumber = playerNumber
+			old.ExpiresAt = expiresAt.Unix()
+			old.Revoked = false
+			store.VisitorIdentities[hash] = old
+		}
+		return nil
+	})
 }
 
 func revokeWorldProviderIdentifier(dataDir, worldID string, identifier worldidentity.Identifier, now time.Time) error {

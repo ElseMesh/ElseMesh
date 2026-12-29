@@ -71,6 +71,28 @@ emails, phone numbers, or profile URLs in shell arguments or logs. See
 [visitor identity administration](visitor-identity-and-world-state.md#owner-player-and-invitation-administration)
 for supported provider identifier types and current administrative limits.
 
+To register several known identifiers for one player atomically, pass a JSON
+array to `--register-provider-identifiers` on stdin:
+
+```json
+[
+  { "type": "google/email", "value": "<Google email>" },
+  { "type": "telegram/username", "value": "<Telegram username>" }
+]
+```
+
+```sh
+worldd --world-profile <profile> \
+  --register-provider-identifiers \
+  --visitor-player-number <number> \
+  < /path/to/0600-provider-identifiers.json
+```
+
+The file must be mode `0600` and should be removed after registration. The
+batch accepts up to 16 identifiers and writes nothing if any entry is invalid,
+duplicates another normalized identity, or conflicts with another player.
+Only WorldID-scoped hashes are persisted.
+
 Provider account binding requires the host to enable `accountd` and `worldd` to
 point to its loopback or configured HTTPS listener. The browser always sends
 account requests to the connected world's secure gateway; `worldd` proxies

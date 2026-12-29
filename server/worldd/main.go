@@ -62,6 +62,44 @@ func readProviderIdentifierInput(input io.Reader) (string, error) {
 	return value, nil
 }
 
+type providerIdentifierBatchInput struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+func readProviderIdentifierBatchInput(input io.Reader) ([]worldidentity.Identifier, error) {
+	const maxBytes = 16 << 10
+	raw, err := io.ReadAll(io.LimitReader(input, maxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read provider identifier batch from stdin: %w", err)
+	}
+	if len(raw) > maxBytes {
+		return nil, errors.New("provider identifier batch from stdin is too large")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var values []providerIdentifierBatchInput
+	if err := decoder.Decode(&values); err != nil {
+		return nil, errors.New("provider identifier batch must be a JSON array")
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return nil, errors.New("provider identifier batch has trailing data")
+	}
+	if len(values) == 0 || len(values) > 16 {
+		return nil, errors.New("provider identifier batch must contain between 1 and 16 entries")
+	}
+	identifiers := make([]worldidentity.Identifier, 0, len(values))
+	for _, value := range values {
+		parts := strings.Split(value.Type, "/")
+		if len(parts) != 2 || !validProviderIdentifierType(value.Type) {
+			return nil, errors.New("provider identifier batch contains an unsupported type")
+		}
+		identifiers = append(identifiers, worldidentity.Identifier{Provider: parts[0], Kind: parts[1], Value: value.Value})
+	}
+	return identifiers, nil
+}
+
 func worldIdentityOperationWorldID(worldDirectory, manifestPath, dataDir, owner string, key crypto.PrivKey) (string, error) {
 	if worldDirectory != "" {
 		worldID, err := readWorldSourceID(filepath.Join(worldDirectory, "world-source.json"))
@@ -213,8 +251,9 @@ func run() error {
 	invitePrivateIPv4 := flag.String("invite-private-ipv4", "", "required 172.22.0.0/16 ZeroTier gateway address encoded in a new invite; port comes from --p2p-port")
 	registerVisitorSubject := flag.String("register-visitor-subject", "", "register a verified world-scoped account identity (from accountd) for --visitor-player-number")
 	registerProviderIdentifier := flag.String("register-provider-identifier", "", "pre-register a verified provider identifier type such as google/email for --visitor-player-number; read its value from stdin")
+	registerProviderIdentifiers := flag.Bool("register-provider-identifiers", false, "atomically pre-register a JSON array of provider identifiers for --visitor-player-number; read JSON from stdin")
 	visitorPlayerNumber := flag.Int("visitor-player-number", -1, "world-local player number used with --register-visitor-subject")
-	visitorExpiresIn := flag.Duration("visitor-expires-in", 24*time.Hour, "initial claim window for --register-visitor-subject")
+	visitorExpiresIn := flag.Duration("visitor-expires-in", 24*time.Hour, "initial claim window for a provider identity registration")
 	revokeVisitorSubject := flag.String("revoke-visitor-subject", "", "revoke a previously registered world-scoped account identity")
 	revokeProviderIdentifier := flag.String("revoke-provider-identifier", "", "revoke a pre-registered provider identifier type; read its value from stdin")
 	accountdOrigin := flag.String("accountd-url", "", "optional HTTPS accountd origin for binding invite access to a signed-in provider account")
@@ -302,7 +341,7 @@ func run() error {
 		worldDirectory = positional[0]
 	}
 	operationCount := 0
-	for _, requested := range []bool{*newWorldID, *printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *registerProviderIdentifier != "", *revokeVisitorSubject != "", *revokeProviderIdentifier != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
+	for _, requested := range []bool{*newWorldID, *printNodeID, *createInviteNumber >= 0, *registerVisitorSubject != "", *registerProviderIdentifier != "", *registerProviderIdentifiers, *revokeVisitorSubject != "", *revokeProviderIdentifier != "", *exportNodeKey != "", *importNodeKey != "", *importAssetPath != "", *importPackagePath != "", *verifyPackagePath != "", *signManifestPath != "", *signRoleGrantPath != "", *signRoleRevocationsPath != "", *listWorldProfiles, *listProposals, *inspectManifest, *publishManifestPath != "", *exportProposalID != "", *removeProposalID != ""} {
 		if requested {
 			operationCount++
 		}
@@ -314,7 +353,7 @@ func run() error {
 	if operationCount > 1 || (*publishManifestPath != "" && !publishOperation) || ((*baseSourcePath != "" || *candidateSourcePath != "") && *publishManifestPath == "") || (*inspectManifest && *manifestPath == "") || (*manifestOut != "" && *signManifestPath == "") || (*roleDocumentOut != "" && *signRoleGrantPath == "" && *signRoleRevocationsPath == "") || ((*signRoleGrantPath != "" || *signRoleRevocationsPath != "") && *roleDocumentOut == "") || (*signRoleGrantPath != "" && *signRoleRevocationsPath != "") || (*proposalOut != "" && *exportProposalID == "") || (*exportProposalID != "" && (*proposalOut == "" || *manifestPath == "")) || ((*listProposals || *removeProposalID != "") && *manifestPath == "") {
 		return errors.New("choose one one-shot operation; publish, signing, and proposal export flags require their matching inputs")
 	}
-	providerIdentityOperation := *registerProviderIdentifier != "" || *revokeProviderIdentifier != ""
+	providerIdentityOperation := *registerProviderIdentifier != "" || *registerProviderIdentifiers || *revokeProviderIdentifier != ""
 	if worldDirectory != "" && (operationCount > 0 && *createInviteNumber < 0 && !providerIdentityOperation || *worldProfile != "" || *manifestPath != "") {
 		return errors.New("a world directory cannot be combined with one-shot operations, --world-profile, or --manifest")
 	}
@@ -359,16 +398,19 @@ func run() error {
 	if *registerProviderIdentifier != "" && (*visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0 || !validProviderIdentifierType(*registerProviderIdentifier)) {
 		return errors.New("--register-provider-identifier requires a provider/kind, --visitor-player-number from 0 to 65535, and a positive --visitor-expires-in duration")
 	}
+	if *registerProviderIdentifiers && (*visitorPlayerNumber < 0 || *visitorPlayerNumber > 0xffff || *visitorExpiresIn <= 0) {
+		return errors.New("--register-provider-identifiers requires --visitor-player-number from 0 to 65535 and a positive --visitor-expires-in duration")
+	}
 	if *revokeVisitorSubject != "" && !validWorldVisitorSubject(*revokeVisitorSubject) {
 		return errors.New("--revoke-visitor-subject requires a world-scoped sha256 identity")
 	}
 	if *revokeProviderIdentifier != "" && !validProviderIdentifierType(*revokeProviderIdentifier) {
 		return errors.New("--revoke-provider-identifier requires a provider/kind")
 	}
-	if (*registerVisitorSubject != "" && *registerProviderIdentifier != "") || (*revokeVisitorSubject != "" && *revokeProviderIdentifier != "") {
+	if (*registerVisitorSubject != "" && (*registerProviderIdentifier != "" || *registerProviderIdentifiers)) || (*registerProviderIdentifier != "" && *registerProviderIdentifiers) || (*revokeVisitorSubject != "" && *revokeProviderIdentifier != "") {
 		return errors.New("choose one visitor identity registration or revocation method")
 	}
-	registeringIdentity := *registerVisitorSubject != "" || *registerProviderIdentifier != ""
+	registeringIdentity := *registerVisitorSubject != "" || *registerProviderIdentifier != "" || *registerProviderIdentifiers
 	if (*visitorPlayerNumber >= 0) != registeringIdentity || *visitorExpiresIn != 24*time.Hour && !registeringIdentity {
 		return errors.New("--visitor-player-number and --visitor-expires-in require an identity registration")
 	}
@@ -564,6 +606,22 @@ func run() error {
 			return err
 		}
 		fmt.Println("registered provider identity")
+		return nil
+	}
+	if *registerProviderIdentifiers {
+		identifiers, inputErr := readProviderIdentifierBatchInput(os.Stdin)
+		if inputErr != nil {
+			return inputErr
+		}
+		worldID, idErr := worldIdentityOperationWorldID(worldDirectory, *manifestPath, *dataDir, localID.String(), key)
+		if idErr != nil {
+			return idErr
+		}
+		now := time.Now()
+		if err := registerWorldProviderIdentifiers(*dataDir, worldID, identifiers, uint16(*visitorPlayerNumber), now.Add(*visitorExpiresIn), now); err != nil {
+			return err
+		}
+		fmt.Printf("registered %d provider identities\n", len(identifiers))
 		return nil
 	}
 	if *revokeVisitorSubject != "" {

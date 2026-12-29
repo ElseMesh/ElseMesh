@@ -548,6 +548,14 @@ printf '%s\n' "$provider_id" | worldd --register-provider-identifier google/emai
 unset provider_id
 ```
 
+For several known identities, `worldd --register-provider-identifiers` reads a
+bounded JSON array from stdin and registers the whole set under one store lock.
+Each object has a `type` such as `google/email` and a `value` string. Keep that
+input in a mode-`0600` file, pass the file as stdin, and remove it after the
+command; raw identifiers are not written to the invite store or command line.
+The batch contains 1–16 distinct normalized identities and fails without
+writing any entry if one is invalid or assigned to another player.
+
 The registration defaults to a 24-hour initial claim window. Supported types
 are `google/email`, `google/sub`, `facebook/id`, `facebook/url`,
 `telegram/sub`, `telegram/username`, and `telegram/phone`; only claims actually

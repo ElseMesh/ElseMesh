@@ -447,6 +447,70 @@ func TestPreRegisteredProviderIdentifierAdmitsAndPersistsAccountIdentity(t *test
 	}
 }
 
+func TestBatchProviderIdentifierRegistrationIsAtomicAndStoresOnlyHashes(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	identifiers := []worldidentity.Identifier{
+		{Provider: "google", Kind: "email", Value: "Friend@Example.com"},
+		{Provider: "telegram", Kind: "username", Value: "friend_123"},
+		{Provider: "telegram", Kind: "phone", Value: "+351912345678"},
+	}
+	dataDir := t.TempDir()
+	if err := registerWorldProviderIdentifiers(dataDir, testInviteWorldID, identifiers, 17, now.Add(24*time.Hour), now); err != nil {
+		t.Fatalf("register provider identifier batch: %v", err)
+	}
+	contents, err := os.ReadFile(filepath.Join(dataDir, "invites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"Friend@Example.com", "friend_123", "+351912345678"} {
+		if bytes.Contains(contents, []byte(raw)) {
+			t.Fatalf("invite store persisted raw provider identifier %q", raw)
+		}
+	}
+	var store worldInviteStore
+	if err := json.Unmarshal(contents, &store); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.VisitorIdentities) != len(identifiers) {
+		t.Fatalf("registered %d provider identities, want %d", len(store.VisitorIdentities), len(identifiers))
+	}
+	for _, identifier := range identifiers {
+		hash, err := worldidentity.Hash(testInviteWorldID, identifier)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, exists := store.VisitorIdentities[hash]
+		if !exists || record.PlayerNumber != 17 || record.ExpiresAt != now.Add(24*time.Hour).Unix() {
+			t.Fatalf("batch identity %s has record %+v, exists=%t", hash, record, exists)
+		}
+	}
+
+	conflictDir := t.TempDir()
+	if err := registerWorldProviderIdentifier(conflictDir, testInviteWorldID, identifiers[0], 18, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerWorldProviderIdentifiers(conflictDir, testInviteWorldID, []worldidentity.Identifier{identifiers[1], identifiers[0]}, 17, now.Add(time.Hour), now); err == nil {
+		t.Fatal("batch with a conflicting player assignment was accepted")
+	}
+	conflictContents, err := os.ReadFile(filepath.Join(conflictDir, "invites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(conflictContents, &store); err != nil {
+		t.Fatal(err)
+	}
+	telegramHash, err := worldidentity.Hash(testInviteWorldID, identifiers[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := store.VisitorIdentities[telegramHash]; exists {
+		t.Fatal("batch conflict left a partial provider registration")
+	}
+	if err := registerWorldProviderIdentifiers(t.TempDir(), testInviteWorldID, []worldidentity.Identifier{identifiers[0], identifiers[0]}, 17, now.Add(time.Hour), now); err == nil {
+		t.Fatal("duplicate normalized identities in one batch were accepted")
+	}
+}
+
 func TestProviderIdentityMatchingRejectsExpiredAndAmbiguousAliases(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	identifierA := worldidentity.Identifier{Provider: "google", Kind: "email", Value: "a@example.com"}
