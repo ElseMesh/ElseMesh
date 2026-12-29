@@ -663,3 +663,13 @@ uses the native UDP socket for public STUN candidates and the libzt UDP socket
 for the private ZeroTier candidate. This records the configured candidate
 paths; it does not prove that the public STUN-derived candidate is reachable
 through the owner's router or supports independent-network ICE checks.
+
+At 2026-12-29 08:59 UTC, Pi3's public egress address differed from the host's,
+so it was suitable for an external reachability check. TCP connection probes
+to the host's public address on 443 and the known worldd, accountd, and region
+provider ports all returned closed or filtered. One UDP probe to the shared
+WebRTC ICE port returned `open|filtered` with no response; the host's
+worldd-UDP input-rule counter did not change. That UDP result is inconclusive
+and does not prove an external packet reached the host. The public Tailscale
+Funnel hostname remains reachable separately; no direct raw host TCP service
+was observed from Pi3.
