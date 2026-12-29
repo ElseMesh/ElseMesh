@@ -1808,3 +1808,10 @@ At 2026-12-29 17:54 UTC, `go test ./accountd -count=1` passed from the external
 build tree after syncing source revision `d701c978`. The added test verifies
 that value-only secret files are trimmed, while group-readable files and
 symlinks are rejected. It does not exercise live provider token validation.
+
+At 2026-12-29 17:57 UTC, the active service process tree was inspected without
+printing environment values. The accountd child contained the Facebook and
+Telegram secret variable names; neither the worldd child nor the supervisor
+contained secret/token variables. The supervisor carried only public provider
+IDs, and no cloudflared child was running in the stable-Funnel configuration.
+This verifies the current secret-process boundary, not a live provider login.
