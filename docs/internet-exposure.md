@@ -609,3 +609,18 @@ unauthenticated `/api/world/manifest` returned HTTP 401. This verifies the
 libzt-backed private route from a ZeroTier member and the manifest admission
 gate. It does not verify a browser's direct transport selection, a valid invite,
 or authenticated asset delivery.
+
+## Current worldd gateway exposure (2026-12-29 04:10 UTC)
+
+After the latest worldd restart, the active user unit advertises the Tailscale
+Funnel origin and starts only the Funnel supervisor mode; the Funnel status
+maps `https://hpenvy.fossa-walleye.ts.net` to `http://127.0.0.1:45465`. No
+`cloudflared` process was present. The listener snapshot showed `worldd` HTTP
+on `127.0.0.1:45465`, `accountd` on `127.0.0.1:39102`, and the region provider
+on `127.0.0.1:38941`. `worldd`'s libzt physical UDP socket is bound to the Wi-Fi
+address on port 42222; the host input chain has drop policy and explicitly
+allows Wi-Fi UDP destinations in the `worldd_zerotier_ports` set (42222 and
+42901). The Funnel's Tailscale interface has the HTTPS listener on port 443.
+This verifies the configured public route and local bindings; it does not
+prove upstream router/NAT behavior or enumerate exposure of unrelated host
+services.
