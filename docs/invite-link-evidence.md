@@ -1793,3 +1793,18 @@ lookup limit despite changed `X-Forwarded-For` values, and announcement
 throttling before body validation. The source also limits validated updates
 per signed node. `directoryd` remains optional and was not deployed publicly
 for this check.
+
+At 2026-12-29 17:50 UTC, the active friend-invite service was confirmed to
+start `accountd` as a supervised child with the protected accountd config
+directory. The config directories were mode `0700`; `FACEBOOK_APP_SECRET` and
+`TELEGRAM_CLIENT_SECRET` were regular files at mode `0600`. Accountd health and
+`/api/provider-config` both returned HTTP 200; Google, Facebook, and Telegram
+client IDs were present, and no secret/token fields were returned. Since
+accountd refuses to start when either configured secret is missing, the live
+service state confirms those files were loaded. This verifies configuration
+pickup, not a provider sign-in.
+
+At 2026-12-29 17:54 UTC, `go test ./accountd -count=1` passed from the external
+build tree after syncing source revision `d701c978`. The added test verifies
+that value-only secret files are trimmed, while group-readable files and
+symlinks are rejected. It does not exercise live provider token validation.
