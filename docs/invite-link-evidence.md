@@ -1254,3 +1254,11 @@ reaches `connected`. The browser observed the connection's native state as
 the authorized owner. This verifies recovery after browser-side teardown of
 an established connection; it does not reproduce an ICE/network failure or
 measure an independent-network transfer.
+
+At 2026-12-29 01:15 UTC, `npm run test:account-client` and the new
+`npm run test:account-provider-client` passed. The latter runs the browser's
+Google, Facebook, and Telegram client flows against a mock world account
+gateway, checks Ed25519 proof of the shared non-extractable browser key, and
+checks no-cookie/no-cache request settings plus world-identity session use.
+Provider credentials and responses are mocked; this does not verify a live
+Google, Meta, or Telegram account or provider-console configuration.
