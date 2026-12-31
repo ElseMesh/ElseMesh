@@ -2232,3 +2232,10 @@ address is assigned to its Modest Henry interface. Flip7's observed public
 IPv4 egress matched Pi3's in the same check. This verifies the default-route
 and egress path through Pi3; it is a connectivity check, not an invite,
 browser transport-selection, or graphics result.
+
+At 2026-12-31 22:37 UTC, Flip7 was switched back to the shared ElseMesh
+network and Modest Henry was disabled through Rethink. The ZeroTier CLI
+reported ElseMesh `OK` at `172.22.229.130/16`, Modest Henry no longer
+appeared as joined, and Flip7's observed public egress no longer matched
+Pi3's. This restores the direct ElseMesh network for its separate visual and
+invite checks; no browser invite was opened during either route test.
