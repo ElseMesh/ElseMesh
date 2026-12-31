@@ -2042,3 +2042,16 @@ creates `WorldPresenceSession`. The active world manifest has multiple avatar
 options, so the absence of a `presence.admit` trace is consistent with a
 pending choice, but the Flip7 browser report was not collected and this is not
 confirmed as the cause of the run's stop.
+
+On 2026-12-31, after syncing the committed source to the external build tree,
+`node test/world-gateway-e2e.mjs` passed with host access for isolated
+Chromium. It verified invite-ticket restoration after reload, browser-key
+authorized peer asset delivery, tampered-chunk rejection and owner fallback,
+peer negotiation-failure fallback, injected post-answer ICE-failure fallback,
+hybrid CDN delivery and fallback, established-peer-close recovery, no-peer
+recovery, default-off and opted-in browser uploads, and signed resolver/WSS
+delivery. The sandboxed attempt failed before test assertions because Chromium
+could not open its DevTools socket; the rerun with the repository-required
+host access exited successfully. The post-answer ICE case is simulated, not a
+natural ICE/NAT failure. This fixture does not establish independent-network,
+public CDN, or Flip7 behavior.

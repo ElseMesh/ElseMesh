@@ -267,7 +267,7 @@ the asset hash check, and recovers the full asset through the authorized owner
 with zero accepted peer bytes. This is an isolated same-host integration
 fixture, not an independent Internet or Flip7 run.
 
-Implementation is **95% done**. The daemon-to-daemon `content-cache` path,
+Implementation is **96% done**. The daemon-to-daemon `content-cache` path,
 owner-signed hosting grant, provider discovery, and digest-verified cache
 installation exist. Focused integration coverage confirms an authorized cache
 node can synchronize an owner's signed asset over libp2p. The owner `worldd`
@@ -286,17 +286,17 @@ capped, and that expired records are pruned before new grants are admitted.
 The dynamic-region `LocalRegionConnector`
 uses the same owner transport for manifest-selected immutable assets and keeps
 its normal CDN and authorized-provider paths as fallback. The isolated
-headless Chromium e2e now verifies the browser-to-cache path through a real
-WebRTC connection, rejects a tampered chunk, and confirms authorized owner
-fallback. It also confirms an empty peer candidate list produces zero peer
-bytes and a complete authorized-owner download, and that an advertised cache
-peer whose WebRTC negotiation fails produces zero peer bytes before the
-authorized owner supplies the full asset. Visitor uploads now use a separate
+headless Chromium e2e verifies the browser-to-cache path through a real WebRTC
+connection, rejects a tampered chunk, and confirms authorized owner fallback.
+It also confirms an empty peer candidate list produces zero peer bytes and a
+complete authorized-owner download, and injects `connectionState=failed` after
+the peer answer to verify zero peer bytes and full owner fallback. This is a
+simulated post-answer ICE failure; natural ICE/NAT failures and measurements
+across independent networks remain unverified. Visitor uploads use a separate
 direction-bound owner grant and a cache-side staging/import path. Focused Go
 tests cover grant bounds, admission/selection checks, upload hash verification,
 per-presence byte/asset/target budgets, and crash-left staging-file cleanup.
 The browser e2e verifies opted-in WebRTC seeding and default-off behavior. A
 libp2p integration verifies that linking a bearer claim notifies its cache,
 closes a matching active upload, and blocks replay. Portal-admission revocation
-propagation remains open, alongside an actual ICE connection failure after
-negotiation and measurements across independent networks.
+propagation remains open.
