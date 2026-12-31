@@ -1910,3 +1910,10 @@ locator selected Pi3's ElseMesh ZeroTier interface, and a TCP connect to the
 worldd listener succeeded. The probe closed without sending application data
 or an invite credential. This verifies Pi3's direct ZeroTier route and
 listener reachability, not browser admission or world loading.
+
+At 2026-12-31 13:45 UTC, Pi3 fetched the listener's public signed-node-record
+endpoint over that same ZeroTier route and received HTTP 200. No invite or
+world-content request was made. This confirms that the direct locator can
+serve its pre-admission provider record from Pi3; it does not verify browser
+Local Network Access permission, owner-pin validation, invite admission, or
+scene loading.
