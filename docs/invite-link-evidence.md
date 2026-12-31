@@ -2139,3 +2139,12 @@ At 2026-12-31 20:26 UTC, Pi3 reached the configured public Tailscale Funnel
 health endpoint over HTTPS and received HTTP 200 on port 443. This confirms
 public-gateway reachability from the separate host; it does not verify invite
 admission, asset delivery, or browser scene loading.
+
+At 2026-12-31 20:33 UTC, the host-installed ZeroTier firewall helper was
+tightened to exclude loopback-only worldd UDP sockets from its dynamic
+`worldd_zerotier_ports` set. Its 30-second systemd timer is active. The live
+set now contains only the externally bound worldd UDP transport port, and a
+post-sync HTTP health request from Flip7 to the embedded ZeroTier gateway
+returned 200. This confirms the direct host-level route still works after
+removing the unnecessary loopback-port allowance; it does not establish
+Chrome route selection, invite admission, or scene loading.

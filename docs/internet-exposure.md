@@ -725,3 +725,21 @@ No authorization header, invite ticket, account session, or identity value was
 sent. This confirms the current unauthenticated route boundary over Funnel;
 it does not verify provider sign-in, admitted asset delivery, external raw-IP
 ingress, or browser behavior.
+
+## Current libzt socket firewall check (2026-12-31 20:30 UTC)
+
+The live worldd HTTP listener and accountd listener were loopback-bound. The
+worldd process had one UDP transport socket bound to the Wi-Fi interface and
+another UDP socket bound only to loopback. The dynamic `worldd-libzt` input
+rule previously accepted both destination ports on the Wi-Fi interface
+because its helper collected every nonzero worldd UDP port. The loopback port
+did not need a Wi-Fi firewall exception.
+
+The host-installed ZeroTier firewall helper now excludes IPv4 and IPv6
+loopback UDP sockets when populating `worldd_zerotier_ports`. The live set
+then contained only the externally bound worldd UDP transport port. After the
+sync, Flip7 still reached the embedded ZeroTier worldd health endpoint and
+received HTTP 200. The public Funnel remains mapped only to the loopback HTTP
+gateway; accountd remains loopback-bound. This tightens the host firewall
+allowance without changing the browser gateway path. It does not inspect
+upstream/manual NAT or prove invite admission and asset delivery.
