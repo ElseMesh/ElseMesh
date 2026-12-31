@@ -2034,3 +2034,11 @@ browser's selected route. The scrcpy session and temporary DevTools forward
 were stopped; the device was put back to sleep and the disposable captures
 were removed. A clean Flip7 render, direct ZeroTier route proof, and a paired
 browser diagnostics report remain outstanding.
+
+Source review found another possible wait before presence admission: `App`
+awaits `chooseWorldAdmission` after loading the manifest. When the browser has
+no saved avatar-option choice, that code shows an avatar picker before it
+creates `WorldPresenceSession`. The active world manifest has multiple avatar
+options, so the absence of a `presence.admit` trace is consistent with a
+pending choice, but the Flip7 browser report was not collected and this is not
+confirmed as the cause of the run's stop.
