@@ -1,6 +1,6 @@
 # Captured-world pipeline proposal
 
-**Status: roadmap and proposed bundle only.** This does not authorize or
+**Status: roadmap and proposed bundle only — 0% done.** This does not authorize or
 implement scene reconstruction. Edmund must confirm scope before a prototype
 starts. The rights and privacy status of the Sleeper room capture is
 unconfirmed; it is a local engineering test candidate only and must not be

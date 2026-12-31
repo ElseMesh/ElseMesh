@@ -903,7 +903,7 @@ requires its direct ZeroTier IP and port, and browser route order has focused
 coverage. Live browser verification of ZeroTier-first and public resolver
 fallback remains pending).
 
-#### Compact route-first ticket roadmap
+#### Compact route-first ticket roadmap — 90% done
 
 The shared ElseMesh ZeroTier IPv4 range is `172.22.0.0/16`. With that prefix
 available in shared client configuration, a private route needs only the two
