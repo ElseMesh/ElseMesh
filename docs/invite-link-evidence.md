@@ -2043,6 +2043,14 @@ options, so the absence of a `presence.admit` trace is consistent with a
 pending choice, but the Flip7 browser report was not collected and this is not
 confirmed as the cause of the run's stop.
 
+For the 20:05 WET loading screenshot, the current friend-invite service
+journal contains no `worldd request trace` entries from 19:55 through 20:20.
+The newest available browser-related traces are from 17:16 WET: challenge,
+invite admission, manifest, and two dynamic-region reads all completed. This
+does not identify the later stall: it may have used browser cache/CDN/peer
+delivery, stopped before a worldd request, or belong to a separate browser
+run. A matching browser diagnostics report is still required.
+
 On 2026-12-31, after syncing the committed source to the external build tree,
 `node test/world-gateway-e2e.mjs` passed with host access for isolated
 Chromium. It verified invite-ticket restoration after reload, browser-key
