@@ -2196,3 +2196,12 @@ and is not stored here. The focused browser diagnostics test passed. A paired
 Flip7 report is still needed to identify the stage and active work item from
 the reported `16 / 86` stall; the device must be unlocked before that isolated
 virtual-display run.
+
+At 2026-12-31 22:11 UTC, Flip7 was unlocked and a fresh scrcpy virtual display
+was created. Chrome opened an existing non-incognito browsing session instead
+of an isolated browser context, so the invite was not opened and no ticket was
+submitted. The task-owned scrcpy client was stopped, its virtual display was
+destroyed, and the temporary host and device captures were removed. The
+player-4 invite remains active with no expiry. Do not retry navigation through
+the existing browser session; obtain an isolated browser context or have the
+user open the invite and download the report.
