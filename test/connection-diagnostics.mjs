@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { ConnectionDiagnostics } from '../src/network/ConnectionDiagnostics.js';
 
 const diagnostics = new ConnectionDiagnostics();
+const admissionRequest = diagnostics.startRequest( { requestId: 'admit-request-1', type: 'invite.admit' } );
+diagnostics.finishRequest( admissionRequest, { error: Object.assign( new Error( 'invite=do-not-export-me' ), { code: 'INVITE_INVALID' } ) } );
 const failed = diagnostics.startAttempt( 'raw-hostname-and-invite-secret' );
 diagnostics.finishAttempt( failed, { success: false, error: Object.assign( new Error( 'invite=do-not-export-me' ), { code: 'raw-secret-code' } ) } );
 const selected = diagnostics.startAttempt( 'private-zerotier' );
@@ -30,6 +32,9 @@ assert.deepEqual( snapshot.transfers.serializedMessageBytes.websocket, { sent: 0
 assert.deepEqual( snapshot.transfers.failures, { cdn: 1, worldd: 0 } );
 assert.equal( snapshot.localNetworkAccessState, 'prompt', 'local-network permission outcome is included as a safe category' );
 assert.equal( snapshot.privateRouteProbeStatus, 'verified', 'the signed private endpoint probe is reported as a safe category' );
+const admissionDiagnostic = snapshot.requests.history.find( request => request.type === 'request-finished' && request.requestType === 'invite.admit' );
+assert.ok( admissionDiagnostic, 'invite admission request is included in client diagnostics' );
+assert.equal( admissionDiagnostic.reason, 'INVITE_INVALID', 'invite admission failure keeps its safe category' );
 assert.equal( snapshot.events[ 1 ].reason, 'request-failed' );
 
 const assetID = `sha256:${'a'.repeat( 64 )}`;

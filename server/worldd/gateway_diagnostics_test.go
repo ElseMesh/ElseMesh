@@ -52,6 +52,9 @@ func TestWorldRequestDiagnosticFiltersRequestTypesAndIDs(t *testing.T) {
 	if traceableWorldRequest("asset.get") != true {
 		t.Fatal("asset requests should be traceable while loading")
 	}
+	if traceableWorldRequest("invite.admit") != true {
+		t.Fatal("invite admission should be traceable without logging credentials")
+	}
 	if traceableWorldRequest("arbitrary.request") {
 		t.Fatal("arbitrary request types must not be logged")
 	}
@@ -60,5 +63,28 @@ func TestWorldRequestDiagnosticFiltersRequestTypesAndIDs(t *testing.T) {
 	}
 	if got := safeDiagnosticRequestID("c6508396-f351-4b72-a823-3534fd63c4ed"); got != "c6508396-f351-4b72-a823-3534fd63c4ed" {
 		t.Fatalf("valid request ID changed: %q", got)
+	}
+}
+
+func TestInviteAdmissionDiagnosticCorrelatesAndRedactsSecrets(t *testing.T) {
+	request := gatewayMessage{
+		Type: "invite.admit", RequestID: "admit-request-1",
+		InviteTicket: "i3-bearer-secret", AccountSessionToken: "account-session-secret",
+		VisitorProof: "browser-proof-secret", ContentCapability: "old-capability-secret",
+	}
+	failed := worldRequestDiagnosticLine("complete", request, peerResponse{}, errors.New("invite_invalid"), 19*time.Millisecond)
+	for _, expected := range []string{"type=invite.admit", "request_id=admit-request-1", "result=failed", "failure=invite_invalid", "elapsed_ms=19"} {
+		if !strings.Contains(failed, expected) {
+			t.Fatalf("invite admission trace does not contain %q: %s", expected, failed)
+		}
+	}
+	for _, secret := range []string{request.InviteTicket, request.AccountSessionToken, request.VisitorProof, request.ContentCapability} {
+		if strings.Contains(failed, secret) {
+			t.Fatalf("invite admission trace exposed a credential: %s", failed)
+		}
+	}
+	completed := worldRequestDiagnosticLine("complete", request, peerResponse{Type: "invite.admitted", ContentCapability: "new-capability-secret"}, nil, 7*time.Millisecond)
+	if !strings.Contains(completed, "result=ok") || !strings.Contains(completed, "response_type=invite.admitted") || strings.Contains(completed, "new-capability-secret") {
+		t.Fatalf("successful invite admission trace is incomplete or exposed capability: %s", completed)
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 func traceableWorldRequest(requestType string) bool {
 	switch requestType {
-	case "manifest.get", "role-revocations.get", "asset.get", "region.get", "portal.issue", "portal.admit", "visitor.challenge", "peer-assets.asset.get":
+	case "manifest.get", "role-revocations.get", "asset.get", "region.get", "invite.admit", "portal.issue", "portal.admit", "visitor.challenge", "peer-assets.asset.get":
 		return true
 	default:
 		return false
@@ -70,7 +70,7 @@ func worldRequestDiagnosticLine(phase string, request gatewayMessage, response p
 		}
 	}
 	responseType := response.Type
-	if responseType != "asset.chunk" && responseType != "region.response" && responseType != "manifest" && responseType != "role-revocations" && responseType != "portal.grant" && responseType != "portal.admitted" && responseType != "visitor.challenge" && responseType != "peer-assets.asset.chunk" && responseType != "error" {
+	if responseType != "asset.chunk" && responseType != "region.response" && responseType != "manifest" && responseType != "role-revocations" && responseType != "invite.admitted" && responseType != "portal.grant" && responseType != "portal.admitted" && responseType != "visitor.challenge" && responseType != "peer-assets.asset.chunk" && responseType != "error" {
 		responseType = "other"
 	}
 	return fmt.Sprintf(
@@ -86,7 +86,7 @@ func safeWorldRequestFailure(err error) string {
 	}
 	value := strings.TrimSpace(err.Error())
 	switch value {
-	case "invite_auth_required", "asset_not_selected", "content_cache_not_authorized", "asset_not_in_manifest", "invalid_asset_range", "asset_unavailable", "asset_offset_out_of_range", "world_not_hosted", "world_peer_not_found", "world_discovery_unavailable", "target_peer_unreachable", "target_stream_unavailable", "target_response_mismatch", "invalid_target_peer", "unsupported_request", "world_presence_required", "dynamic_region_provider_unavailable":
+	case "invite_invalid", "invite_auth_required", "visitor_identity_required", "asset_not_selected", "content_cache_not_authorized", "asset_not_in_manifest", "invalid_asset_range", "asset_unavailable", "asset_offset_out_of_range", "world_not_hosted", "world_peer_not_found", "world_discovery_unavailable", "target_peer_unreachable", "target_stream_unavailable", "target_response_mismatch", "invalid_target_peer", "unsupported_request", "world_presence_required", "dynamic_region_provider_unavailable":
 		return value
 	default:
 		return "request-failed"

@@ -20,14 +20,15 @@ content capability, account token, provider URL, region path, or raw exception
 text. Asset SHA-256 IDs and request IDs are included so a world operator can
 match browser activity with `worldd` logs.
 
-`worldd` emits paired `worldd request trace` log entries for manifest,
-role-revocation, asset, dynamic-region, portal, visitor-challenge, and peer
-asset requests. Match the `request_id` in the browser report to the server
-entry. The start entry shows that `worldd` received the request; the completion
-entry includes outcome, safe failure category, elapsed time, response type,
-response bytes, and region HTTP status when applicable. Logs omit visitor
-credentials, IP addresses, world identifiers, region paths, and raw error
-messages.
+`worldd` emits paired `worldd request trace` log entries for invite admission,
+manifest, role-revocation, asset, dynamic-region, portal, visitor-challenge,
+and peer asset requests. Match the `request_id` in the browser report to the
+server entry. The start entry shows that `worldd` received the request; the
+completion entry includes outcome, safe failure category, elapsed time,
+response type, response bytes, and region HTTP status when applicable. Invite
+admission traces include neither the bearer ticket nor browser proof, account
+session token, or issued content capability. Logs omit visitor credentials, IP
+addresses, world identifiers, region paths, and raw error messages.
 
 ## Reading a stuck load
 
