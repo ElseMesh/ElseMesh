@@ -118,6 +118,14 @@ try {
 	const publicCacheReload = await LocalRegionDiskCache.open( { worldId: 'elsemesh:public-content', cacheRevision: 'revision-public' } );
 	openedCaches.push( publicCacheReload );
 	assert.deepEqual( await publicCacheReload.get( 'public-sha256-asset' ), bytes, 'public immutable retention survives a cache reopen after 30 days' );
+	for ( const current of [ publicCache, publicCacheReload ] ) if ( current.indexWriteTimer !== null ) {
+		clearTimeout( current.indexWriteTimer );
+		current.indexWriteTimer = null;
+	}
+	files.delete( `${publicCacheID}.bin` );
+	files.delete( `${publicCacheID}.meta` );
+	publicIndex.entries = publicIndex.entries.filter( metadata => metadata.id !== publicCacheID );
+	files.set( 'index.json', new TextEncoder().encode( JSON.stringify( publicIndex ) ) );
 
 	const oldCacheTime = Date.now() - 25 * 60 * 60 * 1000;
 	for ( const [ id, metadata ] of cache.entries ) {
