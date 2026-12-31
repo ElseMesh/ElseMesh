@@ -1894,3 +1894,8 @@ GitHub Pages workflow completed successfully, the public page reported build
 `90339532`, and its `FrameWorkMeter-BR3XkmCS.js` bundle contained all six
 specific response-validation reason codes. This proves deployment of the new
 diagnostic categorization, not the cause of the still-unreported phone load.
+
+At 2026-12-31 13:34 UTC, the supervised friend-invite service remained active.
+Its journal had no `worldd request trace` entries after the 13:31 diagnostic
+deployment. This gives no new server-side request to correlate and does not
+rule out a connection failure before a traced application request.
