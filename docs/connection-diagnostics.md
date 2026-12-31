@@ -7,6 +7,10 @@ report sets `connectionDiagnosticsAvailable` to `false` and still exports the
 loader state; otherwise it includes the current loader stage and detail count,
 route and transport outcome,
 bounded startup-asset history, and recent or still-pending gateway requests.
+For WebRTC it includes a bounded ICE/connection-state history and the latest
+selected candidate-pair categories: host/server-reflexive/relay type,
+UDP/TCP protocol, relay protocol, and rounded current RTT. Candidate IP
+addresses, ports, candidate strings, and ICE server URLs are never exported.
 The report also names the current startup phase (`manifest`, `admission`,
 `region-selection`, `asset-selection`, `asset-preload`, package/component
 installation, coarse coverage, or world activation), with elapsed and idle

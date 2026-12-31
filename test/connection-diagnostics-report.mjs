@@ -16,7 +16,7 @@ assert.equal( earlyReport.loader.detailDone, 16, 'loader progress remains export
 assert.equal( earlyReport.loader.detailTotal, 86 );
 assert.deepEqual( earlyReport.loader.progressHistory, loader.progressHistory );
 
-const connectedReport = createConnectionDiagnosticsReport( { protocol: 'elsemesh.connection-diagnostics/5', selected: { route: 'private-zerotier' } }, loader );
+const connectedReport = createConnectionDiagnosticsReport( { protocol: 'elsemesh.connection-diagnostics/6', selected: { route: 'private-zerotier' } }, loader );
 assert.equal( connectedReport.connectionDiagnosticsAvailable, true );
 assert.equal( connectedReport.selected.route, 'private-zerotier' );
 assert.deepEqual( connectedReport.loader, loader );

@@ -187,7 +187,7 @@ class FakeChannel extends EventTarget {
 }
 
 globalThis.RTCPeerConnection = class extends EventTarget {
-	constructor( config ) { super(); this.iceServers = config.iceServers; this.iceGatheringState = gatheringStaysOpenAfterPublicCandidate ? 'gathering' : 'complete'; this.connectionState = 'new'; }
+	constructor( config ) { super(); this.iceServers = config.iceServers; this.iceGatheringState = gatheringStaysOpenAfterPublicCandidate ? 'gathering' : 'complete'; this.iceConnectionState = 'new'; this.connectionState = 'new'; }
 	createDataChannel() { return this.channel = new FakeChannel(); }
 	async createOffer() { return { type: 'offer', sdp: 'offer' }; }
 	async setLocalDescription( offer ) {
@@ -201,12 +201,23 @@ globalThis.RTCPeerConnection = class extends EventTarget {
 		}, 0 );
 	}
 	async setRemoteDescription() {
+		this.iceConnectionState = 'completed';
+		this.connectionState = 'connected';
+		this.dispatchEvent( new Event( 'iceconnectionstatechange' ) );
+		this.dispatchEvent( new Event( 'connectionstatechange' ) );
 		if ( emitLateCandidate ) {
 			const event = new Event( 'icecandidate' );
 			Object.defineProperty( event, 'candidate', { value: { candidate: 'candidate:2 1 udp 90 198.51.100.8 50001 typ host', sdpMid: '0', sdpMLineIndex: 0, usernameFragment: 'test' } } );
 			this.dispatchEvent( event );
 		}
 		this.channel.readyState = 'open'; queueMicrotask( () => emit( this.channel, 'open' ) );
+	}
+	async getStats() {
+		return new Map( [
+			[ 'pair-1', { id: 'pair-1', type: 'candidate-pair', state: 'succeeded', selected: true, localCandidateId: 'local-1', remoteCandidateId: 'remote-1', currentRoundTripTime: 0.0426 } ],
+			[ 'local-1', { id: 'local-1', type: 'local-candidate', candidateType: 'host', protocol: 'udp', address: '192.0.2.10' } ],
+			[ 'remote-1', { id: 'remote-1', type: 'remote-candidate', candidateType: 'srflx', protocol: 'udp', address: '203.0.113.20' } ],
+		] );
 	}
 	close() { this.connectionState = 'closed'; }
 };
@@ -217,6 +228,12 @@ try {
 	assert.equal( loaded.worldId, worldId );
 	assert.equal( connector.getConnectionDiagnostics().selected.route, 'rendezvous', 'diagnostics report the selected signaling route category' );
 	assert.equal( connector.getConnectionDiagnostics().selected.transport, 'webrtc', 'diagnostics report that world data moved over direct WebRTC' );
+	assert.ok( connector.getConnectionDiagnostics().webRTC.states.some( state => state.iceConnectionState === 'completed' && state.connectionState === 'connected' ), 'diagnostics preserve the successful WebRTC and ICE states' );
+	assert.deepEqual( connector.getConnectionDiagnostics().webRTC.selectedCandidatePair, {
+		atMs: connector.getConnectionDiagnostics().webRTC.selectedCandidatePair.atMs,
+		state: 'succeeded', localCandidateType: 'host', remoteCandidateType: 'srflx',
+		localProtocol: 'udp', remoteProtocol: 'udp', relayProtocol: null, currentRoundTripTimeMs: 43,
+	} );
 	assert.ok( connector.getConnectionDiagnostics().transfers.serializedMessageBytes.websocket.sent > 0, 'rendezvous signaling messages are counted on WebSocket' );
 	assert.ok( connector.getConnectionDiagnostics().transfers.serializedMessageBytes.webrtc.sent > 0 && connector.getConnectionDiagnostics().transfers.serializedMessageBytes.webrtc.received > 0, 'WebRTC data messages are counted in both directions' );
 	assert.equal( connector.nodeId, owner.peerId );
@@ -227,6 +244,7 @@ try {
 	assert.equal( regionResponse.status, 200 );
 	assert.deepEqual( new Uint8Array( await regionResponse.arrayBuffer() ), largeRegionBytes, 'large region responses are reassembled from ordered WebRTC chunks' );
 	assert.equal( connector.getConnectionDiagnostics().transfers.payloadBytes.worldd, largeRegionBytes.byteLength, 'dynamic-region payload bytes are included in the worldd total' );
+	assert.equal( JSON.stringify( connector.getConnectionDiagnostics() ).includes( '203.0.113.20' ), false, 'candidate IP addresses are omitted from browser diagnostics' );
 	omitSuccessRegionHeaders = true;
 	const headerlessSuccessRegionResponse = await connector.requestRegionProvider( 'https://worldd.invalid/v1/regions/candidate/cells' );
 	assert.equal( headerlessSuccessRegionResponse.status, 200, 'a successful region response may omit optional headers on the wire' );

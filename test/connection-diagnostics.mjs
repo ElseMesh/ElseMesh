@@ -19,9 +19,15 @@ diagnostics.recordLocalNetworkAccess( 'sensitive-private-ip' );
 diagnostics.recordPrivateRouteProbe( 'verified' );
 diagnostics.recordPrivateRouteProbe( 'gateway.example' );
 diagnostics.recordTransfer( 'raw-url', 9999 );
+diagnostics.recordWebRTCState( { connectionState: 'connecting', iceConnectionState: 'checking', iceGatheringState: 'complete' } );
+diagnostics.recordWebRTCState( { connectionState: '198.51.100.8', iceConnectionState: 'unknown-secret', iceGatheringState: 'gathering' } );
+diagnostics.recordWebRTCCandidatePair( {
+	state: 'succeeded', localCandidateType: 'host', remoteCandidateType: 'srflx', localProtocol: 'udp', remoteProtocol: 'udp',
+	relayProtocol: 'raw-private-detail', currentRoundTripTime: 0.0426, localAddress: '192.0.2.10', remoteAddress: '203.0.113.20',
+} );
 
 const snapshot = diagnostics.snapshot();
-assert.equal( snapshot.protocol, 'elsemesh.connection-diagnostics/5' );
+assert.equal( snapshot.protocol, 'elsemesh.connection-diagnostics/6' );
 assert.equal( snapshot.selected.route, 'private-zerotier' );
 assert.equal( snapshot.selected.transport, 'webrtc' );
 assert.equal( snapshot.selected.gatewayDataPolicy, 'world-data' );
@@ -32,6 +38,14 @@ assert.deepEqual( snapshot.transfers.serializedMessageBytes.websocket, { sent: 0
 assert.deepEqual( snapshot.transfers.failures, { cdn: 1, worldd: 0 } );
 assert.equal( snapshot.localNetworkAccessState, 'prompt', 'local-network permission outcome is included as a safe category' );
 assert.equal( snapshot.privateRouteProbeStatus, 'verified', 'the signed private endpoint probe is reported as a safe category' );
+assert.deepEqual( snapshot.webRTC.states[ 0 ], { atMs: snapshot.webRTC.states[ 0 ].atMs, connectionState: 'connecting', iceConnectionState: 'checking', iceGatheringState: 'complete' } );
+assert.equal( snapshot.webRTC.states[ 1 ].connectionState, null, 'nonstandard connection-state data is omitted' );
+assert.equal( snapshot.webRTC.states[ 1 ].iceConnectionState, null, 'nonstandard ICE-state data is omitted' );
+assert.deepEqual( snapshot.webRTC.selectedCandidatePair, {
+	atMs: snapshot.webRTC.selectedCandidatePair.atMs,
+	state: 'succeeded', localCandidateType: 'host', remoteCandidateType: 'srflx',
+	localProtocol: 'udp', remoteProtocol: 'udp', relayProtocol: null, currentRoundTripTimeMs: 43,
+}, 'candidate diagnostics keep only transport categories and rounded timing, never network addresses' );
 const admissionDiagnostic = snapshot.requests.history.find( request => request.type === 'request-finished' && request.requestType === 'invite.admit' );
 assert.ok( admissionDiagnostic, 'invite admission request is included in client diagnostics' );
 assert.equal( admissionDiagnostic.reason, 'INVITE_INVALID', 'invite admission failure keeps its safe category' );
@@ -78,6 +92,9 @@ assert.equal( exported.includes( 'do-not-export-me' ), false, 'error messages mu
 assert.equal( exported.includes( 'secret-token' ), false, 'credentials must not enter the exported diagnostic' );
 assert.equal( exported.includes( 'raw-hostname' ), false, 'route names must be fixed redacted categories' );
 assert.equal( exported.includes( 'gateway.example' ), false, 'private probe diagnostics never export endpoint details' );
+assert.equal( exported.includes( '192.0.2.10' ), false, 'WebRTC candidate IP addresses are not exported' );
+assert.equal( exported.includes( '203.0.113.20' ), false, 'remote WebRTC candidate IP addresses are not exported' );
+assert.equal( exported.includes( 'raw-private-detail' ), false, 'unrecognized relay protocol metadata is omitted' );
 
 for ( let index = 0; index < 100; index ++ ) diagnostics.recordTransportFailure( 'webtransport', new Error( 'opaque' ) );
 const afterTraffic = diagnostics.snapshot();

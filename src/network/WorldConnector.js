@@ -1674,6 +1674,7 @@ export class WorldConnector {
 		this.rtcAttempted = true;
 		throwIfAborted( signal );
 		const peer = new globalThis.RTCPeerConnection( { iceServers: this.iceServers } );
+		this.#recordRTCState( peer );
 		const channel = peer.createDataChannel( WORLD_PROTOCOL_NAMESPACE, { ordered: true } );
 		this.rtcPeerConnection = peer;
 		this.rtcChannel = channel;
@@ -1754,8 +1755,15 @@ export class WorldConnector {
 		} );
 		channel.addEventListener( 'close', () => this.#closeRTC( new Error( 'Direct WebRTC data channel closed' ) ), { once: true } );
 		peer.addEventListener( 'connectionstatechange', () => {
+			this.#recordRTCState( peer );
+			if ( peer.connectionState === 'connected' || peer.connectionState === 'failed' || peer.connectionState === 'closed' ) this.#recordRTCStats( peer );
 			if ( peer.connectionState === 'failed' || peer.connectionState === 'closed' ) this.#closeRTC( new Error( 'Direct WebRTC connection closed' ) );
 		} );
+		peer.addEventListener( 'iceconnectionstatechange', () => {
+			this.#recordRTCState( peer );
+			if ( [ 'connected', 'completed', 'failed', 'disconnected' ].includes( peer.iceConnectionState ) ) this.#recordRTCStats( peer );
+		} );
+		peer.addEventListener( 'icegatheringstatechange', () => this.#recordRTCState( peer ) );
 		try {
 			const offer = await peer.createOffer();
 			await peer.setLocalDescription( offer );
@@ -1774,6 +1782,40 @@ export class WorldConnector {
 			this.#closeRTC( error );
 			throw error;
 		}
+	}
+
+	#recordRTCState( peer ) {
+		this.connectionDiagnostics.recordWebRTCState( {
+			connectionState: peer.connectionState,
+			iceConnectionState: peer.iceConnectionState,
+			iceGatheringState: peer.iceGatheringState,
+		} );
+	}
+
+	async #recordRTCStats( peer ) {
+		if ( typeof peer?.getStats !== 'function' ) return;
+		try {
+			const stats = await peer.getStats();
+			const entries = [ ...stats.values() ];
+			let pair = entries.find( stat => stat.type === 'candidate-pair' && stat.selected === true ) || null;
+			if ( ! pair ) {
+				const selectedPairId = entries.find( stat => stat.type === 'transport' && stat.selectedCandidatePairId )?.selectedCandidatePairId;
+				pair = selectedPairId ? stats.get( selectedPairId ) || null : null;
+			}
+			if ( ! pair ) pair = entries.find( stat => stat.type === 'candidate-pair' && stat.nominated === true && stat.state === 'succeeded' ) || null;
+			if ( ! pair ) return;
+			const local = stats.get( pair.localCandidateId );
+			const remote = stats.get( pair.remoteCandidateId );
+			this.connectionDiagnostics.recordWebRTCCandidatePair( {
+				state: pair.state,
+				localCandidateType: local?.candidateType,
+				remoteCandidateType: remote?.candidateType,
+				localProtocol: local?.protocol,
+				remoteProtocol: remote?.protocol,
+				relayProtocol: local?.relayProtocol || remote?.relayProtocol,
+				currentRoundTripTime: pair.currentRoundTripTime,
+			} );
+		} catch { /* ICE stats are best effort and must never affect connection setup. */ }
 	}
 
 	#requestRTC( channel, message, signal ) {

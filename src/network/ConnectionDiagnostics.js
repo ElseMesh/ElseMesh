@@ -19,6 +19,7 @@ const MAX_ROUTE_ATTEMPTS = 16;
 const MAX_WORK_RECORDS = 96;
 const MAX_REQUEST_RECORDS = 128;
 const MAX_ACTIVE_OPERATIONS = 32;
+const MAX_WEBRTC_STATE_RECORDS = 24;
 // Presence is a frequent heartbeat. Keeping every update in the bounded request
 // ring would evict the content requests needed to diagnose a stalled load.
 const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'invite.admit', 'portal.issue', 'portal.admit', 'visitor.challenge', 'presence.admit', 'peer-assets.asset.get' ] );
@@ -60,6 +61,8 @@ export class ConnectionDiagnostics {
 		this.gatewayDataPolicy = 'control-only';
 		this.localNetworkAccessState = null;
 		this.privateRouteProbeStatus = 'not-attempted';
+		this.webRTCStates = [];
+		this.webRTCCandidatePair = null;
 		this.setupMs = null;
 		this.payloadBytes = { cdn: 0, worldd: 0 };
 		this.serializedMessageBytes = Object.fromEntries( [ ...TRANSPORTS ].map( transport => [ transport, { sent: 0, received: 0 } ] ) );
@@ -115,6 +118,40 @@ export class ConnectionDiagnostics {
 	recordTransportFailure( transport, error ) {
 		if ( ! TRANSPORTS.has( transport ) ) return;
 		this.#event( { type: 'transport-failed', transport, reason: connectionFailureReason( error ) } );
+	}
+
+	recordWebRTCState( { connectionState, iceConnectionState, iceGatheringState } = {} ) {
+		const safeState = ( value, allowed ) => typeof value === 'string' && allowed.has( value ) ? value : null;
+		const state = {
+			atMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
+			connectionState: safeState( connectionState, new Set( [ 'new', 'connecting', 'connected', 'disconnected', 'failed', 'closed' ] ) ),
+			iceConnectionState: safeState( iceConnectionState, new Set( [ 'new', 'checking', 'connected', 'completed', 'failed', 'disconnected', 'closed' ] ) ),
+			iceGatheringState: safeState( iceGatheringState, new Set( [ 'new', 'gathering', 'complete' ] ) ),
+		};
+		if ( state.connectionState === null && state.iceConnectionState === null && state.iceGatheringState === null ) return;
+		this.webRTCStates.push( state );
+		if ( this.webRTCStates.length > MAX_WEBRTC_STATE_RECORDS ) this.webRTCStates.splice( 0, this.webRTCStates.length - MAX_WEBRTC_STATE_RECORDS );
+		this.#event( { type: 'webrtc-state', connectionState: state.connectionState, iceConnectionState: state.iceConnectionState, iceGatheringState: state.iceGatheringState } );
+	}
+
+	recordWebRTCCandidatePair( pair = {} ) {
+		const candidateTypes = new Set( [ 'host', 'srflx', 'prflx', 'relay' ] );
+		const protocols = new Set( [ 'udp', 'tcp', 'ssltcp' ] );
+		const relayProtocols = new Set( [ 'udp', 'tcp', 'tls' ] );
+		const category = ( value, allowed ) => typeof value === 'string' && allowed.has( value.toLowerCase() ) ? value.toLowerCase() : null;
+		const roundTripMs = Number.isFinite( pair.currentRoundTripTime ) && pair.currentRoundTripTime >= 0
+			? Math.round( pair.currentRoundTripTime * 1000 ) : null;
+		this.webRTCCandidatePair = {
+			atMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
+			state: category( pair.state, new Set( [ 'waiting', 'in-progress', 'succeeded', 'failed' ] ) ),
+			localCandidateType: category( pair.localCandidateType, candidateTypes ),
+			remoteCandidateType: category( pair.remoteCandidateType, candidateTypes ),
+			localProtocol: category( pair.localProtocol, protocols ),
+			remoteProtocol: category( pair.remoteProtocol, protocols ),
+			relayProtocol: category( pair.relayProtocol, relayProtocols ),
+			currentRoundTripTimeMs: roundTripMs,
+		};
+		this.#event( { type: 'webrtc-candidate-pair', state: this.webRTCCandidatePair.state, localCandidateType: this.webRTCCandidatePair.localCandidateType, remoteCandidateType: this.webRTCCandidatePair.remoteCandidateType, localProtocol: this.webRTCCandidatePair.localProtocol, remoteProtocol: this.webRTCCandidatePair.remoteProtocol, relayProtocol: this.webRTCCandidatePair.relayProtocol, currentRoundTripTimeMs: roundTripMs } );
 	}
 
 	recordLocalNetworkAccess( state ) {
@@ -242,7 +279,7 @@ export class ConnectionDiagnostics {
 
 	snapshot() {
 		return {
-			protocol: 'elsemesh.connection-diagnostics/5',
+			protocol: 'elsemesh.connection-diagnostics/6',
 			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
 			startupPhase: {
 				...this.startupPhase,
@@ -258,6 +295,10 @@ export class ConnectionDiagnostics {
 			routeAttempts: this.routeAttempts.map( ( { id, ...attempt } ) => ( { ...attempt } ) ),
 			localNetworkAccessState: this.localNetworkAccessState,
 			privateRouteProbeStatus: this.privateRouteProbeStatus,
+			webRTC: {
+				states: this.webRTCStates.map( state => ( { ...state } ) ),
+				selectedCandidatePair: this.webRTCCandidatePair ? { ...this.webRTCCandidatePair } : null,
+			},
 			transfers: {
 				payloadBytes: { ...this.payloadBytes },
 				// These exact UTF-8 JSON message sizes include ElseMesh framing and
