@@ -2159,3 +2159,12 @@ Tailscale HTTPS, accountd, region-provider, and worldd TCP listener ports all
 reported closed or filtered. The public Funnel hostname remains a separate
 reachable route. This does not determine UDP reachability, manual router
 mappings, or all upstream NAT behavior.
+
+At 2026-12-31 20:47 UTC, the committed libzt `main` source was synchronized
+to its external build tree and `make -j2 port-statistics` succeeded. The
+example compiles against `zts_node_get_port_source_stats`; this does not prove
+runtime packet attribution. Source review of ZeroTierOne's `exp3` branch
+confirmed that stats rows use the authenticated packet-origin NodeID with the
+observed IP endpoint, while direct/relayed hop values remain mutable route
+observations. Live concurrent-peer and direct-versus-relayed attribution
+checks remain unverified.
