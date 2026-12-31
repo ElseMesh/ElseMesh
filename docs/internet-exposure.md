@@ -712,3 +712,16 @@ an explicit inbound UDP rule for the embedded ZeroTier listener. No other
 public service mapping was present in the Funnel status.
 The trusted-origin `/api/challenge` preflight returned 204. An untrusted-origin
 preflight and an empty untrusted-origin challenge POST both returned 403.
+
+## Current unauthenticated Funnel route check (2026-12-31)
+
+Read-only requests through the currently active public Tailscale Funnel
+returned 200 for `/healthz`, the signed node record, and `/api/provider-config`;
+401 for `/api/world/manifest`, a valid-shaped fake asset path, and `/api/me`;
+404 for `/api/world/roles/revocations`; 405 for `GET /api/world/proposals`;
+and 400 for an invalid WorldID lookup. Provider configuration contained only
+`facebookAppId`, `googleClientId`, `protocol`, and `telegramClientId` keys.
+No authorization header, invite ticket, account session, or identity value was
+sent. This confirms the current unauthenticated route boundary over Funnel;
+it does not verify provider sign-in, admitted asset delivery, external raw-IP
+ingress, or browser behavior.
