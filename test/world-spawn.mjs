@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import { Vector3 } from '../src/engine/math/Vector3.js';
 import { Colliders } from '../src/world/Colliders.js';
-import { worldSpawnCandidates, worldSpawnCollisionObjectIDs } from '../src/network/WorldSpawn.js';
+import { worldSpawnAdmissionCandidates, worldSpawnCandidates, worldSpawnCollisionObjectIDs } from '../src/network/WorldSpawn.js';
 import { playerCapsuleParameters } from '../src/network/WorldRules.js';
 
 const colliders = new Colliders();
 colliders.addBox( new Vector3( 0, 1, 0 ), new Vector3( 0.5, 1, 0.5 ), 0, { solid: true } );
 const spawn = { position: [ 0, 2.62, 0 ], yaw: 0, pitch: 0 };
+const admissionCandidates = worldSpawnAdmissionCandidates( spawn, 1 );
+assert.deepEqual( admissionCandidates[ 0 ], [ 0, 1, 0 ], 'admission prefers the authored spawn position' );
+assert.ok( admissionCandidates.length > 1, 'admission supplies nearby alternatives when the preferred position is occupied' );
+assert.ok( admissionCandidates.every( ( [ x, , z ] ) => Math.hypot( x, z ) <= 1 + 1e-9 ), 'admission candidates stay inside the world-authored spawn radius' );
+assert.ok( admissionCandidates.every( ( candidate, index ) => index === 0 || Math.hypot( candidate[ 0 ], candidate[ 2 ] ) + 1e-9 >= Math.hypot( admissionCandidates[ index - 1 ][ 0 ], admissionCandidates[ index - 1 ][ 2 ] ) ), 'admission candidates are ordered by distance for worldd validation' );
 const candidates = worldSpawnCandidates( spawn, 2, colliders );
 assert.ok( candidates.length > 0, 'search finds legal positions around a blocked preferred spawn' );
 assert.ok( Math.hypot( candidates[ 0 ][ 0 ], candidates[ 0 ][ 2 ] ) > 0.8, 'occupied starting capsule is skipped' );

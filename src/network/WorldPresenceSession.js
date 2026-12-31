@@ -5,6 +5,7 @@ import { RemoteAvatar } from '../player/RemoteAvatar.js';
 import { worldComponentDescriptor } from './WorldComponentRegistry.js';
 import { avatarPolicy } from './WorldRules.js';
 import { PLAYER_EYE_HEIGHT } from '../player/PlayerDimensions.js';
+import { worldSpawnAdmissionCandidates } from './WorldSpawn.js';
 
 export function makePresencePose(player, sequence, appearance, vehicleType = player.vehicleType, { avatarOptionId = '', entryPointId = '' } = {}) {
  const boat = player.mode === 'boat' ? player.boat : null;
@@ -140,7 +141,7 @@ export class WorldPresenceSession {
    position, velocity: { lengthSq: () => 0 }, mode: 'walk', yaw, pitch,
   };
   this.bootstrapPlayer = player;
-  return this.admit(player, [[position.x, position.y, position.z]]);
+  return this.admit(player, worldSpawnAdmissionCandidates( spawn, this.manifest.rules.spawnRadius ?? 0 ));
  }
  startBootstrapHeartbeat(intervalMs = 1000) {
   if (!this.admitted || !this.bootstrapPlayer || this.bootstrapHeartbeat !== null

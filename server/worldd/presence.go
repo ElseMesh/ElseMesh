@@ -539,7 +539,7 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 			return peerResponse{}, errors.New("unexpected_spawn_candidates")
 		}
 		if !exists && len(request.SpawnCandidates) > 0 {
-			start := d.presenceSpawnFootPosition()
+			start := d.presenceSpawnFootPosition(request.Pose.EntryPointID)
 			chosen := false
 			lastDistanceSq := -1.0
 			for _, candidate := range request.SpawnCandidates {
@@ -567,7 +567,7 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 				return peerResponse{}, errors.New("spawn_unavailable")
 			}
 		} else if !exists {
-			start := d.presenceSpawnFootPosition()
+			start := d.presenceSpawnFootPosition(request.Pose.EntryPointID)
 			dx := request.Pose.Position[0] - start[0]
 			dz := request.Pose.Position[2] - start[2]
 			if dx*dx+dz*dz > d.world.Rules.SpawnRadius*d.world.Rules.SpawnRadius+1e-9 {
@@ -683,10 +683,18 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 	return response, nil
 }
 
-func (d *daemon) presenceSpawnFootPosition() []float64 {
+func (d *daemon) presenceSpawnFootPosition(entryPointID string) []float64 {
 	spawnPosition := []float64{0, 3, 8}
 	if d.world.Spawn != nil && len(d.world.Spawn.Position) == 3 {
 		spawnPosition = d.world.Spawn.Position
+	}
+	if entryPointID != "" {
+		for i := range d.world.EntryPoints {
+			if d.world.EntryPoints[i].ID == entryPointID && len(d.world.EntryPoints[i].Position) == 3 {
+				spawnPosition = d.world.EntryPoints[i].Position
+				break
+			}
+		}
 	}
 	return []float64{spawnPosition[0], spawnPosition[1] - playerEyeHeight, spawnPosition[2]}
 }

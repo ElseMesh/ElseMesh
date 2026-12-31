@@ -1201,6 +1201,31 @@ func TestPresenceAdmissionSelectsNearestUnoccupiedSpawnCandidate(t *testing.T) {
 	}
 }
 
+func TestPresenceAdmissionCandidatesAnchorToSelectedEntryPoint(t *testing.T) {
+	d := presenceTestDaemon(t)
+	d.world.Rules.SpawnRadius = 1
+	d.world.EntryPoints = []worldEntryPoint{{ID: "alt-entry", Label: "Alternate", Position: []float64{10, 3, 10}}}
+	request := gatewayMessage{
+		Type: "presence.update",
+		Pose: &playerPose{Protocol: playerPresenceProtocol, Sequence: 0, Position: []float64{10, 1.38, 10}, Yaw: 0, Pitch: 0, Mode: "walk", AvatarProfileID: "elsemesh.avatar.stock-male/1", Appearance: avatarAppearance{Style: "male", Shirt: "#7194aa", Trousers: "#27313d", Skin: "#c68c67", Hair: "#33251c"}, EntryPointID: "alt-entry"},
+		SpawnCandidates: [][]float64{{10, 1.38, 10}, {10.6, 1.38, 10}},
+	}
+	session, err := newPresenceSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindPresenceRequest(&request, d.host.ID().String(), session)
+	now := time.Now()
+	presenceTestAuthorizeRequest(t, d, &request, d.host.ID().String(), now)
+	response, err := d.presenceRequest(request, now)
+	if err != nil {
+		t.Fatalf("admit at selected entry point: %v", err)
+	}
+	if got := presenceForPlayer(response.Players, response.PlayerID).Position; len(got) != 3 || got[0] != 10 || got[2] != 10 {
+		t.Fatalf("selected entry point did not retain its preferred candidate: %v", got)
+	}
+}
+
 func TestBrowserPresenceAcrossGatewayForwarding(t *testing.T) {
 	owner := presenceTestDaemon(t)
 	owner.inviteDataDir = t.TempDir()

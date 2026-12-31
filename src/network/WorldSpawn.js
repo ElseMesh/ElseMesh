@@ -5,6 +5,27 @@ import { playerCapsuleParameters } from './WorldRules.js';
 
 export const WORLD_SPAWN_CANDIDATE_LIMIT = 1024;
 export const WORLD_SPAWN_GRID_STEP = 0.6;
+export function worldSpawnAdmissionCandidates( spawn, radius, { limit = WORLD_SPAWN_CANDIDATE_LIMIT } = {} ) {
+	if ( ! spawn || ! Array.isArray( spawn.position ) || spawn.position.length !== 3 || ! spawn.position.every( Number.isFinite ) || ! Number.isFinite( radius ) || radius < 0 || ! Number.isInteger( limit ) || limit < 1 || limit > WORLD_SPAWN_CANDIDATE_LIMIT ) throw new Error( 'Invalid world spawn admission search' );
+	const ringLimit = Math.ceil( radius / WORLD_SPAWN_GRID_STEP );
+	const offsets = [];
+	for ( let ring = 0; ring <= ringLimit; ring ++ ) {
+		for ( let ix = - ring; ix <= ring; ix ++ ) for ( let iz = - ring; iz <= ring; iz ++ ) {
+			if ( Math.max( Math.abs( ix ), Math.abs( iz ) ) !== ring ) continue;
+			const dx = ix * WORLD_SPAWN_GRID_STEP, dz = iz * WORLD_SPAWN_GRID_STEP;
+			const distanceSq = dx * dx + dz * dz;
+			if ( distanceSq <= radius * radius + 1e-9 ) offsets.push( { dx, dz, distanceSq } );
+		}
+		if ( offsets.length >= limit ) {
+			offsets.sort( ( a, b ) => a.distanceSq - b.distanceSq || a.dx - b.dx || a.dz - b.dz );
+			if ( ( ring + 1 ) * WORLD_SPAWN_GRID_STEP > Math.sqrt( offsets[ limit - 1 ].distanceSq ) + 1e-9 ) break;
+		}
+	}
+	offsets.sort( ( a, b ) => a.distanceSq - b.distanceSq || a.dx - b.dx || a.dz - b.dz );
+	const [ x, eyeY, z ] = spawn.position;
+	return offsets.slice( 0, limit ).map( ( offset ) => [ x + offset.dx, eyeY - PLAYER_EYE_HEIGHT, z + offset.dz ] );
+}
+
 export function worldSpawnCandidates( spawn, radius, colliders, { limit = WORLD_SPAWN_CANDIDATE_LIMIT, playerCapsule } = {} ) {
 	if ( ! spawn || ! Array.isArray( spawn.position ) || spawn.position.length !== 3 || ! spawn.position.every( Number.isFinite ) || ! Number.isFinite( radius ) || radius < 0 || ! Number.isInteger( limit ) || limit < 1 || limit > WORLD_SPAWN_CANDIDATE_LIMIT || ! colliders?.groundHeightAt || ! colliders?.resolveCapsule ) throw new Error( 'Invalid world spawn search' );
 	const capsule = playerCapsuleParameters( { playerCapsule } );

@@ -55,7 +55,7 @@ import { collisionLookaheadDistance } from '../network/CollisionFrontier.js';
 import { localRegionStartupDistanceMeters, selectLocalRegionEntryObjects, selectLocalRegionStartupObjects } from '../network/LocalRegionStartup.js';
 import { registerWorldPackageCollisionPayload, replaceWorldSourceCollisions } from '../network/WorldPackage.js';
 import { chooseWorldAdmission, selectedWorldAppearance } from '../ui/WorldEntryPointPicker.js';
-import { worldSpawnCandidates } from '../network/WorldSpawn.js';
+import { worldSpawnAdmissionCandidates, worldSpawnCandidates } from '../network/WorldSpawn.js';
 import { worldEnvironmentSettings } from '../network/WorldExperience.js';
 import { movementParameters, movementProfileSelection, worldHasWater } from '../network/WorldRules.js';
 import { DEFAULT_ENVIRONMENT } from '../core/EnvironmentDefaults.js';
@@ -1626,7 +1626,9 @@ export class WebGLFallback {
 				createAvatar: options => new WebGLRemoteAvatar( this.THREE, options ),
 			} );
 			try {
-				await session.admitAtSpawn( selectedSpawn );
+				const admitted = await session.admitAtSpawn( selectedSpawn );
+				this.player.setHostedWorldPose( new EngineVector3( admitted.position[ 0 ], admitted.position[ 1 ] + PLAYER_EYE_HEIGHT, admitted.position[ 2 ] ), selectedSpawn.yaw || 0, selectedSpawn.pitch || 0 );
+				this.camera.position.copy( this.player.camera.position );
 				session.startBootstrapHeartbeat();
 				this.earlyPresenceSession = session;
 				this.app.pendingWorldPresenceSession = session;
@@ -2674,14 +2676,17 @@ export class WebGLFallback {
 		try {
 			let admittedPosition = session.lastAcceptedPose?.position;
 			if ( ! session.admitted ) {
-				const candidates = worldSpawnCandidates( this.spawn, this.connector.manifest.rules.spawnRadius, this.app.hostedColliders, { playerCapsule: this.connector.manifest.rules.playerCapsule } );
+				const candidates = worldSpawnAdmissionCandidates( this.spawn, this.connector.manifest.rules.spawnRadius );
 				if ( ! candidates.length ) throw new Error( 'No free player position exists within this ThruHold’s spawn radius' );
 				const admitted = await session.admit( this.player, candidates );
 				admittedPosition = admitted.position;
 			} else {
-				if ( ! worldSpawnCandidates( this.spawn, 0, this.app.hostedColliders, { playerCapsule: this.connector.manifest.rules.playerCapsule } ).length ) throw new Error( 'The world-authored spawn is obstructed by loaded collision; entry is blocked' );
 				session.stopBootstrapHeartbeat();
 			}
+			if ( ! admittedPosition ) throw new Error( 'Owner admission did not establish a hosted player pose' );
+			const admittedSpawn = { ...this.spawn, position: [ admittedPosition[ 0 ], admittedPosition[ 1 ] + PLAYER_EYE_HEIGHT, admittedPosition[ 2 ] ] };
+			if ( ! worldSpawnCandidates( admittedSpawn, 0, this.app.hostedColliders, { playerCapsule: this.connector.manifest.rules.playerCapsule } ).length ) throw new Error( 'The server-selected player spawn is obstructed by loaded collision; entry is blocked' );
+			session.stopBootstrapHeartbeat();
 			this.player.setHostedWorldPose( new EngineVector3( admittedPosition[ 0 ], admittedPosition[ 1 ] + PLAYER_EYE_HEIGHT, admittedPosition[ 2 ] ), this.player.yaw, this.player.pitch );
 			if ( this.connector.localOnly && ! this.player.hostedCollisionGuard?.( this.player.position, this.player.position ) ) throw new Error( 'Collision coverage for the world-authored spawn is incomplete; entry is blocked' );
 		} catch ( error ) {

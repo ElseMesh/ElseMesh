@@ -1996,3 +1996,16 @@ restarted active, local `/healthz` returned `{"status":"ok"}`, and installed
 `worldd` plus `libzt.so` checksums matched the build. GitHub Pages workflow
 `52995090894` completed successfully for the revision. No fresh browser run
 has yet produced a matching admission report and daemon trace.
+
+At 2026-12-31 16:15 WET, the host could no longer see Flip7 through the
+available ADB servers, so a fresh virtual-display capture could not start.
+Termux SSH also presented a host key different from the one already pinned;
+that key was not removed or accepted. No device network state or screen input
+was changed during this check. The active invite store still contains one
+unexpired player-1 bearer ticket. Source review showed the browser's early
+admission path supplied only the authored spawn even when the world permits a
+spawn radius. The client now supplies ordered nearby candidates for atomic
+selection by `worldd` and collision-checks the selected position after loading
+the corresponding collision data. Focused checks and a live run are pending;
+the invite remains available for the next direct Flip7 run after a trusted
+device connection is available.

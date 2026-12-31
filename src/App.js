@@ -856,7 +856,8 @@ export class App {
 				if ( connector.presenceEnabled ) {
 					const admittedPosition = admissionSession?.lastAcceptedPose?.position;
 					if ( ! admittedPosition ) throw new Error( 'Owner admission did not establish a hosted player pose' );
-					if ( ! worldSpawnCandidates( spawn, 0, this.hostedColliders, { playerCapsule: connector.manifest.rules.playerCapsule } ).length ) throw new Error( 'The world-authored spawn is obstructed by loaded collision; entry is blocked' );
+					const admittedSpawn = { ...spawn, position: [ admittedPosition[ 0 ], admittedPosition[ 1 ] + PLAYER_EYE_HEIGHT, admittedPosition[ 2 ] ] };
+					if ( ! worldSpawnCandidates( admittedSpawn, 0, this.hostedColliders, { playerCapsule: connector.manifest.rules.playerCapsule } ).length ) throw new Error( 'The server-selected player spawn is obstructed by loaded collision; entry is blocked' );
 					admissionSession.stopBootstrapHeartbeat();
 					this.player.setHostedWorldPose( new Vector3( admittedPosition[ 0 ], admittedPosition[ 1 ] + 1.62, admittedPosition[ 2 ] ), this.player.yaw, this.player.pitch );
 					this.camera.position.copy( this.player.camera.position );
@@ -1132,7 +1133,8 @@ export class App {
 		if ( connector.presenceEnabled ) {
 			const admittedPosition = admissionSession?.lastAcceptedPose?.position;
 			if ( ! admittedPosition ) throw new Error( 'Owner admission did not establish a hosted player pose' );
-			if ( ! worldSpawnCandidates( spawn, 0, this.hostedColliders, { playerCapsule: connector.manifest.rules.playerCapsule } ).length ) throw new Error( 'The world-authored spawn is obstructed by loaded collision; entry is blocked' );
+			const admittedSpawn = { ...spawn, position: [ admittedPosition[ 0 ], admittedPosition[ 1 ] + PLAYER_EYE_HEIGHT, admittedPosition[ 2 ] ] };
+			if ( ! worldSpawnCandidates( admittedSpawn, 0, this.hostedColliders, { playerCapsule: connector.manifest.rules.playerCapsule } ).length ) throw new Error( 'The server-selected player spawn is obstructed by loaded collision; entry is blocked' );
 			admissionSession.stopBootstrapHeartbeat();
 			this.player.setHostedWorldPose( new Vector3( admittedPosition[ 0 ], admittedPosition[ 1 ] + PLAYER_EYE_HEIGHT, admittedPosition[ 2 ] ), this.player.yaw, this.player.pitch );
 			this.camera.position.copy( this.player.camera.position );
