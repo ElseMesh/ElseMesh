@@ -1823,3 +1823,15 @@ store confirmed the ticket unrevoked and unclaimed until
 2026-12-30 18:04:27 UTC. The existing player-3 friend invite remained
 unrevoked and unclaimed. The test bearer URL was provided directly to the user
 and is intentionally not stored here; it has not yet been redeemed.
+
+At 2026-12-31 11:56 UTC, the managed worldd service was restarted with the
+diagnostic-enabled binary from ElseMesh source revision `4547b98f`. The
+installed binary reports that revision and matches the staged SHA-256; the
+existing `libzt.so` matched the build copy. The service returned HTTP 200 from
+loopback `/healthz` and remained active with its supervised accountd child.
+The public page also served build marker `4547b98f` and the loading-screen
+diagnostics button. A fresh no-expiry player-1 invite was created with the
+current direct ZeroTier locator and public gateway fallback; the invite store
+shows it active and unclaimed. Its bearer URL is not stored here. No browser
+session has used it yet, so paired browser/server request traces and complete
+scene loading remain unverified.
