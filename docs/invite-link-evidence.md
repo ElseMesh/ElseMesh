@@ -2095,3 +2095,11 @@ tests passed, and the production browser bundle built successfully. GitHub
 Pages run `53021448909` completed successfully, and a live `https://elsemesh.org/`
 fetch reported build `2e696bfa`. This verifies source-to-site deployment, not
 OPFS behavior on Flip7 or a live first-visit CDN download.
+
+After the cache-retention change, the isolated Chromium
+`node test/world-gateway-e2e.mjs` was rerun from the external build tree with
+host access and exited successfully. It rechecked invite reload, admitted
+asset delivery, peer transfer and failure recovery, hybrid CDN delivery, and
+signed resolver/WSS routing. The ICE failure remains simulated; this run does
+not verify natural ICE/NAT behavior, OPFS retention on a device, or public CDN
+delivery.
