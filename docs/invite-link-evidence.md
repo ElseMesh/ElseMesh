@@ -1990,5 +1990,9 @@ server-side denial could not be correlated with the browser report. Source
 instrumentation now records only the one-time spawn-admission request as
 `presence.admit`, exports its safe failure code, and emits matching `worldd`
 start/completion traces with the same request ID. Routine presence heartbeats
-remain omitted, and the trace excludes spawn positions and credentials. This
-change has not yet been built, deployed, or captured in a fresh browser run.
+remain omitted, and the trace excludes spawn positions and credentials. Source
+revision `967438d5` was built and installed; the friend-invite service
+restarted active, local `/healthz` returned `{"status":"ok"}`, and installed
+`worldd` plus `libzt.so` checksums matched the build. GitHub Pages workflow
+`52995090894` completed successfully for the revision. No fresh browser run
+has yet produced a matching admission report and daemon trace.
