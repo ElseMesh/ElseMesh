@@ -2279,3 +2279,17 @@ At 2026-12-31 22:58 UTC, the committed source was synchronized with `cpto -r`
 to the external ElseMesh build tree and `go test ./accountd -count=1` exited
 0. This verifies accountd's local provider-verification and session test
 suite; it does not establish a live Google, Facebook, or Telegram login.
+
+At 2026-12-31 23:11 UTC, the active friend-invite `worldd` journal had no
+request traces later than 17:16 UTC. The current service is configured with
+embedded libzt: it joined the shared network at `172.22.251.0`, advertised
+`http://172.22.251.0:42901` as its ZeroTier browser gateway, and bound its
+underlying UDP transport to port 34576. The active nftables input rule allows
+that dynamic `worldd_zerotier_ports` set on the physical Wi-Fi interface; this
+is the libzt transport path, not a host TCP listener on the virtual address.
+The player-4 invite remains unclaimed, unrevoked, and has no expiry. The
+reported later loading screenshot has no matching server request trace in the
+available journal, so its browser route and failing asset/region cannot yet be
+correlated. A fresh browser **Download connection report** is needed to match
+request IDs and identify whether loading stopped before a request reached
+`worldd`, during a pending request, or in browser-side cache/asset installation.
