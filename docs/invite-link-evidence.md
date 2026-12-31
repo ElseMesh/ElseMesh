@@ -1917,3 +1917,14 @@ world-content request was made. This confirms that the direct locator can
 serve its pre-admission provider record from Pi3; it does not verify browser
 Local Network Access permission, owner-pin validation, invite admission, or
 scene loading.
+
+At 2026-12-31 13:48 UTC, the same endpoint returned HTTP 200 with
+`Access-Control-Allow-Origin: *` when requested with `Origin:
+https://elsemesh.org`. A browser-shaped OPTIONS request returned 204 and
+allowed GET/OPTIONS. From the synced build tree, `node test/world-directory.mjs`
+and `node test/connection-help.mjs` passed. Current [Chrome Local Network
+Access guidance](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)
+says permission prompts plus standard CORS headers govern LNA; the older
+`Access-Control-Allow-Private-Network` PNA header is not a requirement for new
+code. This reduces the likelihood that the missing legacy header explains the
+Flip7 failure, but does not verify Flip7's actual browser permission flow.
