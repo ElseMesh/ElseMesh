@@ -2274,3 +2274,8 @@ provider-config JSON contained only `protocol`, Google client ID, Facebook
 App ID, and Telegram client ID fields; no secret or token field was present.
 This verifies the public config/challenge/session boundary, not a real
 Google, Facebook, or Telegram sign-in.
+
+At 2026-12-31 22:58 UTC, the committed source was synchronized with `cpto -r`
+to the external ElseMesh build tree and `go test ./accountd -count=1` exited
+0. This verifies accountd's local provider-verification and session test
+suite; it does not establish a live Google, Facebook, or Telegram login.
