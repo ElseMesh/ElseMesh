@@ -363,6 +363,10 @@ try {
 		{ reason: 'dynamic_region_body_invalid', describe: 'response body is missing or invalid', mutate: reply => { const { regionBody, ...rest } = reply; return rest; } },
 		{ reason: 'dynamic_region_body_encoding_invalid', describe: 'response body encoding is invalid', mutate: reply => ( { ...reply, regionBody: '%' } ) },
 	];
+	regionResponseFactory = validRegionResponse;
+	const validRegion = await regionConnector.requestRegionProvider( 'https://example.test/v1/regions/selected' );
+	assert.equal( validRegion.status, 200, 'a valid dynamic-region response passes validation' );
+	assert.equal( await validRegion.text(), '', 'a valid empty dynamic-region body is preserved' );
 	for ( const invalid of invalidRegionReplies ) {
 		regionResponseFactory = request => invalid.mutate( validRegionResponse( request ) );
 		await assert.rejects(
