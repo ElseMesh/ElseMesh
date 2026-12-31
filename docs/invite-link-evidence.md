@@ -2342,3 +2342,10 @@ test/world-gateway-e2e.mjs` passed from the external build tree. The signaling
 fixture verified that a selected host-to-server-reflexive UDP pair is captured
 while candidate IPs stay out of the report. Live Flip7 report capture and
 direct ZeroTier world rendering remain unverified.
+
+At 2026-12-31 23:45 UTC, GitHub Pages deployment `53057212683` succeeded for
+commit `c43d4263`. A read-only fetch confirmed the live page commit tag and
+diagnostic button; its loaded secondary browser bundle returned 200 and
+contained the v6 protocol, ICE-state and candidate-pair fields. The main entry
+bundle does not contain these strings because the transport module is split
+into a separate chunk. This verifies publication, not Flip7's runtime report.
