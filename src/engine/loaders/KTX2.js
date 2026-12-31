@@ -19,6 +19,7 @@ const KTX2_WORKER_TIMEOUT_MESSAGE = 'ELSEMESH_KTX2_WORKER_TIMEOUT';
 let webGPUDecoder;
 let webGPUDecoderSupportsBC = false;
 let webGPUFallbackDecoder;
+const disposedKTX2Loaders = new WeakSet();
 
 function reportDiagnosticPhase( callback, phase ) {
 	try { callback?.( phase ); } catch { /* Diagnostics must not interrupt texture decoding. */ }
@@ -62,6 +63,17 @@ function createKTX2Loader() {
 
 function createLoader() {
 	return createKTX2Loader();
+}
+
+function disposeKTX2Loader( loader ) {
+	if ( ! loader || disposedKTX2Loaders.has( loader ) ) return;
+	disposedKTX2Loaders.add( loader );
+	loader.dispose();
+	if ( webGPUDecoder === loader ) {
+		webGPUDecoder = null;
+		webGPUDecoderSupportsBC = false;
+	}
+	if ( webGPUFallbackDecoder === loader ) webGPUFallbackDecoder = null;
 }
 
 export function createWebGLKTX2Loader( renderer, { forceRGBA = false } = {} ) {
@@ -115,23 +127,22 @@ export async function decodeKTX2( bytes, { forceRGBA = false, onDiagnosticPhase 
 		} catch ( error ) {
 			if ( error === KTX2_WORKER_FAILED_MESSAGE ) {
 				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-error' );
+				loader.workerPool.failAll( KTX2_WORKER_FAILED_MESSAGE );
+				disposeKTX2Loader( loader );
 				const failure = new Error( 'KTX2 decoder worker failed' );
 				failure.code = 'KTX2_WORKER_FAILED';
 				throw failure;
 			}
 			if ( error === KTX2_WORKER_TIMEOUT_MESSAGE ) {
 				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-timeout' );
+				disposeKTX2Loader( loader );
 				const failure = new Error( 'KTX2 decoder worker timed out' );
 				failure.code = 'KTX2_WORKER_TIMEOUT';
 				throw failure;
 			}
 			if ( error?.code === 'KTX2_WORKER_TIMEOUT' ) {
 				loader.workerPool.failAll( KTX2_WORKER_TIMEOUT_MESSAGE );
-				if ( webGPUDecoder === loader ) {
-					webGPUDecoder = null;
-					webGPUDecoderSupportsBC = false;
-				}
-				if ( webGPUFallbackDecoder === loader ) webGPUFallbackDecoder = null;
+				disposeKTX2Loader( loader );
 				throw error;
 			}
 			const failure = new Error( 'KTX2 decoder failed' );
