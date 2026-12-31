@@ -2293,3 +2293,11 @@ available journal, so its browser route and failing asset/region cannot yet be
 correlated. A fresh browser **Download connection report** is needed to match
 request IDs and identify whether loading stopped before a request reached
 `worldd`, during a pending request, or in browser-side cache/asset installation.
+
+At 2026-12-31 23:16 UTC, `node test/world-gateway-e2e.mjs` passed twice in a
+row from the external build tree. Both runs covered invite reload, authorized
+browser-key WebRTC transfer, tampered-chunk rejection, ICE and negotiation
+fallbacks, CDN delivery, owner fallback, cache seeding, and resolver-discovered
+gateway access. An earlier run had fallen back successfully to the owner but
+reported zero peer bytes; these two passes do not establish that the earlier
+peer-transfer failure is fixed or explain the separate Flip7 stall.
