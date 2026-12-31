@@ -2148,3 +2148,7 @@ post-sync HTTP health request from Flip7 to the embedded ZeroTier gateway
 returned 200. This confirms the direct host-level route still works after
 removing the unnecessary loopback-port allowance; it does not establish
 Chrome route selection, invite admission, or scene loading.
+
+At 2026-12-31 20:39 UTC, a fresh read-only UPnP/IGD query on the host's LAN
+found no discoverable device. This does not rule out manual router forwarding
+or other upstream NAT configuration.

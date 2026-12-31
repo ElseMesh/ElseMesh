@@ -743,3 +743,8 @@ received HTTP 200. The public Funnel remains mapped only to the loopback HTTP
 gateway; accountd remains loopback-bound. This tightens the host firewall
 allowance without changing the browser gateway path. It does not inspect
 upstream/manual NAT or prove invite admission and asset delivery.
+
+At 2026-12-31 20:39 UTC, a fresh read-only UPnP/IGD query found no device on
+the current LAN. This rules out a discoverable UPnP mapping through that LAN
+at the time of the check; it does not rule out manual router forwarding or
+another upstream NAT configuration.
