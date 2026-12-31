@@ -2266,3 +2266,11 @@ Pi3 passed the repository's `verifySignedDocument` Ed25519 verification for
 Funnel and private ZeroTier hosting configuration. This verifies the record
 signature and fields; it still does not establish Chrome route selection or
 invite admission.
+
+At 2026-12-31 22:54 UTC, credential-free account-proxy GET checks from Pi3
+with the allowed ElseMesh Origin returned 200 for `/api/provider-config`,
+200 for `/api/challenge`, and 401 for `/api/me` without a session. The
+provider-config JSON contained only `protocol`, Google client ID, Facebook
+App ID, and Telegram client ID fields; no secret or token field was present.
+This verifies the public config/challenge/session boundary, not a real
+Google, Facebook, or Telegram sign-in.
