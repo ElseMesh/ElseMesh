@@ -2184,3 +2184,15 @@ selftest exited 0. Commit `95920143d` was pushed to the personal fork's
 `exp3` branch. This verifies aggregation and CLI compilation; it does not
 verify that live packet authentication feeds the correct NodeID into those
 rows.
+
+At 2026-12-31 21:49 UTC, a follow-up check found Flip7 visible through its
+existing ADB connections, but Android reported the device locked and dozing;
+no virtual display or browser was started. The friend-invite worldd service
+was active, and its newest request traces remained from the earlier
+17:16 UTC browser run (challenge, invite admission, manifest, and two region
+responses). A fresh no-expiry player-4 invite was issued without replacing
+the active player-2 or player-3 tickets; its bearer URL was sent to the user
+and is not stored here. The focused browser diagnostics test passed. A paired
+Flip7 report is still needed to identify the stage and active work item from
+the reported `16 / 86` stall; the device must be unlocked before that isolated
+virtual-display run.
