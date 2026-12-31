@@ -2070,6 +2070,12 @@ gateway returned 200. This confirms the device can route to the live worldd
 gateway over the shared overlay. It does not show that Chrome granted Local
 Network access, selected that route, admitted the invite, or loaded the scene.
 
+A read-only Android AppOps query on 2026-12-31 reported Chrome's
+`ACCESS_LOCAL_NETWORK` as `allow` and also retained an earlier rejection
+timestamp. The OS app-op is currently allowed; the origin-specific Chrome
+permission and browser route selection were not inspected, so the earlier
+Local Network denial is not established as the cause of the current stall.
+
 On 2026-12-31, after syncing the committed source to the external build tree,
 `node test/world-gateway-e2e.mjs` passed with host access for isolated
 Chromium. It verified invite-ticket restoration after reload, browser-key
