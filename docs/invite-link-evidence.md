@@ -1953,3 +1953,11 @@ a paired admission trace or a diagnosis of the phone's earlier stalled load.
 A direct page request from this host's command-line HTTP client returned 403;
 the successful Pages workflow proves deployment, but the live browser bundle
 was not independently inspected from this host.
+
+At 2026-12-31 14:18 UTC, Flip7's Rethink ZeroTier state reported the ElseMesh
+network `OK` with its `172.22.0.0/16` managed route. Android's route lookup for
+the worldd locator selected that route on `tun1`. A separate remembered
+ZeroTier network was also active, but the direct worldd destination selected
+the ElseMesh route. The new player-1 invite embeds that direct locator; the
+previous unclaimed player-1 ticket was replaced. The phone has not yet opened
+the new link, so this is route evidence only, not an invite or scene-load test.
