@@ -619,7 +619,17 @@ export class WorldConnector {
 		const admittedUntil = Math.floor( this.contentCapabilityExpiresAt / 1000 );
 		invariant( document.signer === this.manifest.ownerPeerId && grant?.protocol === 'elsemesh.peer-asset-grant/1' && grant.worldId === this.worldId && grant.direction === 'upload' && /^sha256:[0-9a-f]{64}$/.test( grant.manifestDigest || '' ) && grant.requesterKeyFingerprint === requesterKeyFingerprint && grant.servingPeerId === cachePeerId, 'Visitor cache upload grant owner, world, manifest, requester, direction, or cache peer does not match' );
 		invariant( Array.isArray( grant.assetIds ) && grant.assetIds.length === requestedAssetIDs.length && grant.assetIds.every( ( assetID, index ) => assetID === requestedAssetIDs[ index ] ), 'Visitor cache upload grant does not match the selected asset scope' );
-		invariant( Number.isSafeInteger( grant.issuedAt ) && Number.isSafeInteger( grant.expiresAt ) && grant.issuedAt > 0 && grant.issuedAt <= now + 30 && grant.expiresAt > now && grant.expiresAt <= grant.issuedAt + 120 && grant.expiresAt <= admittedUntil && grant.expiresAt <= host.expiresAt, 'Visitor cache upload grant is expired or outlives its admission or cache-peer authorization' );
+		const timingFailures = [];
+		if ( ! Number.isSafeInteger( grant.issuedAt ) || grant.issuedAt <= 0 ) timingFailures.push( 'issued-at-invalid' );
+		else if ( grant.issuedAt > now + 30 ) timingFailures.push( 'issued-at-future' );
+		if ( ! Number.isSafeInteger( grant.expiresAt ) ) timingFailures.push( 'expiry-invalid' );
+		else {
+			if ( grant.expiresAt <= now ) timingFailures.push( 'expired' );
+			if ( Number.isSafeInteger( grant.issuedAt ) && grant.expiresAt > grant.issuedAt + 120 ) timingFailures.push( 'lifetime-too-long' );
+			if ( grant.expiresAt > admittedUntil ) timingFailures.push( 'outlives-admission' );
+			if ( grant.expiresAt > host.expiresAt ) timingFailures.push( 'outlives-cache-authorization' );
+		}
+		invariant( timingFailures.length === 0, `Visitor cache upload grant timing is invalid (${timingFailures.join( ',' )})` );
 		invariant( grant.maxBytes === expectedBytes && grant.maxRequests === expectedRequests && grant.maxBytes <= 64 * 1024 * 1024, 'Visitor cache upload grant exceeds its selected byte/request budget' );
 		return document;
 	}
