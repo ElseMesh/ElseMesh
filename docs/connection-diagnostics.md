@@ -3,6 +3,12 @@
 Invite clients have a **Download diagnostics** button on the loading screen. It
 exports the current loader stage and detail count, route and transport outcome,
 bounded startup-asset history, and recent or still-pending gateway requests.
+It also keeps the most recent 48 loader stage/detail updates, time since the
+last update, stage age, page visibility, maximum visible animation-frame gap,
+and Long Task Timing count/maximum duration when the browser supports it.
+These fields help tell a stalled request or install from progress callbacks
+stopping, a hidden/throttled tab, or a busy main thread. They do not identify
+which JavaScript task caused a long task.
 For startup assets it records the content hash, byte size when known, whether
 the browser is fetching, preparing, or installing it, the current source/cache
 phase, elapsed and idle time, and safe failure categories. Progressive GLB

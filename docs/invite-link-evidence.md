@@ -1844,3 +1844,11 @@ requests already in the report, helping distinguish a stalled transfer or
 install from progress callbacks ceasing or a busy/throttled browser main
 thread. It does not identify a specific browser task by source; that still
 requires the captured report and matching `worldd` request trace.
+
+At 2026-12-31 12:49 UTC, the user systemd friend-invite service was active
+with the diagnostic-enabled worldd process. Its journal contained startup
+records from 11:56 UTC but no traced manifest, asset, or dynamic-region
+requests afterward. This means there is no server request to correlate yet;
+it does not rule out a browser connection failure before the first application
+request. A new invite attempt and its downloaded browser report are still
+needed to locate the failure.
