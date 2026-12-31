@@ -158,7 +158,7 @@ transport and does not make a browser join the overlay.
   bound to the selected world and PeerConnection. It is not a bearer token.
 - Do not report a direct connection until ICE reaches `connected` or
   `completed` and a request/reply round trip succeeds.
-- **TODO — 95% done — connection-path diagnostics:** the signed
+- **TODO — 96% done — connection-path diagnostics:** the signed
   `gatewayDataPolicy` defaults to `control-only`; the client blocks asset and
   dynamic-region fallback over that path and shows the reason in connection help. The
   browser report includes selected route category, transport, gateway policy,
