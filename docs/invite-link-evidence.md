@@ -2175,3 +2175,12 @@ security-threat-window test. An earlier incremental binary failed that test;
 its external-tree objects predated the rolling-window source. The rebuilt
 selftest is general regression evidence, not a test of authenticated-origin
 NodeID attribution or direct-versus-relayed packet reporting.
+
+At 2026-12-31 21:10 UTC, a focused ZeroTierOne selftest was added for two
+distinct peer IDs sharing one observed IP/UDP endpoint. It verifies separate
+IP/NodeID and endpoint rows and distinct observed direct/relayed counters.
+`make -j2 selftest` and `make -j2 zerotier-cli` both succeeded, and the full
+selftest exited 0. Commit `95920143d` was pushed to the personal fork's
+`exp3` branch. This verifies aggregation and CLI compilation; it does not
+verify that live packet authentication feeds the correct NodeID into those
+rows.
