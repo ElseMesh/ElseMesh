@@ -2331,3 +2331,14 @@ SSH route to `192.168.192.7:8022` failed its network handshake, and the
 configured USB ADB serial was absent. No device browser was opened and no
 invite was used. Current device-side route and browser diagnostics therefore
 remain unavailable until Flip7 is reachable or its user supplies a report.
+
+At 2026-12-31 23:43 UTC, client diagnostics schema v6 added a bounded history
+of WebRTC connection, ICE connection, and ICE gathering states plus the latest
+selected candidate-pair type, transport protocol, relay protocol, and rounded
+RTT. Browser candidate addresses, ports, candidate strings, and ICE server
+URLs are omitted. `npm run build`, the diagnostics and early-report tests, the
+signaling WebRTC integration test, and the full `node
+test/world-gateway-e2e.mjs` passed from the external build tree. The signaling
+fixture verified that a selected host-to-server-reflexive UDP pair is captured
+while candidate IPs stay out of the report. Live Flip7 report capture and
+direct ZeroTier world rendering remain unverified.
