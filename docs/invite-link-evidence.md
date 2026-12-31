@@ -2064,6 +2064,12 @@ request returned HTTP 200. At the latest Rethink CLI snapshot, Flip7's
 ElseMesh ZeroTier network was `OK`; Modest Henry was not listed. No browser
 redemption has been observed yet.
 
+Also on 2026-12-31, Flip7's Rethink-managed ElseMesh network reported `OK`,
+and a host-level HTTP request from Flip7 to the invite's embedded ZeroTier
+gateway returned 200. This confirms the device can route to the live worldd
+gateway over the shared overlay. It does not show that Chrome granted Local
+Network access, selected that route, admitted the invite, or loaded the scene.
+
 On 2026-12-31, after syncing the committed source to the external build tree,
 `node test/world-gateway-e2e.mjs` passed with host access for isolated
 Chromium. It verified invite-ticket restoration after reload, browser-key
