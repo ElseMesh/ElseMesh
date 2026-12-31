@@ -485,6 +485,12 @@ try {
 	} );
 	sharedCDNConnector.manifest = { assets: [ { id: externalTextureAssetID, bytes: 0, kind: 'image/ktx2' } ], objects: [], components: [], rules: {} };
 	sharedCDNConnector.regionAssets.set( externalTextureAssetID, externalTextureProviderURL );
+	const sharedCDNDiskWrites = [];
+	sharedCDNConnector.diskCache = {
+		get: async () => null,
+		touch: async () => true,
+		putMany: async entries => { sharedCDNDiskWrites.push( ...entries ); return true; },
+	};
 	const rangeRequestsBeforeCDN = externalTextureRangeRequests.length;
 	const sharedCDNRange = await sharedCDNConnector.getAssetRange( externalTextureAssetID, {
 		start: 8, end: 23, etag: `"sha256-${externalTextureHash}"`, totalLength: externalTextureBytes.byteLength,
@@ -492,6 +498,8 @@ try {
 	assert.deepEqual( sharedCDNRange.bytes, externalTextureBytes.slice( 8, 24 ), 'a signed public asset referenced by a selected dynamic region can be fetched from the shared CDN' );
 	assert.deepEqual( sharedCDNFetches, [ `https://assets.example.net/sha256/${externalTextureHash}` ], 'the CDN fetch uses the owner-manifest content-addressed URL' );
 	assert.equal( externalTextureRangeRequests.length, rangeRequestsBeforeCDN, 'a successful verified CDN fetch avoids sending the public asset range through the provider' );
+	await waitForDiskWriteQueue( sharedCDNConnector );
+	assert.equal( sharedCDNDiskWrites[ 0 ]?.publicImmutable, true, 'an allow-listed immutable hybrid CDN asset is marked for no age expiry in OPFS' );
 	sharedCDNConnector.close();
 	const fallbackCDNConnector = new LocalRegionConnector( {
 		localProvider: link.localProvider, localMap: link.localMap, worldId: 'elsemesh:shared-cdn-fallback-fixture',
