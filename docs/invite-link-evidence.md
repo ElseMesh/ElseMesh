@@ -2223,3 +2223,12 @@ and cache policy. These are local fixtures only: no external CDN was
 published, no Cloudflare account or credential was used, and no cold browser
 download from a live static origin was verified. The active world manifest
 remains private.
+
+At 2026-12-31 22:33 UTC, Flip7 was joined to `modest_henry` and remained
+connected to the shared ElseMesh network. Rethink reported the Modest Henry
+network `OK`, `allowDefault: true`, and an advertised `0.0.0.0/0` route via
+Pi3's overlay address `192.168.194.3`; Pi3's ZeroTier CLI confirmed that
+address is assigned to its Modest Henry interface. Flip7's observed public
+IPv4 egress matched Pi3's in the same check. This verifies the default-route
+and egress path through Pi3; it is a connectivity check, not an invite,
+browser transport-selection, or graphics result.
