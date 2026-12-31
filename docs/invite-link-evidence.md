@@ -2103,3 +2103,20 @@ asset delivery, peer transfer and failure recovery, hybrid CDN delivery, and
 signed resolver/WSS routing. The ICE failure remains simulated; this run does
 not verify natural ICE/NAT behavior, OPFS retention on a device, or public CDN
 delivery.
+
+At 2026-12-31 20:04 UTC, Flip7 was reachable through ADB and SSH. Its Rethink
+ZeroTier CLI reported ElseMesh `OK` at an assigned `172.22.0.0/16` address and
+the existing management overlay `OK`; Modest Henry was not listed. Android's
+route table still contained `10.111.222.0/24` on `tun1`, so that interface
+entry alone is not evidence that Modest Henry is currently active. A request
+from Flip7 to the live world's embedded ZeroTier gateway returned HTTP 200;
+the public Tailscale Funnel health endpoint also returned HTTP 200. These are
+host-level reachability results, not Chrome route selection, invite admission,
+or scene-rendering results.
+
+A fresh player-3 bearer invite was created with a 24-hour expiry and both the
+direct ZeroTier locator and public Funnel fallback. Offline decoding confirmed
+the player number and both routes; the ticket is active in the invite store.
+Its bearer URL is not stored here. Flip7 is currently dozing with the
+notification shade in focus. No app was launched and no display was woken; an
+isolated browser invite run remains pending.
