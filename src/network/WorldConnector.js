@@ -399,6 +399,7 @@ export class WorldConnector {
 
 	async getManifest( { signal, excludeProviders = this.unavailableProviders } = {} ) {
 		throwIfAborted( signal );
+		this.setStartupPhase( 'connecting' );
 		let lastError = null;
 		const attempted = new Set( excludeProviders );
 		const inviteProviders = this.providers.slice();
@@ -420,7 +421,9 @@ export class WorldConnector {
 			const route = rendezvous ? 'rendezvous' : validZeroTierGateway( gateway ) ? 'private-zerotier' : this.inviteGateway && gateway === this.inviteGateway ? 'invite-gateway' : this.directory ? 'directory-provider' : 'signed-provider';
 			const diagnosticAttempt = this.connectionDiagnostics.startAttempt( route );
 			try {
+				this.setStartupPhase( 'admission' );
 				await this.#ensureInviteAuthorization( providerSignal );
+				this.setStartupPhase( 'manifest' );
 				const manifest = await this.#fetchManifest( providerSignal );
 				this.connectionDiagnostics.finishAttempt( diagnosticAttempt, { success: true, gatewayDataPolicy: this.gatewayDataPolicy } );
 				return manifest;

@@ -28,9 +28,11 @@ upload, geometry construction, and scene insertion. Texture decoding separates
 KTX2 worker parsing from browser raster bitmap decoding and readback. KTX2
 workers have an error-aware pool and a 60-second response bound; worker errors
 and non-responses become safe `KTX2_WORKER_FAILED` or `KTX2_WORKER_TIMEOUT`
-work reasons instead of leaving startup pending forever. A phase is the most
-recent checkpoint, so an old `updatedAtMs` identifies where an asynchronous
-operation stopped making progress.
+work reasons instead of leaving startup pending forever. The mobile WebGL path
+also records GLB parse, collision-payload handling, model-instance creation,
+and scene insertion checkpoints. A phase is the most recent checkpoint, so an
+old `updatedAtMs` identifies where an asynchronous operation stopped making
+progress.
 
 The report keeps the newest 96 startup-work events and 128 gateway-request
 events, plus at most 32 active operations. High-rate `presence.update`

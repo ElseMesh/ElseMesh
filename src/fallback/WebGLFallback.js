@@ -783,6 +783,7 @@ export class WebGLFallback {
 			}
 		}
 		if ( this.worldLink ) {
+			this.connector?.setStartupPhase?.( 'world-activation' );
 			for ( const component of this.hostedWhaleComponents || [] ) {
 				if ( await this._loadWebGLWhale( component, this.connector?.assets, this.hostedTerrainData, this.hostedSeaLevel ?? 0 ) ) this.hostedSupportedComponents.add( component.id );
 			}
@@ -800,8 +801,10 @@ export class WebGLFallback {
 		window.addEventListener( 'resize', this._resize );
 		window.addEventListener( 'pagehide', () => { this.frameWorkMeter.dispose(); this.postFX.dispose(); this.refractionPass.dispose(); this.shoreWetness?.dispose(); this.wake?.dispose(); this.webglLocalLights?.dispose(); this.sunShadows?.dispose(); this.webglEnvironment?.dispose(); this.webglAtmosphere?.dispose(); }, { once: true } );
 		await this._startPresence();
+		this.connector?.setStartupPhase?.( 'world-activation' );
 		this._applyReviewCameraPose();
 		this.renderer.setAnimationLoop( () => this._frame() );
+		this.connector?.setStartupPhase?.( 'ready' );
 	}
 
 	async _loadWebGLWhale( component, assets, terrain = null, seaLevel = 0 ) {
@@ -1598,6 +1601,7 @@ export class WebGLFallback {
 	async _loadHostedWorld( progress ) {
 
 		this.connector = this.app.worldConnector || new WorldConnector( this.worldLink );
+		this.connector.setStartupPhase?.( 'manifest' );
 		this.hostedCoarseCoverageReady = false;
 		this.hostedCoveragePose = null;
 		progress( 0.12, 'Connecting to hosted world…' );
@@ -1611,6 +1615,7 @@ export class WebGLFallback {
 		this.webglLocalLights?.dispose();
 		this.webglLocalLights = new WebGLLocalLights( this.THREE, this.scene, manifest.components || [] );
 		if ( ! hostedWaterEnabled ) this.debugNoWater = true;
+		this.connector.setStartupPhase?.( 'admission' );
 		const entry = await chooseWorldAdmission( manifest );
 		this.entrySelection = entry;
 		this.entryAppearance = selectedWorldAppearance( entry, manifest );
@@ -1649,6 +1654,7 @@ export class WebGLFallback {
 		this.worldLODs = new Map();
 		this.hostedObjectRoots ||= new Map();
 		if ( this.connector.dynamicRegions ) {
+			this.connector.setStartupPhase?.( 'region-selection' );
 			localSpawn = selectedSpawn;
 			const spawnFoot = new T.Vector3( localSpawn.position[ 0 ], localSpawn.position[ 1 ] - PLAYER_EYE_HEIGHT, localSpawn.position[ 2 ] );
 			const cellSize = this.connector.cellSizeMeters;
@@ -1700,15 +1706,20 @@ export class WebGLFallback {
 				objectsByAsset.set( object.assetId, objects );
 			}
 			this.localLoadedObjectIDs = new Set( initialObjects.filter( object => ! object.assetId ).map( object => object.id ) );
+			this.connector.setStartupPhase?.( 'asset-selection' );
+			this.connector.setStartupPhase?.( 'asset-preload' );
 			assets = await this.connector.preload( {
 				assetIDs,
 				position: localSpawn.position,
 				retainAssets: false,
 				retainAssetIDs,
-				onAsset: async ( assetId, bytes ) => {
+				onAsset: async ( assetId, bytes, _progressive, diagnosticWork ) => {
+					const diagnosticConnector = this.connector.ownerConnector || this.connector;
+					const diagnosticPhase = phase => diagnosticConnector.updateStartupAsset?.( diagnosticWork, 'installing', { phase, bytes: bytes.byteLength } );
 					const objects = objectsByAsset.get( assetId ) || [];
 					if ( ! objects.length ) return;
 					if ( this.connector.collisionAssetIDs.has( assetId ) ) {
+						diagnosticPhase( 'webgl-collision-payload' );
 						for ( const object of objects ) {
 							const shapes = registerWorldPackageCollisionPayload( bytes, object, this.app.hostedColliders );
 							if ( shapes.length ) this.hostedCollisionPayloads.set( object.id, shapes );
@@ -1718,11 +1729,13 @@ export class WebGLFallback {
 					}
 					let model = cache.get( assetId );
 					if ( ! model ) {
+						diagnosticPhase( 'webgl-glb-parse' );
 						const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength );
 						model = await this.loader.parseAsync( buffer, '' );
 						cache.set( assetId, model );
 					}
 					for ( const object of objects ) {
+						diagnosticPhase( 'webgl-model-instance' );
 						const root = new T.Group();
 						const base = model.scene.clone( true );
 						prepareHostedWebGLModel( base );
@@ -1734,6 +1747,7 @@ export class WebGLFallback {
 						if ( tr.rotation ) root.quaternion.set( ...tr.rotation ); else root.rotation.y = tr.yaw || 0;
 						root.scale.set( ...( object.scale || [ 1, 1, 1 ] ) );
 						root.updateMatrixWorld( true );
+						diagnosticPhase( 'webgl-scene-insert' );
 						this.scene.add( root );
 						this.hostedObjectRoots.set( object.id, root );
 						this.localLoadedObjectIDs.add( object.id );
@@ -1744,6 +1758,8 @@ export class WebGLFallback {
 			} );
 			for ( const object of collisionStartupObjects ) if ( object.assetId && assets.has( object.assetId ) ) this.localLoadedObjectIDs.add( object.id );
 		} else {
+			this.connector.setStartupPhase?.( 'asset-selection' );
+			this.connector.setStartupPhase?.( 'asset-preload' );
 			assets = await this.connector.preload( { through: 'visible' } );
 			this.localLoadedObjectIDs = new Set( manifest.objects.filter( object => object.assetId && assets.has( object.assetId ) ).map( object => object.id ) );
 		}
@@ -1764,7 +1780,11 @@ export class WebGLFallback {
 				staticModelComponents: startupComponents.filter( component => component.type === 'elsemesh.static-model-instance-set/1' ).length,
 			} ) );
 			await progress( 0.18, 'Installing visible world components…', 0.45 );
-			backendComponentIDs = await this._installHostedBackendComponents( startupComponents.filter( component => component.type !== 'elsemesh.humpback-whale/1' ), manifest, assets, ( done, total ) => globalThis.__ui?.setLoadingDetail( done, total ) );
+			this.connector.setStartupPhase?.( 'world-component-install' );
+			backendComponentIDs = await this._installHostedBackendComponents( startupComponents.filter( component => component.type !== 'elsemesh.humpback-whale/1' ), manifest, assets, ( done, total ) => {
+				this.connector.setStartupPhase?.( 'world-component-install' );
+				globalThis.__ui?.setLoadingDetail( done, total );
+			} );
 			this.hostedInstalledComponentIDs = new Set( backendComponentIDs );
 			if ( this.connector.regionDiagnostics ) console.info( 'ElseMesh hosted WebGL model installation:', JSON.stringify( {
 				components: backendComponentIDs.size,
@@ -1774,6 +1794,7 @@ export class WebGLFallback {
 			} ) );
 			const coarseCoverageStartedAt = performance.now();
 			await progress( 0.45, 'Loading visible base models…', 0.82 );
+			this.connector.setStartupPhase?.( 'coarse-coverage' );
 			await this._waitForHostedCoarseCoverage();
 			if ( this.connector.regionDiagnostics ) console.info( 'ElseMesh hosted WebGL coarse coverage ready:', JSON.stringify( { elapsedMs: Math.round( performance.now() - coarseCoverageStartedAt ) } ) );
 			if ( startupLODObjectAssetIDs.size ) {
@@ -1874,7 +1895,11 @@ export class WebGLFallback {
 				staticModelComponents: startupComponents.filter( component => component.type === 'elsemesh.static-model-instance-set/1' ).length,
 			} ) );
 			await progress( 0.18, 'Preparing visible models…', 0.9 );
-			backendComponentIDs = await this._installHostedBackendComponents( startupComponents.filter( component => component.type !== 'elsemesh.humpback-whale/1' ), manifest, assets, ( done, total ) => globalThis.__ui?.setLoadingDetail( done, total ) );
+			this.connector.setStartupPhase?.( 'world-component-install' );
+			backendComponentIDs = await this._installHostedBackendComponents( startupComponents.filter( component => component.type !== 'elsemesh.humpback-whale/1' ), manifest, assets, ( done, total ) => {
+				this.connector.setStartupPhase?.( 'world-component-install' );
+				globalThis.__ui?.setLoadingDetail( done, total );
+			} );
 			if ( this.connector.regionDiagnostics ) console.info( 'ElseMesh hosted WebGL model installation:', JSON.stringify( {
 				components: backendComponentIDs.size,
 				elapsedMs: Math.round( performance.now() - backendInstallStarted ),
