@@ -1,6 +1,8 @@
 # Connection and startup diagnostics
 
-Invite clients have a **Download diagnostics** button on the loading screen. It
+Worldd-backed browser loads have a **Download diagnostics** button on the
+loading screen, including after a retry or portal navigation changes the URL
+route. It
 exports the current loader stage and detail count, route and transport outcome,
 bounded startup-asset history, and recent or still-pending gateway requests.
 The report also names the current startup phase (`manifest`, `admission`,
