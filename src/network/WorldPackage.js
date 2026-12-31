@@ -1182,7 +1182,7 @@ async function buildGLTF( gltf, packageState = null, signal = undefined, sourceA
 				}
 				if ( ! bytes ) throw new Error( `GLB ${label} texture requires embedded image bytes or a declared ElseMesh image asset` );
 				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-decode' );
-				const pixels = await decodeImage( bytes, image.mimeType, { forceRGBA: Boolean( progressiveImage && ! preserveBC ) } );
+				const pixels = await decodeImage( bytes, image.mimeType, { forceRGBA: Boolean( progressiveImage && ! preserveBC ), onDiagnosticPhase } );
 				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-gpu-upload' );
 				const textureFormat = pixels.format || format;
 				const decodedTexture = new Texture( {
