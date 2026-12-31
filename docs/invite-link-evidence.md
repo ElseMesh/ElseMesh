@@ -2168,3 +2168,10 @@ confirmed that stats rows use the authenticated packet-origin NodeID with the
 observed IP endpoint, while direct/relayed hop values remain mutable route
 observations. Live concurrent-peer and direct-versus-relayed attribution
 checks remain unverified.
+
+At 2026-12-31 21:03 UTC, a forced rebuild of the committed ZeroTierOne `exp3`
+source completed and `zerotier-selftest` exited 0, including its rolling
+security-threat-window test. An earlier incremental binary failed that test;
+its external-tree objects predated the rolling-window source. The rebuilt
+selftest is general regression evidence, not a test of authenticated-origin
+NodeID attribution or direct-versus-relayed packet reporting.
