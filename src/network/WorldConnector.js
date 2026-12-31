@@ -1510,7 +1510,10 @@ export class WorldConnector {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get', 'peer-assets.upload.grant.get', 'peer-assets.candidates.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-		const diagnosticRequestId = this.connectionDiagnostics.startRequest( { requestId, type: message.type, assetId: message.assetId || message.diagnosticAssetId, offset: message.offset, length: message.length, workId } );
+		// Initial spawn allocation is the only presence update useful in the
+		// bounded request history. Regular pose heartbeats remain unrecorded.
+		const diagnosticType = message.type === 'presence.update' && Array.isArray( message.spawnCandidates ) ? 'presence.admit' : message.type;
+		const diagnosticRequestId = this.connectionDiagnostics.startRequest( { requestId, type: diagnosticType, assetId: message.assetId || message.diagnosticAssetId, offset: message.offset, length: message.length, workId } );
 		try {
 			const response = await this.#performRequest( message, { signal, directOnly, requestId } );
 			if ( typeof validateResponse === 'function' ) validateResponse( response );

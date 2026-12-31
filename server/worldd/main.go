@@ -2407,7 +2407,7 @@ func (d *daemon) handlePeerStream(stream network.Stream) {
 }
 
 func (d *daemon) localRequest(request gatewayMessage) (response peerResponse, err error) {
-	traceRequest := traceableWorldRequest(request.Type)
+	traceRequest := traceableWorldRequestMessage(request)
 	startedAt := time.Now()
 	if traceRequest {
 		logWorldRequestDiagnostic("start", request, peerResponse{}, nil, 0)

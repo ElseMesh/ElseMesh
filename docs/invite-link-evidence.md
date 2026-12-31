@@ -1980,3 +1980,15 @@ construction, and scene insertion. Focused diagnostics, GLB-range,
 local-region, world-package, and production-build checks passed from the
 external build tree. A new live capture after browser deployment is still
 needed to identify the exact stalled install phase.
+
+After browser revision `2b5d43d4` was deployed, a repeated invite attempt
+failed at 16% with `spawn_unavailable` before startup work began. The browser
+report contained successful invite, manifest, and region requests but omitted
+the initial `presence.update`, because all presence traffic was excluded from
+its request history. The daemon also did not trace presence requests, so the
+server-side denial could not be correlated with the browser report. Source
+instrumentation now records only the one-time spawn-admission request as
+`presence.admit`, exports its safe failure code, and emits matching `worldd`
+start/completion traces with the same request ID. Routine presence heartbeats
+remain omitted, and the trace excludes spawn positions and credentials. This
+change has not yet been built, deployed, or captured in a fresh browser run.

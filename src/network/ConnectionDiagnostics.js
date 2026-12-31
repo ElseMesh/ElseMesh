@@ -6,7 +6,7 @@ const LOCAL_NETWORK_STATES = new Set( [ 'prompt', 'granted', 'denied', 'declined
 const PRIVATE_ROUTE_PROBE_STATES = new Set( [ 'not-attempted', 'started', 'verified', 'blocked', 'failed', 'skipped' ] );
 const FAILURE_REASONS = new Set( [
 	'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE',
-	'invite_auth_required', 'invite_invalid', 'INVITE_INVALID', 'visitor_identity_required', 'asset_not_selected', 'content_cache_not_authorized',
+	'invite_auth_required', 'invite_invalid', 'INVITE_INVALID', 'visitor_identity_required', 'spawn_unavailable', 'spawn_outside_radius', 'invalid_spawn_candidates', 'presence_full', 'asset_not_selected', 'content_cache_not_authorized',
 	'asset_not_in_manifest', 'invalid_asset_range', 'asset_unavailable', 'asset_offset_out_of_range', 'world_presence_required',
 	'KTX2_WORKER_FAILED', 'KTX2_WORKER_TIMEOUT', 'KTX2_DECODE_FAILED',
 	'dynamic_region_provider_unavailable', 'dynamic_region_response_not_object', 'dynamic_region_response_type_invalid',
@@ -21,7 +21,7 @@ const MAX_REQUEST_RECORDS = 128;
 const MAX_ACTIVE_OPERATIONS = 32;
 // Presence is a frequent heartbeat. Keeping every update in the bounded request
 // ring would evict the content requests needed to diagnose a stalled load.
-const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'invite.admit', 'portal.issue', 'portal.admit', 'visitor.challenge', 'peer-assets.asset.get' ] );
+const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'invite.admit', 'portal.issue', 'portal.admit', 'visitor.challenge', 'presence.admit', 'peer-assets.asset.get' ] );
 const WORK_STAGES = new Set( [ 'queued', 'fetching', 'preparing', 'installing', 'complete', 'failed' ] );
 
 function safeAssetID( value ) {
