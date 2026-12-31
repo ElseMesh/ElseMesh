@@ -1858,3 +1858,10 @@ current source. Its assertions confirm that an explicit retry restores the
 same bearer ticket in the fragment, retains the embedded ZeroTier locator, and
 preserves the public gateway fallback. This is source-level coverage; the
 phone's reported retry behavior still needs a live reproduction.
+
+At 2026-12-31 12:59 UTC, Pi3 reached the current Tailscale Funnel hostname
+through `wlan0` and its ordinary Wi-Fi gateway. `/healthz` returned 200, while
+unauthenticated manifest and syntactically valid asset requests returned 401.
+No invite or asset credential was used. This confirms public cross-network
+reachability and pre-admission denial from Pi3; it does not verify invite
+admission, browser loading, or rendered content.
