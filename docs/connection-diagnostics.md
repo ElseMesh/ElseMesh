@@ -14,9 +14,10 @@ the browser is fetching, preparing, or installing it, the current source/cache
 phase, elapsed and idle time, and safe failure categories. Progressive GLB
 loads identify the range or assembly phase. Scene installation further reports
 material-adapter preparation, GLB parsing, texture asset fetch/decode/GPU
-upload, geometry construction, and scene insertion. A phase is the most recent
-checkpoint, so an old `updatedAtMs` identifies where an asynchronous operation
-stopped making progress.
+upload, geometry construction, and scene insertion. Texture decoding separates
+KTX2 worker parsing from browser raster bitmap decoding and readback. A phase
+is the most recent checkpoint, so an old `updatedAtMs` identifies where an
+asynchronous operation stopped making progress.
 
 The report keeps the newest 96 startup-work events and 128 gateway-request
 events, plus at most 32 active operations. High-rate `presence.update`

@@ -74,7 +74,7 @@ try {
 		assets: new Map( [ [ 'asset', makeGLB( Buffer.from( [ 0 ] ) ) ] ] ),
 		onDiagnosticPhase: phase => diagnosticPhases.push( phase ),
 	} );
-	for ( const phase of [ 'package-material-adapters', 'package-glb-parse', 'package-gltf-build', 'gltf-texture-decode', 'gltf-texture-gpu-upload', 'gltf-texture-mipmap-build', 'gltf-geometry-build', 'package-gltf-clone', 'package-instance-traverse', 'package-instance-add' ] ) {
+	for ( const phase of [ 'package-material-adapters', 'package-glb-parse', 'package-gltf-build', 'gltf-texture-decode', 'gltf-custom-image-decode', 'gltf-custom-image-ready', 'gltf-texture-gpu-upload', 'gltf-texture-mipmap-build', 'gltf-geometry-build', 'package-gltf-clone', 'package-instance-traverse', 'package-instance-add' ] ) {
 		assert.ok( diagnosticPhases.includes( phase ), `world-package load reports ${ phase }` );
 	}
 	let material;

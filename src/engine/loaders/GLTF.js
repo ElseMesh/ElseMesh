@@ -279,9 +279,24 @@ function identities( n ) {
 // Decoded RGBA8 pixels (top row first) of an embedded image.
 export async function decodeImage( bytes, mimeType, options = undefined ) {
 
-	if ( mimeType === 'image/ktx2' ) return decodeKTX2( bytes, options );
-	if ( globalThis.__assetImage ) return globalThis.__assetImage( bytes, mimeType );
+	const reportPhase = phase => {
+		try { options?.onDiagnosticPhase?.( phase ); } catch { /* Diagnostics must not interrupt image decoding. */ }
+	};
+	if ( mimeType === 'image/ktx2' ) {
+		reportPhase( 'gltf-ktx2-transcode' );
+		const pixels = await decodeKTX2( bytes, options );
+		reportPhase( 'gltf-ktx2-ready' );
+		return pixels;
+	}
+	if ( globalThis.__assetImage ) {
+		reportPhase( 'gltf-custom-image-decode' );
+		const pixels = await globalThis.__assetImage( bytes, mimeType );
+		reportPhase( 'gltf-custom-image-ready' );
+		return pixels;
+	}
+	reportPhase( 'gltf-raster-bitmap' );
 	const bmp = await createImageBitmap( new Blob( [ bytes ], { type: mimeType } ), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } );
+	reportPhase( 'gltf-raster-readback' );
 	const cv = new OffscreenCanvas( bmp.width, bmp.height );
 	const ctx = cv.getContext( '2d', { willReadFrequently: true } );
 	ctx.drawImage( bmp, 0, 0 );
@@ -289,6 +304,7 @@ export async function decodeImage( bytes, mimeType, options = undefined ) {
 	const d = ctx.getImageData( 0, 0, width, height ).data;
 	// (read the size first: a closed ImageBitmap reports 0 x 0)
 	bmp.close && bmp.close();
+	reportPhase( 'gltf-raster-ready' );
 	return { data: new Uint8Array( d.buffer, d.byteOffset, d.byteLength ), width, height };
 
 }

@@ -16,6 +16,10 @@ let webGPUDecoder;
 let webGPUDecoderSupportsBC = false;
 let webGPUFallbackDecoder;
 
+function reportDiagnosticPhase( callback, phase ) {
+	try { callback?.( phase ); } catch { /* Diagnostics must not interrupt texture decoding. */ }
+}
+
 function createLoader() {
 	return new KTX2Loader()
 		.setTranscoderPath( BASIS_TRANSCODER_PATH )
@@ -52,7 +56,7 @@ export function canUploadBCTexture( width, height ) {
 	return width >= 4 && height >= 4 && width % 4 === 0 && height % 4 === 0;
 }
 
-export async function decodeKTX2( bytes, { forceRGBA = false } = {} ) {
+export async function decodeKTX2( bytes, { forceRGBA = false, onDiagnosticPhase = null } = {} ) {
 	if ( globalThis.__assetKTX2 ) return globalThis.__assetKTX2( bytes, { forceRGBA } );
 
 	const supportsBC = GPU.features.has( 'texture-compression-bc' ) && ! forceRGBA;
@@ -75,9 +79,11 @@ export async function decodeKTX2( bytes, { forceRGBA = false } = {} ) {
 		: null;
 	const start = data.byteOffset;
 	const input = data.buffer.slice( start, start + data.byteLength );
+	reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-parse' );
 	let texture = await new Promise( ( resolve, reject ) => {
 		webGPUDecoder.parse( input, resolve, reject );
 	} );
+	reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-ready' );
 	try {
 		const format = texture.format === RGBA_BPTC_Format
 			? ( texture.colorSpace === SRGBColorSpace ? 'bc7-rgba-unorm-srgb' : 'bc7-rgba-unorm' )
@@ -92,7 +98,9 @@ export async function decodeKTX2( bytes, { forceRGBA = false } = {} ) {
 				texture.dispose?.();
 				webGPUFallbackDecoder ||= createLoader().detectSupport( { isWebGPURenderer: true, hasFeature: () => false } );
 				const fallbackInput = data.buffer.slice( data.byteOffset, data.byteOffset + data.byteLength );
+				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-rgba-fallback' );
 				texture = await new Promise( ( resolve, reject ) => webGPUFallbackDecoder.parse( fallbackInput, resolve, reject ) );
+				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-fallback-ready' );
 
 			} else {
 

@@ -67,7 +67,9 @@ try {
 	const response = await fetch( '/test/fixtures/ktx2-checker.ktx2' );
 	if ( ! response.ok ) throw new Error( `fixture request failed: ${response.status}` );
 	const ktx2Bytes = new Uint8Array( await response.arrayBuffer() );
-	const image = await decodeKTX2( ktx2Bytes );
+	const decodePhases = [];
+	const image = await decodeKTX2( ktx2Bytes, { onDiagnosticPhase: phase => decodePhases.push( phase ) } );
+	if ( ! decodePhases.includes( 'gltf-ktx2-worker-parse' ) || ! decodePhases.includes( 'gltf-ktx2-worker-ready' ) ) throw new Error( 'KTX2 worker decode phases were not reported' );
 	if ( image.width !== 16 || image.height !== 16 ) throw new Error( `unexpected dimensions ${image.width}x${image.height}` );
 	const sourceLevelCount = new DataView( ktx2Bytes.buffer, ktx2Bytes.byteOffset, ktx2Bytes.byteLength ).getUint32( 40, true );
 	const rangeETag = `"sha256-${'0'.repeat( 64 )}"`;
