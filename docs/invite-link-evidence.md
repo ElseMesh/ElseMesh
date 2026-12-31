@@ -1865,3 +1865,10 @@ unauthenticated manifest and syntactically valid asset requests returned 401.
 No invite or asset credential was used. This confirms public cross-network
 reachability and pre-admission denial from Pi3; it does not verify invite
 admission, browser loading, or rendered content.
+
+At 2026-12-31 13:01 UTC, the Funnel hostname's resolved IPv4 addresses all
+used Pi3's `wlan0` route. A read-only egress check returned different public
+addresses from Pi3 and the worldd host. Together, these observations confirm
+that the preceding Pi3 requests used its separate ordinary-internet egress,
+not the shared ElseMesh ZeroTier route. The observed public addresses are not
+stored here.
