@@ -1928,3 +1928,9 @@ says permission prompts plus standard CORS headers govern LNA; the older
 `Access-Control-Allow-Private-Network` PNA header is not a requirement for new
 code. This reduces the likelihood that the missing legacy header explains the
 Flip7 failure, but does not verify Flip7's actual browser permission flow.
+
+At 2026-12-31 13:53 UTC, unauthenticated manifest and syntactically valid
+asset requests over Pi3's verified direct ZeroTier route both returned HTTP
+401. No invite or content capability was sent. This verifies that direct
+ZeroTier reachability does not bypass admission for those HTTP routes; it does
+not exercise invite redemption or browser loading.
