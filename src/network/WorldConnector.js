@@ -389,6 +389,10 @@ export class WorldConnector {
 		this.connectionDiagnostics.finishWork( operation, result );
 	}
 
+	setStartupPhase( phase ) {
+		this.connectionDiagnostics.setStartupPhase( phase );
+	}
+
 	recordLocalNetworkAccess( state ) {
 		this.connectionDiagnostics.recordLocalNetworkAccess( state );
 	}

@@ -885,6 +885,21 @@ try {
 	assert.deepEqual( ( await rangeDiskReloadedConnector.getAssetRanges( rangeDiskAssetID, multiRanges, { etag: rangeRequest.etag, totalLength: bytes.byteLength } ) ).map( range => range.bytes ), multiRangeResult.map( range => range.bytes ) );
 	assert.equal( rangeFetches, multiRangeFetchesBefore + 1, 'multipart level ranges are independently reused from OPFS after connector restart' );
 	rangeDiskReloadedConnector.close();
+	const cacheSizingEvents = [];
+	const cacheSizingConnector = new LocalRegionConnector( {
+		localProvider: 'http://127.0.0.1:41001', localMap: 'Region One',
+		ownerConnector: {
+			startStartupAsset: ( assetId, expectedBytes ) => { cacheSizingEvents.push( { type: 'start', assetId, expectedBytes } ); return 1; },
+			updateStartupAsset: ( id, stage, details ) => cacheSizingEvents.push( { type: 'update', id, stage, ...details } ),
+			finishStartupAsset: ( id, result ) => cacheSizingEvents.push( { type: 'finish', id, ...result } ),
+		},
+	} );
+	cacheSizingConnector.manifest = { assets: [ { id: rangeAssetID, kind: 'binary', priority: 'visible', bytes: bytes.byteLength } ], objects: [], components: [] };
+	cacheSizingConnector.diskCache = { cachedByteLength: () => new Promise( () => {} ) };
+	void cacheSizingConnector.preload( { assetIDs: new Set( [ rangeAssetID ] ), concurrency: 1 } );
+	await Promise.resolve();
+	assert.deepEqual( cacheSizingEvents.at( -1 ), { type: 'update', id: 1, stage: 'preparing', phase: 'asset-cache-sizing' }, 'a stalled disk-cache size lookup remains visible as active asset work' );
+	cacheSizingConnector.close();
 	console.log( 'local region connector tests passed' );
 } finally {
 	globalThis.fetch = originalFetch;

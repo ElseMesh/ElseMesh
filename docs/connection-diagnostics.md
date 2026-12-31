@@ -3,6 +3,14 @@
 Invite clients have a **Download diagnostics** button on the loading screen. It
 exports the current loader stage and detail count, route and transport outcome,
 bounded startup-asset history, and recent or still-pending gateway requests.
+The report also names the current startup phase (`manifest`, `admission`,
+`region-selection`, `asset-selection`, `asset-preload`, package/component
+installation, coarse coverage, or world activation), with elapsed and idle
+time. Each asset becomes visible in startup work before its browser cache-size
+lookup, so a stalled memory or disk-cache check is distinguishable from a
+provider request or later preparation/install phase. The active asset hash,
+expected size, current phase, and idle time remain available while the request
+is pending.
 It also keeps the most recent 48 loader stage/detail updates, time since the
 last update, stage age, page visibility, maximum visible animation-frame gap,
 and Long Task Timing count/maximum duration when the browser supports it.

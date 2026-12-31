@@ -290,6 +290,10 @@ export class LocalRegionConnector {
 		return this.connectionDiagnosticsProvider?.() || null;
 	}
 
+	setStartupPhase( phase ) {
+		this.ownerConnector?.setStartupPhase?.( phase );
+	}
+
 	setContentCapability( capability, expiresAtSeconds = 0 ) {
 		requireValue( this.presenceEnabled && typeof capability === 'string' && /^[a-f0-9]{64}$/.test( capability ), 'World content capability is invalid' );
 		this.contentCapability = capability;
@@ -1573,12 +1577,19 @@ export class LocalRegionConnector {
 			return originalOrder.get( a ) - originalOrder.get( b );
 		} );
 		const loaded = new Map();
+		const startupWorkByAsset = new Map();
+		const workForAsset = assetId => {
+			if ( startupWorkByAsset.has( assetId ) ) return startupWorkByAsset.get( assetId );
+			const expectedBytes = this.manifest.assets.find( asset => asset.id === assetId )?.bytes ?? null;
+			const work = this.ownerConnector?.startStartupAsset?.( assetId, expectedBytes ) ?? null;
+			startupWorkByAsset.set( assetId, work );
+			return work;
+		};
 		const prepareAsset = async assetId => {
 			const kind = assetKinds.get( assetId );
 			const isGLB = kind === 'glb' || kind === 'model/gltf-binary';
 			const retryKey = this.#assetRetryKey( assetId );
-			const expectedBytes = this.manifest.assets.find( asset => asset.id === assetId )?.bytes ?? null;
-			const diagnosticWork = this.ownerConnector?.startStartupAsset?.( assetId, expectedBytes ) ?? null;
+			const diagnosticWork = workForAsset( assetId );
 			try {
 				const progressive = this.collisionAssetIDs.has( assetId ) || ! isGLB ? null : await fetchGLBWithCoarseKTX2( this, assetId, {
 					signal,
@@ -1591,6 +1602,7 @@ export class LocalRegionConnector {
 				return { assetId, bytes, progressive, diagnosticWork };
 			} catch ( error ) {
 				this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: false, error } );
+				startupWorkByAsset.delete( assetId );
 				if ( error?.status === 403 ) {
 					const previous = this.forbiddenAssetRetry.get( retryKey );
 					const delayMs = Math.min( REGION_ASSET_FORBIDDEN_RETRY_MAX_MS,
@@ -1612,8 +1624,10 @@ export class LocalRegionConnector {
 				if ( retain ) loaded.set( assetId, bytes );
 				if ( this.regionDiagnostics && onAsset ) console.info( 'ElseMesh local-region installed:', JSON.stringify( { assetId, bytes: bytes.byteLength, elapsedMs: Math.round( performance.now() - installStartedAt ) } ) );
 				this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: true, bytes: bytes.byteLength } );
+				startupWorkByAsset.delete( assetId );
 			} catch ( error ) {
 				this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: false, error, bytes: bytes.byteLength } );
+				startupWorkByAsset.delete( assetId );
 				if ( this.regionDiagnostics ) {
 					const log = error?.name === 'AbortError' ? console.debug : console.error;
 					log( error?.name === 'AbortError' ? 'ElseMesh local-region install cancelled:' : 'ElseMesh local-region install failed:', JSON.stringify( { assetId, bytes: bytes.byteLength, elapsedMs: Math.round( performance.now() - installStartedAt ), error: error?.stack || String( error ) } ) );
@@ -1628,8 +1642,18 @@ export class LocalRegionConnector {
 			abortIfNeeded( signal );
 			const candidates = selected.slice( offset, offset + concurrency );
 			const sizes = await Promise.all( candidates.map( async assetId => {
-				const resident = this.assets.get( assetId );
-				return resident?.byteLength ?? await this.diskCache?.cachedByteLength( assetId ) ?? null;
+				const diagnosticWork = workForAsset( assetId );
+				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: 'asset-cache-sizing' } );
+				try {
+					const resident = this.assets.get( assetId );
+					const size = resident?.byteLength ?? await this.diskCache?.cachedByteLength( assetId ) ?? null;
+					this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'preparing', { phase: resident ? 'memory-cache-sized' : size === null ? 'asset-cache-miss' : 'disk-cache-sized' } );
+					return size;
+				} catch ( error ) {
+					this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: false, error } );
+					startupWorkByAsset.delete( assetId );
+					throw error;
+				}
 			} ) );
 			let batchBytes = 0;
 			let batchLength = 0;

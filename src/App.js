@@ -923,6 +923,8 @@ export class App {
 	async initHostedPackageWorld( progress ) {
 
 		const engine = this.engine;
+		const diagnosticsConnector = this.worldConnector;
+		diagnosticsConnector?.setStartupPhase?.( 'manifest' );
 		this.frameWorkMeter = new FrameWorkMeter();
 		const { scene, camera } = engine;
 		const manifestResult = await this.worldManifestPromise;
@@ -1006,6 +1008,7 @@ export class App {
 		await progress( 0.18, 'Connecting to ThruHold…', undefined, 'world' );
 		const connector = this.worldConnector;
 		G.seaLevel.value = worldSeaLevel( connector.manifest.rules ) ?? 0;
+		connector.setStartupPhase?.( 'admission' );
 		const entrySelection = await chooseWorldAdmission( connector.manifest );
 		const entryAppearance = selectedWorldAppearance( entrySelection, connector.manifest );
 		const spawn = worldEntryPointPose( entrySelection ) || worldSpawnPose( connector.manifest );
@@ -1031,11 +1034,13 @@ export class App {
 			}
 		}
 		if ( connector.dynamicRegions ) {
+			connector.setStartupPhase?.( 'region-selection' );
 			await connector.ensureCellsForView?.( this.player.position, this.player.position );
 			await connector.ensureCellsForCamera?.( this.camera, { maxViewDistanceMeters: localRegionStartupDistanceMeters( connector ) } );
 		}
 
 		await progress( 0.34, 'Loading visible world assets…', 0.58, 'world' );
+		connector.setStartupPhase?.( 'asset-selection' );
 		const selectedObjects = connector.dynamicRegions
 			? selectLocalRegionStartupObjects( connector, connector.manifest, this.camera, spawn )
 			: selectWorldObjectsForView( connector.manifest, this.camera, { nearbyDistance: 0, maxPriority: 'background', maxDistance: 500 } );
@@ -1093,6 +1098,7 @@ export class App {
 				objectIDs.add( object.id );
 				objectIDsByAsset.set( object.assetId, objectIDs );
 			}
+			connector.setStartupPhase?.( 'asset-preload' );
 			await connector.preload( {
 				through: 'background', assetIDs, position: spawn.position, concurrency: 1, retainAssets: false, retainAssetIDs,
 				viewPriorityByAsset: initialViewPriorityByAsset,
@@ -1110,13 +1116,17 @@ export class App {
 				},
 			} );
 		} else {
+			connector.setStartupPhase?.( 'asset-preload' );
 			const assets = await connector.preload( { through: 'background', assetIDs, concurrency: 2, viewPriorityByAsset: initialViewPriorityByAsset } );
+			connector.setStartupPhase?.( 'package-install' );
 			this.linkedWorldRoot = await loadWorldPackage( connector, { assets, objectIDs: initialObjectIDs } );
 			this.linkedWorldRoot.userData.worldPackage.coarseCoverageReady = false;
 		}
 		registerWorldPackageCollisions( this.linkedWorldRoot, this.hostedColliders );
+		connector.setStartupPhase?.( 'world-component-install' );
 		await this.installWorldComponents( this.linkedWorldRoot, connector, initialComponentIDs );
 		await progress( 0.58, 'Loading visible base models…', 0.82, 'world' );
+		connector.setStartupPhase?.( 'coarse-coverage' );
 		await this.waitForWorldCoarseCoverage( connector, this.linkedWorldRoot, true );
 		registerWorldPackageCollisions( this.linkedWorldRoot, this.hostedColliders );
 		this.player.hostedCollisionGuard = typeof connector.isCollisionPathReady === 'function'
@@ -1141,6 +1151,7 @@ export class App {
 			if ( connector.localOnly && ! this.player.hostedCollisionGuard?.( this.player.position, this.player.position ) ) throw new Error( 'Collision coverage for the world-authored spawn is incomplete; entry is blocked' );
 		}
 		this.activateHostedWorld( this.linkedWorldRoot, connector, admissionSession );
+		connector.setStartupPhase?.( 'world-activation' );
 		this.streamWorldRemainder( connector, this.linkedWorldRoot );
 		this.portalPreviousPosition = camera.position.clone();
 		this.freeCam = this.qs.has( 'fly' );
@@ -1169,6 +1180,7 @@ export class App {
 		GPU.submit();
 		await GPU.pipelinesReady();
 		await GPU.queue.onSubmittedWorkDone();
+		connector.setStartupPhase?.( 'ready' );
 		await progress( 0.96, 'Ready to explore…', undefined, 'warmup' );
 		return this;
 

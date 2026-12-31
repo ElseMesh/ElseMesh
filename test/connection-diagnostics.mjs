@@ -21,7 +21,7 @@ diagnostics.recordPrivateRouteProbe( 'gateway.example' );
 diagnostics.recordTransfer( 'raw-url', 9999 );
 
 const snapshot = diagnostics.snapshot();
-assert.equal( snapshot.protocol, 'elsemesh.connection-diagnostics/4' );
+assert.equal( snapshot.protocol, 'elsemesh.connection-diagnostics/5' );
 assert.equal( snapshot.selected.route, 'private-zerotier' );
 assert.equal( snapshot.selected.transport, 'webrtc' );
 assert.equal( snapshot.selected.gatewayDataPolicy, 'world-data' );
@@ -58,6 +58,10 @@ const trackedRequest = diagnostics.startRequest( { requestId, type: 'asset.get',
 diagnostics.finishRequest( trackedRequest, { response: { type: 'asset.chunk', chunk: 'YWJj' } } );
 const pendingRequest = diagnostics.startRequest( { requestId: '4f0531e8-c5ac-4f85-87bf-544e912563d4', type: 'region.get' } );
 const activeState = diagnostics.snapshot();
+diagnostics.setStartupPhase( 'asset-preload' );
+const preloadStallState = diagnostics.snapshot();
+assert.equal( preloadStallState.startupPhase.name, 'asset-preload', 'the report identifies the startup stage awaiting completion' );
+assert.equal( preloadStallState.startupPhase.idleMs, 0, 'startup phase idle time starts at its latest checkpoint' );
 const finishedRequest = activeState.requests.history.find( request => request.requestId === requestId && request.type === 'request-finished' );
 assert.equal( finishedRequest.requestId, requestId, 'the browser report carries the same request ID that worldd logs' );
 assert.equal( finishedRequest.responseBytes, 3, 'completed request byte counts are included' );

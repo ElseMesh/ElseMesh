@@ -23,6 +23,10 @@ const MAX_ACTIVE_OPERATIONS = 32;
 // ring would evict the content requests needed to diagnose a stalled load.
 const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'invite.admit', 'portal.issue', 'portal.admit', 'visitor.challenge', 'presence.admit', 'peer-assets.asset.get' ] );
 const WORK_STAGES = new Set( [ 'queued', 'fetching', 'preparing', 'installing', 'complete', 'failed' ] );
+const STARTUP_PHASES = new Set( [
+	'connecting', 'admission', 'manifest', 'region-selection', 'asset-selection', 'asset-preload',
+	'package-install', 'world-component-install', 'coarse-coverage', 'world-activation', 'ready', 'failed',
+] );
 
 function safeAssetID( value ) {
 	return typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test( value ) ? value : null;
@@ -65,6 +69,7 @@ export class ConnectionDiagnostics {
 		this.workHistory = [];
 		this.pendingRequests = new Map();
 		this.requestHistory = [];
+		this.startupPhase = { name: 'connecting', startedAtMs: 0, updatedAtMs: 0 };
 	}
 
 	#event( event ) {
@@ -183,6 +188,17 @@ export class ConnectionDiagnostics {
 		} );
 	}
 
+	setStartupPhase( name ) {
+		if ( ! STARTUP_PHASES.has( name ) ) return;
+		const now = Math.round( Math.max( 0, performance.now() - this.startedAt ) );
+		if ( this.startupPhase?.name === name ) {
+			this.startupPhase.updatedAtMs = now;
+			return;
+		}
+		this.startupPhase = { name, startedAtMs: now, updatedAtMs: now };
+		this.#event( { type: 'startup-phase', phase: name } );
+	}
+
 	#recordWork( record ) {
 		this.workHistory.push( { atMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ), ...record } );
 		if ( this.workHistory.length > MAX_WORK_RECORDS ) this.workHistory.splice( 0, this.workHistory.length - MAX_WORK_RECORDS );
@@ -226,8 +242,13 @@ export class ConnectionDiagnostics {
 
 	snapshot() {
 		return {
-			protocol: 'elsemesh.connection-diagnostics/4',
+			protocol: 'elsemesh.connection-diagnostics/5',
 			elapsedMs: Math.round( Math.max( 0, performance.now() - this.startedAt ) ),
+			startupPhase: {
+				...this.startupPhase,
+				elapsedMs: Math.max( 0, Math.round( performance.now() - this.startedAt ) - this.startupPhase.startedAtMs ),
+				idleMs: Math.max( 0, Math.round( performance.now() - this.startedAt ) - this.startupPhase.updatedAtMs ),
+			},
 			selected: this.selectedRoute ? {
 				route: this.selectedRoute,
 				transport: this.transport,
