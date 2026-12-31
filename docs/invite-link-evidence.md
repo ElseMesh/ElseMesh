@@ -1878,3 +1878,10 @@ the current compact ticket, no-expiry-by-default, ZeroTier-first, public
 fallback, and accountd design. `npm run test:roadmap-progress` passed and
 reported valid percentages for both roadmap TODO entries. This checks roadmap
 formatting, not invite runtime behavior.
+
+At 2026-12-31 13:13 UTC, six focused `worldd` Go tests passed from the
+external build tree after syncing the committed source. Coverage included
+denial of content before invite admission, HTTP manifest/asset capability
+checks, non-expiring invite validity until revoke/link, explicit ticket expiry,
+and linked-identity reuse. These tests verify source behavior, not an admitted
+browser session over the public or ZeroTier routes.
