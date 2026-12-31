@@ -1934,3 +1934,10 @@ asset requests over Pi3's verified direct ZeroTier route both returned HTTP
 401. No invite or content capability was sent. This verifies that direct
 ZeroTier reachability does not bypass admission for those HTTP routes; it does
 not exercise invite redemption or browser loading.
+
+At 2026-12-31 13:56 UTC, Pi3's ordinary internet route queried the resolver
+for the active invite world's exact WorldID and received HTTP 200. The JSON
+contained only `worldId` and one `providers` entry; the returned WorldID
+matched, and no manifest or asset field was present. The provider record was
+discarded after checking the response shape. This verifies current exact-ID
+route discovery, not browser-side signature validation or resolver failover.
