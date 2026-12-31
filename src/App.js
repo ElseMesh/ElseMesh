@@ -325,6 +325,14 @@ export class App {
 
 	}
 
+	updateConnectionDiagnosticsProvider() {
+		const connector = this.worldConnector;
+		const report = connector?.getConnectionDiagnostics?.();
+		globalThis.__ui?.setConnectionDiagnosticsProvider?.( report
+			? () => this.worldConnector?.getConnectionDiagnostics?.() || null
+			: null );
+	}
+
 	async init( onProgress = () => {} ) {
 
 		const qs = this.qs;
@@ -352,6 +360,7 @@ export class App {
 				visitorCacheUploadEnabled: this.settings.shareWorldAssets,
 				requestLocalNetworkAccess: globalThis.__ui?.requestLocalNetworkAccess?.bind( globalThis.__ui ),
 			} );
+			this.updateConnectionDiagnosticsProvider();
 			if ( this.worldConnector.inviteTicket && this.accountClient?.signedIn ) {
 				this.worldConnector.accountSessionToken = this.accountClient.sessionToken;
 				this.worldConnector.inviteIdentityBindingPending = true;
@@ -382,6 +391,7 @@ export class App {
 					try {
 						const dynamicManifest = await connector.getManifest();
 						this.worldConnector = connector;
+						this.updateConnectionDiagnosticsProvider();
 						return { manifest: dynamicManifest };
 					} catch ( error ) {
 						connector.close();
@@ -1138,6 +1148,7 @@ export class App {
 		this.worldStreamState = new Map();
 		this.worldBackgroundLoads = new Map();
 		this.worldConnector = connector;
+		this.updateConnectionDiagnosticsProvider();
 		this.remoteWorldActive = true;
 		this.remoteWorlds.set( connector.worldId, { connector, root: this.linkedWorldRoot } );
 		if ( connector.presenceEnabled ) {
@@ -2475,6 +2486,7 @@ export class App {
 		registerWorldPackageCollisions( destinationRoot, this.hostedColliders );
 		this.scene.add( destinationRoot );
 		this.worldConnector = destinationConnector;
+		this.updateConnectionDiagnosticsProvider();
 		this.player.setWorldRules( destinationConnector.manifest.rules, movementProfileSelection( destinationConnector.manifest, avatarProfileId( arrivalAppearance ) ) );
 		G.seaLevel.value = worldSeaLevel( destinationConnector.manifest.rules ) ?? 0;
 		this.player.setHostedWorldPose( arrival.position, arrival.yaw, arrival.pitch );

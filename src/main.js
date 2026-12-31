@@ -129,11 +129,6 @@ const app = new App( {
 } );
 app.hud = ui;
 window.__ui = ui;
-// Keep load diagnostics available even if a retry or portal navigation no
-// longer has the original invite link in its URL. The report is redacted and
-// the active connector decides whether a report is available.
-ui.setConnectionDiagnosticsProvider( () => app.worldConnector?.getConnectionDiagnostics?.() || null );
-
 function reportConnection() {
 	if ( ! globalThis.crypto?.randomUUID || ! navigator.sendBeacon ) return;
 	const querySettings = {};
