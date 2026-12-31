@@ -1872,3 +1872,9 @@ addresses from Pi3 and the worldd host. Together, these observations confirm
 that the preceding Pi3 requests used its separate ordinary-internet egress,
 not the shared ElseMesh ZeroTier route. The observed public addresses are not
 stored here.
+
+On 2026-12-31, `PROJECT-DIRECTION.md`'s invitation section was aligned with
+the current compact ticket, no-expiry-by-default, ZeroTier-first, public
+fallback, and accountd design. `npm run test:roadmap-progress` passed and
+reported valid percentages for both roadmap TODO entries. This checks roadmap
+formatting, not invite runtime behavior.
