@@ -2322,3 +2322,12 @@ GitHub Pages deployment `53055861988` succeeded for commit `afb2f115`; a
 read-only fetch confirmed the matching commit tag, visible report button, and
 deployed report helper. This guards the early-loader export path; the live
 Flip7 stall still needs a fresh downloaded report for request correlation.
+
+At 2026-12-31 23:34 UTC, there were still no friend-invite worldd request
+traces newer than 17:16 UTC. The accepted-packet counter on the host's dynamic
+libzt UDP firewall rule had advanced by one packet since the earlier check;
+that aggregate counter cannot attribute packets to Flip7. Flip7's configured
+SSH route to `192.168.192.7:8022` failed its network handshake, and the
+configured USB ADB serial was absent. No device browser was opened and no
+invite was used. Current device-side route and browser diagnostics therefore
+remain unavailable until Flip7 is reachable or its user supplies a report.
