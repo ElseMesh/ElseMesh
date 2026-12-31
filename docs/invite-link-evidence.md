@@ -1961,3 +1961,22 @@ ZeroTier network was also active, but the direct worldd destination selected
 the ElseMesh route. The new player-1 invite embeds that direct locator; the
 previous unclaimed player-1 ticket was replaced. The phone has not yet opened
 the new link, so this is route evidence only, not an invite or scene-load test.
+
+At about 2026-12-31 14:29 UTC, Chrome on Flip7 opened the fresh player-1 invite
+on a scrcpy virtual display. The client selected the private ZeroTier route,
+WebSocket transport, and `world-data` policy. `worldd` traces show successful
+invite admission and manifest responses, followed by completed dynamic-region
+responses with HTTP 200, 206, and 204. The browser report showed 16 of 123
+startup assets complete, one active work item in `installing`, no pending
+gateway requests, a visible page, a maximum visible frame gap of 143 ms, and a
+single 136 ms long task. The item had not updated for about 74 seconds. This
+locates the stall after the region requests, in browser-side asset/scene
+installation; it does not identify the exact awaited operation. The report's
+128-entry request history contained only frequent `presence.update` heartbeats,
+which had evicted the content request records. Revision `2a33a5f6` omits those
+heartbeats from detailed history and adds install checkpoints for material
+adapter preparation, GLB parse/build, texture fetch/decode/GPU upload, geometry
+construction, and scene insertion. Focused diagnostics, GLB-range,
+local-region, world-package, and production-build checks passed from the
+external build tree. A new live capture after browser deployment is still
+needed to identify the exact stalled install phase.
