@@ -1852,3 +1852,9 @@ requests afterward. This means there is no server request to correlate yet;
 it does not rule out a browser connection failure before the first application
 request. A new invite attempt and its downloaded browser report are still
 needed to locate the failure.
+
+At 2026-12-31 12:55 UTC, `node test/world-launcher.mjs` passed against the
+current source. Its assertions confirm that an explicit retry restores the
+same bearer ticket in the fragment, retains the embedded ZeroTier locator, and
+preserves the public gateway fallback. This is source-level coverage; the
+phone's reported retry behavior still needs a live reproduction.
