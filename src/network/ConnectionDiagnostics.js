@@ -18,7 +18,9 @@ const MAX_ROUTE_ATTEMPTS = 16;
 const MAX_WORK_RECORDS = 96;
 const MAX_REQUEST_RECORDS = 128;
 const MAX_ACTIVE_OPERATIONS = 32;
-const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'invite.admit', 'presence.update', 'portal.issue', 'portal.admit', 'visitor.challenge', 'peer-assets.asset.get' ] );
+// Presence is a frequent heartbeat. Keeping every update in the bounded request
+// ring would evict the content requests needed to diagnose a stalled load.
+const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'invite.admit', 'portal.issue', 'portal.admit', 'visitor.challenge', 'peer-assets.asset.get' ] );
 const WORK_STAGES = new Set( [ 'queued', 'fetching', 'preparing', 'installing', 'complete', 'failed' ] );
 
 function safeAssetID( value ) {

@@ -1607,8 +1607,8 @@ export class LocalRegionConnector {
 			const retain = retainAssets || retainAssetIDs.has( assetId );
 			const installStartedAt = performance.now();
 			try {
-				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'installing', { bytes: bytes.byteLength } );
-				if ( onAsset ) await onAsset( assetId, bytes, progressive );
+				this.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'installing', { phase: 'scene-install', bytes: bytes.byteLength } );
+				if ( onAsset ) await onAsset( assetId, bytes, progressive, diagnosticWork );
 				if ( retain ) loaded.set( assetId, bytes );
 				if ( this.regionDiagnostics && onAsset ) console.info( 'ElseMesh local-region installed:', JSON.stringify( { assetId, bytes: bytes.byteLength, elapsedMs: Math.round( performance.now() - installStartedAt ) } ) );
 				this.ownerConnector?.finishStartupAsset?.( diagnosticWork, { success: true, bytes: bytes.byteLength } );

@@ -1096,11 +1096,16 @@ export class App {
 				through: 'background', assetIDs, position: spawn.position, concurrency: 1, retainAssets: false, retainAssetIDs,
 				viewPriorityByAsset: initialViewPriorityByAsset,
 				onProgress: ( done, total ) => globalThis.__ui?.setLoadingDetail( done, total ),
-				onAsset: async ( assetId, bytes, progressive ) => {
+				onAsset: async ( assetId, bytes, progressive, diagnosticWork ) => {
+					const onDiagnosticPhase = phase => connector.ownerConnector?.updateStartupAsset?.( diagnosticWork, 'installing', { phase } );
+					onDiagnosticPhase( 'world-package-install' );
 					const progressiveTextures = progressive?.textures ? { textures: progressive.textures } : null;
-					if ( progressiveTextures ) setWorldPackageProgressiveAsset( this.linkedWorldRoot, assetId, progressiveTextures );
+					if ( progressiveTextures ) {
+						onDiagnosticPhase( 'progressive-texture-register' );
+						setWorldPackageProgressiveAsset( this.linkedWorldRoot, assetId, progressiveTextures );
+					}
 					const objectIDs = objectIDsByAsset.get( assetId );
-					if ( objectIDs ) await appendWorldPackageAssets( connector, this.linkedWorldRoot, new Map( [ [ assetId, bytes ] ] ), { objectIDs, progressiveAsset: progressiveTextures } );
+					if ( objectIDs ) await appendWorldPackageAssets( connector, this.linkedWorldRoot, new Map( [ [ assetId, bytes ] ] ), { objectIDs, progressiveAsset: progressiveTextures, onDiagnosticPhase } );
 				},
 			} );
 		} else {

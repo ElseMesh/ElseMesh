@@ -37,6 +37,16 @@ assert.ok( admissionDiagnostic, 'invite admission request is included in client 
 assert.equal( admissionDiagnostic.reason, 'INVITE_INVALID', 'invite admission failure keeps its safe category' );
 assert.equal( snapshot.events[ 1 ].reason, 'request-failed' );
 
+const heartbeatBounded = new ConnectionDiagnostics();
+for ( let index = 0; index < 256; index ++ ) {
+	const heartbeatRequest = heartbeatBounded.startRequest( { requestId: `presence-${ index }`, type: 'presence.update' } );
+	assert.equal( heartbeatRequest, null, 'high-rate presence updates do not enter the bounded request history' );
+	heartbeatBounded.finishRequest( heartbeatRequest, { response: { type: 'presence' } } );
+}
+const contentRequest = heartbeatBounded.startRequest( { requestId: 'content-after-heartbeats', type: 'region.get', assetId: `sha256:${'b'.repeat( 64 )}`, workId: 7 } );
+heartbeatBounded.finishRequest( contentRequest, { response: { type: 'region.response', regionBody: 'YWJj' } } );
+assert.ok( heartbeatBounded.snapshot().requests.history.some( request => request.requestType === 'region.get' && request.requestId === 'content-after-heartbeats' ), 'content request correlation survives sustained presence heartbeats' );
+
 const assetID = `sha256:${'a'.repeat( 64 )}`;
 const work = diagnostics.startWork( { kind: 'startup-asset', assetId: assetID, stage: 'fetching', expectedBytes: 4096 } );
 diagnostics.updateWork( work, 'preparing', { phase: 'progressive-assembly' } );

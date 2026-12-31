@@ -69,7 +69,14 @@ try {
 		worldId: 'elsemesh:emissive-texture-test',
 		manifest: { portals: [], assets: [], objects: [ { id: 'fixture', kind: 'asset-instance', assetId: 'asset', transform: { position: [ 0, 0, 0 ] }, scale: [ 1, 1, 1 ] } ] },
 	};
-	root = await loadWorldPackage( connector, { assets: new Map( [ [ 'asset', makeGLB( Buffer.from( [ 0 ] ) ) ] ] ) } );
+	const diagnosticPhases = [];
+	root = await loadWorldPackage( connector, {
+		assets: new Map( [ [ 'asset', makeGLB( Buffer.from( [ 0 ] ) ) ] ] ),
+		onDiagnosticPhase: phase => diagnosticPhases.push( phase ),
+	} );
+	for ( const phase of [ 'package-material-adapters', 'package-glb-parse', 'package-gltf-build', 'gltf-texture-decode', 'gltf-texture-gpu-upload', 'gltf-texture-mipmap-build', 'gltf-geometry-build', 'package-gltf-clone', 'package-instance-traverse', 'package-instance-add' ] ) {
+		assert.ok( diagnosticPhases.includes( phase ), `world-package load reports ${ phase }` );
+	}
 	let material;
 	root.traverse( node => { if ( node.isMesh ) material = node.material; } );
 	const instance = root.children[ 0 ];

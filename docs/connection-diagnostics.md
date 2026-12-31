@@ -12,10 +12,17 @@ which JavaScript task caused a long task.
 For startup assets it records the content hash, byte size when known, whether
 the browser is fetching, preparing, or installing it, the current source/cache
 phase, elapsed and idle time, and safe failure categories. Progressive GLB
-loads identify the range or assembly phase.
+loads identify the range or assembly phase. Scene installation further reports
+material-adapter preparation, GLB parsing, texture asset fetch/decode/GPU
+upload, geometry construction, and scene insertion. A phase is the most recent
+checkpoint, so an old `updatedAtMs` identifies where an asynchronous operation
+stopped making progress.
 
 The report keeps the newest 96 startup-work events and 128 gateway-request
-events, plus at most 32 active operations. It records no invite ticket,
+events, plus at most 32 active operations. High-rate `presence.update`
+heartbeats are omitted from the bounded request history so they cannot evict
+asset and region request correlations during a long load. Their transport
+bytes remain in transfer totals. It records no invite ticket,
 content capability, account token, provider URL, region path, or raw exception
 text. Asset SHA-256 IDs and request IDs are included so a world operator can
 match browser activity with `worldd` logs.

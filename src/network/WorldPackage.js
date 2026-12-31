@@ -46,6 +46,11 @@ const PORTAL_FRAME_STYLES = Object.freeze( {
 } );
 const TEXTURE_LOD_RETRY_MS = 5000;
 
+function reportDiagnosticPhase( callback, phase ) {
+	if ( typeof callback !== 'function' ) return;
+	try { callback( phase ); } catch { /* Diagnostics must not interrupt world loading. */ }
+}
+
 export function createWorldPackageRoot( connector, { materialContext = null, progressiveAssets = null } = {} ) {
 	if ( ! connector?.manifest ) throw new Error( 'A world package root requires a verified world manifest' );
 	const root = new Group();
@@ -55,13 +60,13 @@ export function createWorldPackageRoot( connector, { materialContext = null, pro
 
 }
 
-export async function loadWorldPackage( connector, { signal, assets: preloadedAssets, objectIDs, materialContext, progressiveAssets } = {} ) {
+export async function loadWorldPackage( connector, { signal, assets: preloadedAssets, objectIDs, materialContext, progressiveAssets, onDiagnosticPhase = null } = {} ) {
 
 	if ( ! connector.manifest ) throw new Error( 'Load and verify a world manifest first' );
 	const assets = preloadedAssets || await connector.preload();
 	const root = createWorldPackageRoot( connector, { materialContext, progressiveAssets } );
 	try {
-		await appendWorldPackageAssets( connector, root, assets, { signal, objectIDs } );
+		await appendWorldPackageAssets( connector, root, assets, { signal, objectIDs, onDiagnosticPhase } );
 		return root;
 	} catch ( error ) {
 		disposeWorldPackage( root );
@@ -70,7 +75,7 @@ export async function loadWorldPackage( connector, { signal, assets: preloadedAs
 
 }
 
-export async function appendWorldPackageAssets( connector, root, assets, { signal, objectIDs, progressiveAsset = null } = {} ) {
+export async function appendWorldPackageAssets( connector, root, assets, { signal, objectIDs, progressiveAsset = null, onDiagnosticPhase = null } = {} ) {
 
 	const state = root.userData.worldPackage || ( root.userData.worldPackage = { parsed: new Map(), loadedObjects: new Set(), textureAssets: new Map() } );
 	state.textureAssets ||= new Map();
@@ -82,7 +87,9 @@ export async function appendWorldPackageAssets( connector, root, assets, { signa
 	state.progressiveTextureJobs ||= new Map();
 	state.objectsByAsset ||= new Map();
 	state.progressiveController ||= new AbortController();
-	await prepareWorldPackageMaterialAdapters( connector, root, signal, objectIDs );
+	reportDiagnosticPhase( onDiagnosticPhase, 'package-material-adapters' );
+	await prepareWorldPackageMaterialAdapters( connector, root, signal, objectIDs, onDiagnosticPhase );
+	reportDiagnosticPhase( onDiagnosticPhase, 'package-portal-frames' );
 	if ( ! state.portalFramesBuilt ) {
 		addPortalFrames( root, connector.manifest.portals || [] );
 		state.portalFramesBuilt = true;
@@ -114,11 +121,16 @@ export async function appendWorldPackageAssets( connector, root, assets, { signa
 		if ( progressiveAsset ) setWorldPackageProgressiveAsset( root, object.assetId, progressiveAsset );
 		let gltf = state.parsed.get( object.assetId );
 		if ( ! gltf ) {
-			gltf = await buildGLTF( parseGLB( bytes ), state, signal, object.assetId );
+			reportDiagnosticPhase( onDiagnosticPhase, 'package-glb-parse' );
+			const parsedGLB = parseGLB( bytes );
+			reportDiagnosticPhase( onDiagnosticPhase, 'package-gltf-build' );
+			gltf = await buildGLTF( parsedGLB, state, signal, object.assetId, null, {}, object.assetId, onDiagnosticPhase );
 			state.parsed.set( object.assetId, gltf );
 		}
+		reportDiagnosticPhase( onDiagnosticPhase, 'package-gltf-clone' );
 		const instance = cloneScene( gltf );
 		prepareWorldPackageShadowFlags( instance );
+		reportDiagnosticPhase( onDiagnosticPhase, 'package-instance-traverse' );
 		instance.traverse( object => { if ( object.userData.elsemeshPunctualLight ) state.lightNodes.add( object ); } );
 		instance.name = object.label || object.id;
 		instance.userData.worldObjectId = object.id;
@@ -129,6 +141,7 @@ export async function appendWorldPackageAssets( connector, root, assets, { signa
 		if ( t.rotation ) instance.quaternion.set( ...t.rotation );
 		else instance.rotation.y = t.yaw || 0;
 		instance.scale.set( ...( object.scale || [ 1, 1, 1 ] ) );
+		reportDiagnosticPhase( onDiagnosticPhase, 'package-instance-add' );
 		root.add( instance );
 		if ( object.lods?.length ) installObjectLOD( connector, root, instance, object );
 		state.loadedObjects.add( object.id );
@@ -169,7 +182,7 @@ export function releaseWorldPackageModelAsset( root, assetId, cacheKey = assetId
 	return true;
 }
 
-async function prepareWorldPackageMaterialAdapters( connector, root, signal, objectIDs ) {
+async function prepareWorldPackageMaterialAdapters( connector, root, signal, objectIDs, onDiagnosticPhase = null ) {
 	const state = root.userData.worldPackage;
 	if ( state.disposed ) return;
 	const selected = objectIDs ? new Set( objectIDs ) : null;
@@ -177,6 +190,7 @@ async function prepareWorldPackageMaterialAdapters( connector, root, signal, obj
 		if ( state.materialAdapterContexts?.has( adapter.componentType ) ) continue;
 		const component = connector.manifest.components?.find( candidate => candidate.type === adapter.componentType );
 		if ( ! component || selected && ! selected.has( component.objectId ) ) continue;
+		reportDiagnosticPhase( onDiagnosticPhase, 'package-material-adapter-prepare' );
 		const prepared = await adapter.prepare( { connector, root, signal, component } );
 		if ( signal?.aborted || state.disposed ) {
 			prepared?.dispose?.();
@@ -1135,7 +1149,7 @@ function unregisterPackageLightNodes( state, root ) {
 	root.traverse( object => state.lightNodes.delete( object ) );
 }
 
-async function buildGLTF( gltf, packageState = null, signal = undefined, sourceAssetId = null, terrainHeightModule = null, graphTextureOverrides = {}, resourceOwnerId = sourceAssetId ) {
+async function buildGLTF( gltf, packageState = null, signal = undefined, sourceAssetId = null, terrainHeightModule = null, graphTextureOverrides = {}, resourceOwnerId = sourceAssetId, onDiagnosticPhase = null ) {
 
 	if ( packageState ) packageState.textureAssets ||= new Map();
 	const root = new Group();
@@ -1156,14 +1170,20 @@ async function buildGLTF( gltf, packageState = null, signal = undefined, sourceA
 
 		const shareAssetTexture = Boolean( sharedTextureAssetId && packageState?.textureAssets );
 		let entry = shareAssetTexture ? packageState.textureAssets.get( textureKey ) : null;
+		let createdEntry = false;
 		if ( ! entry ) {
+			createdEntry = true;
 			entry = { key: textureKey, texture: null, promise: null, sourceAssetIDs: shareAssetTexture ? new Set() : null };
 			entry.promise = ( async () => {
-				const bytes = progressiveImage?.initialLevelBytes || image?.bytes || ( sharedTextureAssetId
-					? await packageState?.connector?.getAsset( sharedTextureAssetId, { signal } )
-					: null );
+				let bytes = progressiveImage?.initialLevelBytes || image?.bytes || null;
+				if ( ! bytes && sharedTextureAssetId ) {
+					reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-asset-fetch' );
+					bytes = await packageState?.connector?.getAsset( sharedTextureAssetId, { signal } );
+				}
 				if ( ! bytes ) throw new Error( `GLB ${label} texture requires embedded image bytes or a declared ElseMesh image asset` );
+				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-decode' );
 				const pixels = await decodeImage( bytes, image.mimeType, { forceRGBA: Boolean( progressiveImage && ! preserveBC ) } );
+				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-gpu-upload' );
 				const textureFormat = pixels.format || format;
 				const decodedTexture = new Texture( {
 					label: `world-${label}-${textureSource}`,
@@ -1177,8 +1197,12 @@ async function buildGLTF( gltf, packageState = null, signal = undefined, sourceA
 				} );
 				decodedTexture.getGPU();
 				if ( pixels.mipmaps ) {
+					reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-mipmap-upload' );
 					for ( let mip = 1; mip < pixels.mipmaps.length; mip ++ ) decodedTexture.upload( pixels.mipmaps[ mip ].data, { mip, width: pixels.mipmaps[ mip ].width, height: pixels.mipmaps[ mip ].height } );
-				} else generateMipmaps( decodedTexture );
+				} else {
+					reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-mipmap-build' );
+					generateMipmaps( decodedTexture );
+				}
 				if ( progressiveImage ) entry.progressiveLevel = {
 					data: pixels.mipmaps?.[ 0 ]?.data || pixels.data,
 					width: pixels.mipmaps?.[ 0 ]?.width || pixels.width,
@@ -1201,7 +1225,9 @@ async function buildGLTF( gltf, packageState = null, signal = undefined, sourceA
 			entry.sourceAssetIDs.add( resourceOwnerId );
 		}
 
+		if ( ! createdEntry && ! entry.texture ) reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-entry-wait' );
 		const decodedTexture = entry.texture || await entry.promise;
+		reportDiagnosticPhase( onDiagnosticPhase, 'gltf-texture-ready' );
 		if ( shareAssetTexture ) packageState.textureEntryByTexture?.set( decodedTexture, entry );
 		const progressiveTargetID = progressiveImage?.textureAssetId
 			? `asset:${ progressiveImage.textureAssetId }:${ format }`
@@ -1231,6 +1257,7 @@ async function buildGLTF( gltf, packageState = null, signal = undefined, sourceA
 		return decodedTexture;
 
 	};
+	reportDiagnosticPhase( onDiagnosticPhase, 'gltf-material-build' );
 	const resolvedMaterials = [];
 	const materialHooks = [];
 	for ( let index = 0; index < gltf.materials.length; index ++ ) {
@@ -1302,6 +1329,7 @@ async function buildGLTF( gltf, packageState = null, signal = undefined, sourceA
 		materialHooks.push( null );
 
 	}
+	reportDiagnosticPhase( onDiagnosticPhase, 'gltf-geometry-build' );
 	const builtMeshes = gltf.meshes.map( ( primitives ) => primitives.map( ( primitive ) => {
 
 		if ( primitive.mode !== 4 ) throw new Error( `GLB primitive mode ${primitive.mode} is not supported (triangle list required)` );
