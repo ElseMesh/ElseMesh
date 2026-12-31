@@ -2134,3 +2134,8 @@ diagnostics** button. The served HTML referenced the `76c6343a` application
 shell revision and had `Last-Modified: 2026-12-31 20:17:43 UTC`. This confirms
 the deployed page exposes the diagnostics control, but does not prove that
 Flip7 has loaded this page or exercised the button.
+
+At 2026-12-31 20:26 UTC, Pi3 reached the configured public Tailscale Funnel
+health endpoint over HTTPS and received HTTP 200 on port 443. This confirms
+public-gateway reachability from the separate host; it does not verify invite
+admission, asset delivery, or browser scene loading.
