@@ -1899,3 +1899,8 @@ At 2026-12-31 13:34 UTC, the supervised friend-invite service remained active.
 Its journal had no `worldd request trace` entries after the 13:31 diagnostic
 deployment. This gives no new server-side request to correlate and does not
 rule out a connection failure before a traced application request.
+
+At 2026-12-31 13:39 UTC, a redacted read of the active friend-invite store
+found one player-1 invite record, unrevoked, unclaimed, non-expiring, and not
+expired. The bearer URL and stored verifier were not printed. The existing
+invite remains available for the Flip7 diagnostic run.
