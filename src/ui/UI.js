@@ -1,5 +1,6 @@
 import { icon, brandMark } from './icons.js';
 import { navigationMapLayer, navigationMapPosition, normalizeNavigationHeading } from './NavigationMap.js';
+import { createConnectionDiagnosticsReport } from './ConnectionDiagnosticsReport.js';
 
 // ElseMesh UI: settings panel (tabs → folders → controls), HUD, help,
 // photo mode, start overlay and loader. Plain DOM, no dependencies.
@@ -2248,23 +2249,19 @@ export class UI {
 		let report;
 		try { report = this.connectionDiagnosticsProvider?.(); } catch { report = null; }
 		const loaderState = this._loaderState();
-		const diagnosticReport = {
-			...( report || {} ),
-			connectionDiagnosticsAvailable: Boolean( report ),
-			loader: {
-				status: loaderState.status || null,
-				percentText: loaderState.pct?.textContent || null,
-				elapsedText: loaderState.time?.textContent || null,
-				detailDone: loaderState.detailDone,
-				detailTotal: loaderState.detailTotal,
-				detailIdleMs: Math.round( performance.now() - loaderState.lastProgressAt ),
-				stageAgeMs: Math.round( performance.now() - loaderState.stageT ),
-				visibility: document.visibilityState,
-				maxVisibleFrameGapMs: loaderState.maxVisibleFrameGapMs,
-				longTasks: { count: loaderState.longTaskCount, maxDurationMs: loaderState.longTaskMaxMs },
-				progressHistory: loaderState.progressHistory.map( entry => ( { ...entry } ) ),
-			},
-		};
+		const diagnosticReport = createConnectionDiagnosticsReport( report, {
+			status: loaderState.status || null,
+			percentText: loaderState.pct?.textContent || null,
+			elapsedText: loaderState.time?.textContent || null,
+			detailDone: loaderState.detailDone,
+			detailTotal: loaderState.detailTotal,
+			detailIdleMs: Math.round( performance.now() - loaderState.lastProgressAt ),
+			stageAgeMs: Math.round( performance.now() - loaderState.stageT ),
+			visibility: document.visibilityState,
+			maxVisibleFrameGapMs: loaderState.maxVisibleFrameGapMs,
+			longTasks: { count: loaderState.longTaskCount, maxDurationMs: loaderState.longTaskMaxMs },
+			progressHistory: loaderState.progressHistory.map( entry => ( { ...entry } ) ),
+		} );
 		const blob = new Blob( [ `${JSON.stringify( diagnosticReport, null, 2 )}\n` ], { type: 'application/json' } );
 		const url = URL.createObjectURL( blob );
 		const link = document.createElement( 'a' );
