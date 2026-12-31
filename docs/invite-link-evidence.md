@@ -2205,3 +2205,12 @@ destroyed, and the temporary host and device captures were removed. The
 player-4 invite remains active with no expiry. Do not retry navigation through
 the existing browser session; obtain an isolated browser context or have the
 user open the invite and download the report.
+
+At 2026-12-31 22:18 UTC, `node test/world-streaming.mjs` and
+`node test/world-rendezvous.mjs` both exited 0. The streaming test verifies
+that malformed dynamic-region replies retain a specific safe failure reason
+in the browser report; the rendezvous test verifies large region responses
+are reassembled from ordered WebRTC chunks. This confirms current protocol
+validation and diagnostics coverage, but does not identify the earlier
+Flip7 runtime failure because that run has no paired browser report or
+matching worldd trace.
