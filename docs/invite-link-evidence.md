@@ -2259,3 +2259,10 @@ worldd health route through its direct shared ElseMesh ZeroTier locator
 returned 200. This confirms host-level direct reachability from the device;
 it does not show Chrome selecting that route, admitting an invite, or loading
 the world.
+
+At 2026-12-31 22:51 UTC, the live public node-record response fetched from
+Pi3 passed the repository's `verifySignedDocument` Ed25519 verification for
+`elsemesh.node/1`. Its signed route fields matched the current Tailscale
+Funnel and private ZeroTier hosting configuration. This verifies the record
+signature and fields; it still does not establish Chrome route selection or
+invite admission.
