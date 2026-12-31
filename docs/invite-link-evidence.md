@@ -2253,3 +2253,9 @@ gateway policy, and a private gateway in the configured `172.22.0.0/16`
 range. The advertised public gateway field did not contain the old Quick
 Tunnel host. This checked the response fields; it did not independently
 verify the node-record signature or prove browser route selection.
+
+At 2026-12-31 22:48 UTC, a credential-free HTTP GET from Flip7 to the live
+worldd health route through its direct shared ElseMesh ZeroTier locator
+returned 200. This confirms host-level direct reachability from the device;
+it does not show Chrome selecting that route, admitting an invite, or loading
+the world.
