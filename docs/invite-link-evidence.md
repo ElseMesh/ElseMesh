@@ -2051,6 +2051,19 @@ does not identify the later stall: it may have used browser cache/CDN/peer
 delivery, stopped before a worldd request, or belong to a separate browser
 run. A matching browser diagnostics report is still required.
 
+At 2026-12-31 18:25 WET, the live embedded `worldd` startup journal identified
+its direct ZeroTier browser gateway and port. The previous host-level
+`zerotier-cli` query was empty because the service uses its own embedded libzt
+node; the `worldd` startup entry is the correct source for this ticket
+locator. The invite store already had linked claims for player 1, so a new
+no-expiry player-2 bearer invite was issued without replacing those claims.
+Offline decoding confirmed player number 2, the embedded ZeroTier locator,
+owner pin, and public Tailscale Funnel fallback. The store records the ticket
+active with no expiry; the bearer URL is not stored here. A Funnel `/healthz`
+request returned HTTP 200. At the latest Rethink CLI snapshot, Flip7's
+ElseMesh ZeroTier network was `OK`; Modest Henry was not listed. No browser
+redemption has been observed yet.
+
 On 2026-12-31, after syncing the committed source to the external build tree,
 `node test/world-gateway-e2e.mjs` passed with host access for isolated
 Chromium. It verified invite-ticket restoration after reload, browser-key
