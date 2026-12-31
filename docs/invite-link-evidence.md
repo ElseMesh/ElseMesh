@@ -2312,3 +2312,13 @@ read-only check of `https://elsemesh.org/` returned the matching commit tag,
 visible loader button markup, and a JavaScript bundle containing the new
 availability field. A fresh Flip7 report is still needed to match the
 reported stall with browser and worldd requests.
+
+At 2026-12-31 23:34 UTC, the report assembly was extracted into a pure helper
+and covered for both pre-connection and connected reports; the test also checks
+that the initial loader markup exposes the control. The new
+`test/connection-diagnostics-report.mjs` and existing
+`test/connection-diagnostics.mjs` both passed from the external build tree.
+GitHub Pages deployment `53055861988` succeeded for commit `afb2f115`; a
+read-only fetch confirmed the matching commit tag, visible report button, and
+deployed report helper. This guards the early-loader export path; the live
+Flip7 stall still needs a fresh downloaded report for request correlation.
