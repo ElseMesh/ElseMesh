@@ -40,6 +40,10 @@ messages.
 - An active startup asset with no pending gateway request identifies the
   browser phase: cache access, shared CDN, peer cache, progressive GLB assembly,
   or installation into the scene.
+- Malformed dynamic-region replies retain a safe specific reason in both the
+  request record and startup work: response type, WorldID, HTTP status, headers,
+  missing body, or body encoding. This distinguishes those protocol failures
+  from a generic failed request without storing raw response data.
 
 These records narrow the failing stage. Browser console or device logs may
 still be needed for browser crashes, GPU failures, or process termination that

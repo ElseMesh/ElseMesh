@@ -55,6 +55,26 @@ function worldPublicPathUnavailable( error ) {
 	return unavailable;
 }
 
+function invalidDynamicRegionResponse( reason, description ) {
+	const error = new Error( `Worldd returned an invalid dynamic region response: ${description}` );
+	error.code = reason;
+	return error;
+}
+
+function validateDynamicRegionReply( reply, worldId ) {
+	if ( ! reply || typeof reply !== 'object' || Array.isArray( reply ) ) throw invalidDynamicRegionResponse( 'dynamic_region_response_not_object', 'response is not an object' );
+	if ( reply.type !== 'region.response' ) throw invalidDynamicRegionResponse( 'dynamic_region_response_type_invalid', 'unexpected response type' );
+	if ( reply.worldId !== worldId ) throw invalidDynamicRegionResponse( 'dynamic_region_world_id_mismatch', 'response WorldID does not match the connected world' );
+	if ( ! Number.isInteger( reply.regionStatus ) || reply.regionStatus < 200 || reply.regionStatus > 599 ) throw invalidDynamicRegionResponse( 'dynamic_region_http_status_invalid', 'HTTP status is invalid' );
+	const responseHeaders = reply.regionHeaders === undefined ? {} : reply.regionHeaders;
+	if ( ! responseHeaders || typeof responseHeaders !== 'object' || Array.isArray( responseHeaders ) ) throw invalidDynamicRegionResponse( 'dynamic_region_headers_invalid', 'response headers are invalid' );
+	try { new Headers( responseHeaders ); }
+	catch { throw invalidDynamicRegionResponse( 'dynamic_region_headers_invalid', 'response headers are invalid' ); }
+	if ( typeof reply.regionBody !== 'string' ) throw invalidDynamicRegionResponse( 'dynamic_region_body_invalid', 'response body is missing or invalid' );
+	try { decodeBase64( reply.regionBody ); }
+	catch { throw invalidDynamicRegionResponse( 'dynamic_region_body_encoding_invalid', 'response body encoding is invalid' ); }
+}
+
 function throwIfAborted( signal ) {
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 }
@@ -1486,13 +1506,14 @@ export class WorldConnector {
 		return url;
 	}
 
-	async #request( message, { signal, directOnly = false, workId = null } = {} ) {
+	async #request( message, { signal, directOnly = false, workId = null, validateResponse = null } = {} ) {
 		if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 		if ( this.contentCapability && ! message.contentCapability && [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'presence.update', 'portal.issue', 'peer-assets.grant.get', 'peer-assets.upload.grant.get', 'peer-assets.candidates.get' ].includes( message.type ) ) message = { ...message, contentCapability: this.contentCapability };
 		const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 		const diagnosticRequestId = this.connectionDiagnostics.startRequest( { requestId, type: message.type, assetId: message.assetId || message.diagnosticAssetId, offset: message.offset, length: message.length, workId } );
 		try {
 			const response = await this.#performRequest( message, { signal, directOnly, requestId } );
+			if ( typeof validateResponse === 'function' ) validateResponse( response );
 			this.connectionDiagnostics.finishRequest( diagnosticRequestId, { response } );
 			return response;
 		} catch ( error ) {
@@ -1552,16 +1573,11 @@ export class WorldConnector {
 					regionQuery: url.search.slice( 1 ), regionHeaders: requestHeaders,
 				};
 				if ( typeof diagnosticAssetId === 'string' && /^sha256:[0-9a-f]{64}$/.test( diagnosticAssetId ) ) request.diagnosticAssetId = diagnosticAssetId;
-				const reply = await this.#request( request, { signal, directOnly: this.gatewayDataPolicy === 'control-only', workId: diagnosticWork } );
+				const reply = await this.#request( request, {
+					signal, directOnly: this.gatewayDataPolicy === 'control-only', workId: diagnosticWork,
+					validateResponse: response => validateDynamicRegionReply( response, this.worldId ),
+				} );
 				const responseHeaders = reply?.regionHeaders === undefined ? {} : reply.regionHeaders;
-				let invalidResponse = '';
-				if ( ! reply || typeof reply !== 'object' || Array.isArray( reply ) ) invalidResponse = 'response is not an object';
-				else if ( reply.type !== 'region.response' ) invalidResponse = 'unexpected response type';
-				else if ( reply.worldId !== this.worldId ) invalidResponse = 'response WorldID does not match the connected world';
-				else if ( ! Number.isInteger( reply.regionStatus ) || reply.regionStatus < 200 || reply.regionStatus > 599 ) invalidResponse = 'HTTP status is invalid';
-				else if ( ! responseHeaders || typeof responseHeaders !== 'object' || Array.isArray( responseHeaders ) ) invalidResponse = 'response headers are invalid';
-				else if ( typeof reply.regionBody !== 'string' ) invalidResponse = 'response body is missing or invalid';
-				if ( invalidResponse ) throw new Error( `Worldd returned an invalid dynamic region response: ${invalidResponse}` );
 				const body = decodeBase64( reply.regionBody );
 				this.connectionDiagnostics.recordTransfer( 'worldd', body.byteLength );
 				return new Response( [ 204, 304 ].includes( reply.regionStatus ) ? null : body, { status: reply.regionStatus, headers: responseHeaders } );

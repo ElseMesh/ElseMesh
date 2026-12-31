@@ -184,6 +184,7 @@ let releaseSharedChunk;
 const jsonReadable = ( value ) => new ReadableStream( { start( controller ) { controller.enqueue( new TextEncoder().encode( JSON.stringify( value ) ) ); controller.close(); } } );
 let transportStream = 0;
 let presenceSelectionReply = null;
+let regionResponseFactory = null;
 class FakeWebTransport {
 	static instances = [];
 	constructor() { this.state = 'connected'; this.worldId = ''; this.ready = transportMode === 'blocked-ready' ? new Promise( () => {} ) : Promise.resolve(); this.closed = new Promise( () => {} ); FakeWebTransport.instances.push( this ); }
@@ -230,6 +231,11 @@ class FakeWebSocket {
 			return;
 		}
 		webSocketRequests.push( request );
+		if ( request.type === 'region.get' ) {
+			const response = regionResponseFactory( request );
+			queueMicrotask( () => this.#dispatch( 'message', { data: JSON.stringify( response ) } ) );
+			return;
+		}
 		const chunk = bytes.slice( request.offset, request.offset + request.length );
 		queueMicrotask( () => this.#dispatch( 'message', { data: JSON.stringify( { type: 'asset.chunk', requestId: request.requestId, assetId, offset: request.offset, total: bytes.length, chunk: btoa( String.fromCharCode( ...chunk ) ) } ) } ) );
 	}
@@ -346,6 +352,28 @@ try {
 	assert.equal( waitingTransport.state, 'closed', 'canceling WebTransport setup closes the pending session' );
 	readyConnector.close();
 	delete globalThis.WebTransport;
+	transportMode = 'default';
+	const regionConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test', gatewayDataPolicy: 'world-data' } );
+	const validRegionResponse = request => ( { type: 'region.response', requestId: request.requestId, worldId: regionConnector.worldId, regionStatus: 200, regionHeaders: {}, regionBody: '' } );
+	const invalidRegionReplies = [
+		{ reason: 'dynamic_region_response_type_invalid', describe: 'unexpected response type', mutate: reply => ( { ...reply, type: 'asset.chunk' } ) },
+		{ reason: 'dynamic_region_world_id_mismatch', describe: 'response WorldID does not match', mutate: reply => ( { ...reply, worldId: 'elsemesh:wrong-world' } ) },
+		{ reason: 'dynamic_region_http_status_invalid', describe: 'HTTP status is invalid', mutate: reply => ( { ...reply, regionStatus: 700 } ) },
+		{ reason: 'dynamic_region_headers_invalid', describe: 'response headers are invalid', mutate: reply => ( { ...reply, regionHeaders: [] } ) },
+		{ reason: 'dynamic_region_body_invalid', describe: 'response body is missing or invalid', mutate: reply => { const { regionBody, ...rest } = reply; return rest; } },
+		{ reason: 'dynamic_region_body_encoding_invalid', describe: 'response body encoding is invalid', mutate: reply => ( { ...reply, regionBody: '%' } ) },
+	];
+	for ( const invalid of invalidRegionReplies ) {
+		regionResponseFactory = request => invalid.mutate( validRegionResponse( request ) );
+		await assert.rejects(
+			() => regionConnector.requestRegionProvider( 'https://example.test/v1/regions/selected' ),
+			error => error.code === invalid.reason && error.message.includes( invalid.describe ),
+			`region validation rejects ${invalid.describe} with a stable diagnostic reason`,
+		);
+		assert.equal( regionConnector.getConnectionDiagnostics().requests.history.at( -1 )?.reason, invalid.reason, `diagnostics retain the safe reason for ${invalid.describe}` );
+	}
+	regionConnector.close();
+	regionResponseFactory = null;
 	transportMode = 'blocked-socket-connect';
 	const socketConnector = new WorldConnector( { worldId: 'elsemesh:retry-test', nodeId: '12D3KooW9fPds2JtYVx5aY6kWqRg9m9M1P2Q3R4S5T6U7V8W9XYZ', gateway: 'https://example.test' } );
 	const socketAbort = new AbortController();

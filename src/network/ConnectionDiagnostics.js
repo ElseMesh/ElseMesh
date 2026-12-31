@@ -8,7 +8,10 @@ const FAILURE_REASONS = new Set( [
 	'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE',
 	'invite_auth_required', 'invite_invalid', 'INVITE_INVALID', 'visitor_identity_required', 'asset_not_selected', 'content_cache_not_authorized',
 	'asset_not_in_manifest', 'invalid_asset_range', 'asset_unavailable', 'asset_offset_out_of_range', 'world_presence_required',
-	'dynamic_region_provider_unavailable', 'target_peer_unreachable', 'target_stream_unavailable', 'target_response_mismatch',
+	'dynamic_region_provider_unavailable', 'dynamic_region_response_not_object', 'dynamic_region_response_type_invalid',
+	'dynamic_region_world_id_mismatch', 'dynamic_region_http_status_invalid', 'dynamic_region_headers_invalid',
+	'dynamic_region_body_invalid', 'dynamic_region_body_encoding_invalid',
+	'target_peer_unreachable', 'target_stream_unavailable', 'target_response_mismatch',
 ] );
 const MAX_EVENTS = 64;
 const MAX_ROUTE_ATTEMPTS = 16;
