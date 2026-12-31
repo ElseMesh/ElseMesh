@@ -1885,3 +1885,12 @@ denial of content before invite admission, HTTP manifest/asset capability
 checks, non-expiring invite validity until revoke/link, explicit ticket expiry,
 and linked-identity reuse. These tests verify source behavior, not an admitted
 browser session over the public or ZeroTier routes.
+
+At 2026-12-31 13:31 UTC, the external production build succeeded after source
+revision `90339532` added specific browser diagnostic reasons for malformed
+dynamic-region replies. `node test/world-streaming.mjs` and
+`node test/connection-diagnostics.mjs` passed from the synced build tree. The
+GitHub Pages workflow completed successfully, the public page reported build
+`90339532`, and its `FrameWorkMeter-BR3XkmCS.js` bundle contained all six
+specific response-validation reason codes. This proves deployment of the new
+diagnostic categorization, not the cause of the still-unreported phone load.
