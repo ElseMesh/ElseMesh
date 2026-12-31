@@ -135,11 +135,12 @@ URL from the link is a locator, not proof of identity. If the gateway is
 unavailable, the browser can still use the configured WorldID resolver when
 the invite was created with resolver fallback enabled.
 
-The bearer ticket is usable for no more than 24 hours and may be revoked by
-the world owner. Linking a verified account ends bearer-only access; the
-linked identity can continue to authorize that player. `worldd` still checks
-admission before returning a manifest, asset, or gameplay response. A Funnel
-URL alone never makes a world public.
+Bearer tickets have no expiry by default. A world owner may set an expiry of
+up to 24 hours or revoke a ticket. The bearer authorizes admission and package
+delivery until that expiry or until the visitor links a verified identity,
+whichever comes first. The linked identity can continue to authorize that
+player. `worldd` still checks admission before returning a manifest, asset, or
+gameplay response. A Funnel URL alone never makes a world public.
 
 For resolver fallback, also configure `worldd` with
 `--public-gateway '<alternate HTTPS origin>'` and its normal

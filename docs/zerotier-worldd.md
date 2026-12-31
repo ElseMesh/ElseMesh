@@ -174,9 +174,10 @@ four-byte private IPv4-plus-port locator; it never contains the ZeroTier
 NodeID or network ID. The browser tries that direct locator first. The
 configured HTTPS resolver is a later fallback and carries no world data.
 `worldd` stores a SHA-256 verifier, player number, expiry,
-revocation state, and optional world-scoped account identity. The default
-ticket expiry is 24 hours. Create one from the destination world's persistent
-data directory with `worldd --create-invite PLAYER_NUMBER`,
+revocation state, and optional world-scoped account identity. Tickets do not
+expire by default; an owner may set a finite lifetime up to 24 hours. Create
+one from the destination world's persistent data directory with
+`worldd --create-invite PLAYER_NUMBER`,
 `--invite-private-ipv4 <172.22-address>`, and the same fixed `--p2p-port` as
 the running daemon; it prints an `https://elsemesh.org/#invite=` URL. The
 private locator is mandatory so a player already on ElseMesh ZeroTier can
@@ -188,12 +189,16 @@ not started by `worldd`; run it under a service manager or deployment
 supervisor. It can be shared by multiple world hosts. When a visitor submits a
 session for invite binding, `worldd` checks `accountd` on demand with a
 four-second timeout and distinguishes an unavailable service from a rejected
-session. Guest package delivery during the ticket's 24-hour validity does not
-depend on `accountd`, but game admission requires a recognized browser key or
-provider identity. Issuing an invite enables the private-content gate before
-the manifest, package chunks, role state, regions, or presence are returned.
-After claim, the same browser key can reuse the invite after expiry. If that
-key is lost, a previously linked Google identity can authorize its replacement.
+session. A valid bearer ticket itself authorizes guest admission and package
+delivery without `accountd`, until its optional expiry, revocation, or linkage
+to a verified identity. Identity-required routes do require a recognized
+identity. Issuing an invite enables the private-content gate before the
+manifest, package chunks, role state, regions, or presence are returned. Each
+content capability lasts at most 24 hours and never past an explicit ticket
+expiry; for a non-expiring ticket, the browser can re-admit with that ticket
+when its capability expires. After identity linkage, a previously linked
+browser key can silently recognize the visitor. If that key is lost, a
+previously linked provider identity can authorize its replacement.
 
 `worldd` includes libzt and joins the dedicated network by default, without
 installing the separate ZeroTier One service or passing `--zerotier-network`.

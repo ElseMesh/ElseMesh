@@ -187,22 +187,26 @@ to a verified, world-scoped account identity. Before admission, the browser
 signs a fresh world-scoped challenge; `worldd` stores the key fingerprint with
 the claim. Proof of a key by itself cannot make an unlinked bearer claim
 persistent. After the verified account is linked, a matching key permits
-silent reuse after the 24-hour bearer period without repeating provider
-sign-in. If the browser key is lost, signing in with the provider identity
+silent reuse after an optional bearer expiry without repeating provider
+sign-in. Tickets have no expiry by default and remain usable until revoked or
+linked. If the browser key is lost, signing in with the provider identity
 already bound to the claim allows `worldd` to replace the fingerprint. A claim
-with no verified account binding expires with its bearer ticket and cannot be
-recovered by its browser key alone. This does not yet create a stable player
-profile or persist gameplay state across sessions. A visitor admitted by a
+with no verified account binding becomes unusable when its bearer ticket
+expires or is revoked and cannot be recovered by its browser key alone. This
+does not yet create a stable player profile or persist gameplay state across
+sessions. A visitor admitted by a
 valid invite or verified portal may remain a guest without linking an external
 account; a bare world URL does not grant guest access.
 
 Every hosted world requires invite or verified portal admission. `worldd`
-requires a valid 24-hour invite content capability before returning the signed
-manifest, package chunks, role state, dynamic regions, or presence. During its
-validity window, bearer-issued content capabilities, including those attached
-to an active presence, expire at the ticket's original deadline; presence
-refreshes cannot extend bearer access. Linking a verified identity immediately
-revokes bearer-only capabilities. After ticket expiry, `worldd` requires the
+requires a valid invite content capability before returning the signed
+manifest, package chunks, role state, dynamic regions, or presence. Each
+content capability lasts at most 24 hours. When a ticket has an explicit
+expiry, its bearer-issued content capabilities, including those attached to
+an active presence, are clamped to that deadline; presence refreshes cannot
+extend bearer access. For a non-expiring ticket, the browser can re-admit
+using that ticket when its capability expires. Linking a verified identity
+immediately revokes bearer-only capabilities. After ticket expiry, `worldd` requires the
 account identity already bound to the claim, or a fresh browser-key proof
 whose fingerprint was linked to that verified identity. Invite clients use
 `worldd` for private package bytes. Hybrid and public content-delivery modes
@@ -369,10 +373,10 @@ unimplemented. Recommend that visitors
 also link a persistent account identity such as Google, Facebook, or Telegram
 for recovery from another ZeroTier node or device. NodeID-only recovery works
 only while they control the same ZeroTier node; losing or changing it without
-another linked identity can lock them out after the invite expires. Any
-provider identity must be added to the same player record without replacing
+another linked identity can lock them out after the invite's optional expiry.
+Any provider identity must be added to the same player record without replacing
 or weakening the ZeroTier association. A visitor connecting without ZeroTier
-uses the bearer invite only until its expiry or until they link another
+uses the bearer invite until its optional expiry, revocation, or linkage to a
 verified identity, whichever happens first.
 
 Browser-side ztlib/WebAssembly is not a delivery requirement. Browsers do not
@@ -438,12 +442,13 @@ account linking and its recovery behavior still need end-to-end verification.
 
 ## Invite provider choices and public identity
 
-A bearer invitation authorizes entry only until the earlier of its 24-hour
-expiry or the visitor linking a verified identity to that claim. Once linked,
+A bearer invitation has no expiry by default; an optional expiry can be at
+most 24 hours. It authorizes entry until expiry, revocation, or the visitor
+linking a verified identity to that claim, whichever happens first. Once linked,
 the bearer secret stops authorizing new admission and outstanding bearer
 content capabilities are revoked; the linked identity continues to authorize
 that player after the ticket expires. An unlinked browser key does not end or
-extend the bearer window.
+extend the bearer ticket's authority.
 
 An invitation may authorize one or more sign-in providers: Facebook, Google,
 and Telegram are the initial target set. The invitation creator selects the

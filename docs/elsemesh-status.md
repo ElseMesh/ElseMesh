@@ -53,7 +53,8 @@ versions describe structure, not authored world-content revisions.
   reachability only; invite admission and live NodeID-to-player binding over
   ZeroTier remain unverified.
   A browser key provides silent return only after it has been linked to a
-  verified identity; an unlinked key cannot outlive the 24-hour bearer limit.
+  verified identity; an unlinked key cannot extend or replace the bearer
+  ticket's optional expiry.
   Portal view now obtains a 90-second source-owner signature,
   bound to the active source presence, browser-key fingerprint, and exact
   reciprocal route, before asking the destination for content. Destination

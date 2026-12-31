@@ -928,20 +928,22 @@ WorldID for signed provider fallback. A valid shared-network route avoids the
 resolver; the resolver remains outside the world-data path.
 
 Use a versioned binary ticket with canonical base64url text and fixed-width
-fields. The current public 24-hour bearer ticket is 47 bytes: a one-byte
+fields. The current bearer ticket is 47 bytes: a one-byte
 mode, 8-byte WorldID, required 4-byte private IPv4 suffix and port, 2-byte
 player number, 16-byte owner PeerID fingerprint, and 16-byte random secret.
 That encodes to 63 base64url characters, plus the three-character `i3-`
 prefix. The owner fingerprint lets the browser verify the signed provider
 before it discloses the bearer secret. `worldd` checks the player number
 against the server-side invite record after validating the secret; the number
-is not authority by itself. A pre-bound identity invite remains a separate
-route type and carries no player number or bearer secret; the world-side
-player record determines which registered identities can claim it. Keep
-24-hour expiry and revocation server-side. Anyone who has a bearer invite link
-can redeem it during that window, so keep at least 128 random bits (16 bytes),
-as the current implementation does, and store only its hash in `worldd`. The
-24-hour lifetime does not make a short guessable code safe. A ticket pre-bound
+is not authority by itself. Bearer tickets do not expire by default; an owner
+may set an expiry of up to 24 hours or revoke a ticket. A pre-bound identity
+invite remains a separate route type and carries no player number or bearer
+secret; the world-side player record determines which registered identities
+can claim it. Keep any optional expiry and revocation server-side. Anyone who
+has a bearer invite link can redeem it while the ticket is valid, so keep at
+least 128 random bits (16 bytes), as the current implementation does, and
+store only its hash in `worldd`. A finite 24-hour lifetime does not make a
+short guessable code safe. A ticket pre-bound
 to a specific Google, Facebook, Telegram, or verified ZeroTier NodeID identity
 can omit both the bearer secret and player number only if every redemption
 proves that identity and `worldd` derives the player from its server-side

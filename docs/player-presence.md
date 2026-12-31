@@ -16,8 +16,9 @@ policy; the source handles explicit leave or inactivity expiry. There is no
 globally exclusive cross-world membership or required two-owner commit.
 
 Current `playerId` values are session-derived and cannot recognize a returning
-visitor or restore gameplay state. During the 24-hour bearer window, a visitor
+visitor or restore gameplay state. While a bearer ticket is valid, a visitor
 can link a verified account identity and an IndexedDB-held key to the invite.
+Tickets do not expire by default; an owner may set an expiry up to 24 hours.
 After expiry, `worldd` accepts a fresh proof from that key only when the key is
 already linked to the verified identity on the claim; the key cannot make an
 otherwise anonymous claim persistent. If that browser key is lost, the visitor
