@@ -1904,3 +1904,9 @@ At 2026-12-31 13:39 UTC, a redacted read of the active friend-invite store
 found one player-1 invite record, unrevoked, unclaimed, non-expiring, and not
 expired. The bearer URL and stored verifier were not printed. The existing
 invite remains available for the Flip7 diagnostic run.
+
+At 2026-12-31 13:43 UTC, Pi3's route to the invite's embedded ZeroTier
+locator selected Pi3's ElseMesh ZeroTier interface, and a TCP connect to the
+worldd listener succeeded. The probe closed without sending application data
+or an invite credential. This verifies Pi3's direct ZeroTier route and
+listener reachability, not browser admission or world loading.
