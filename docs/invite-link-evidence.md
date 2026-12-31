@@ -2127,3 +2127,10 @@ traces after the player-3 test link was sent. This does not establish whether
 the link was opened; it only means no corresponding request had reached the
 trace-producing `worldd` paths by that check. The browser diagnostics report
 and a completed Flip7 scene load remain pending.
+
+At 2026-12-31 20:19 UTC, a no-cache fetch of the live ElseMesh homepage
+returned HTTP 200 and HTML containing the loading-screen **Download
+diagnostics** button. The served HTML referenced the `76c6343a` application
+shell revision and had `Last-Modified: 2026-12-31 20:17:43 UTC`. This confirms
+the deployed page exposes the diagnostics control, but does not prove that
+Flip7 has loaded this page or exercised the button.
