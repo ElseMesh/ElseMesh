@@ -2014,3 +2014,9 @@ the service restarted active, and local `/healthz` returned 200. GitHub Pages
 workflow `53000850306` completed successfully. A fresh Flip7 browser run is
 still pending because no paired ADB server currently sees the device and the
 stored Termux SSH host key was not bypassed.
+
+At 2026-12-31 16:42 WET, after confirming the restarted daemon's current
+ZeroTier locator, a fresh no-expiry player-1 bearer invite was issued for the
+spawn-allocation build. The invite store contains one active no-expiry
+player-1 bearer ticket. Its bearer URL was sent directly to the user and is
+not stored in this repository; no browser result has been observed yet.
