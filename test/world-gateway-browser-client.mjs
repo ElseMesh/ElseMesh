@@ -169,6 +169,7 @@ try {
 			worlddBytes: diagnostics.transfers.payloadBytes.worldd,
 			cdnFailures: diagnostics.transfers.failures.cdn || 0,
 			peerFailures: diagnostics.transfers.failures.peer || 0,
+			webRTC: diagnostics.webRTC,
 			peerCloseTriggered,
 			peerConnectionStateBeforeForcedClose,
 			peerConnectionStateAfterForcedClose,

@@ -262,6 +262,7 @@ try {
 	assert.equal( failedICEPeerResult.peerICEFailureTriggered, true, `the cache-peer connection must enter the failed state after the answer; report=${JSON.stringify( failedICEPeerResult )}` );
 	assert.notEqual( failedICEPeerResult.peerConnectionStateBeforeForcedICEFailure, 'failed', `the ICE failure is injected after the peer connection has started; report=${JSON.stringify( failedICEPeerResult )}` );
 	assert.equal( failedICEPeerResult.peerConnectionStateAfterForcedICEFailure, 'failed', `the browser must observe the injected failed state; report=${JSON.stringify( failedICEPeerResult )}` );
+	assert.ok( failedICEPeerResult.webRTC.states.some( state => state.connectionState === 'failed' ), `the connection report preserves the failed WebRTC state; report=${JSON.stringify( failedICEPeerResult )}` );
 	assert.ok( failedICEPeerResult.peerFailures > 0, `the failed ICE setup was recorded; report=${JSON.stringify( failedICEPeerResult )}` );
 	assert.equal( failedICEPeerResult.peerBytes, 0, `the failed ICE attempt delivered no accepted asset bytes; report=${JSON.stringify( failedICEPeerResult )}` );
 	assert.equal( failedICEPeerResult.worlddBytes, assetBytes.byteLength, `the authorized owner supplied the full asset after peer ICE failed; report=${JSON.stringify( failedICEPeerResult )}` );
