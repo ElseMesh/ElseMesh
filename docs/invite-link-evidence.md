@@ -1941,3 +1941,15 @@ contained only `worldId` and one `providers` entry; the returned WorldID
 matched, and no manifest or asset field was present. The provider record was
 discarded after checking the response shape. This verifies current exact-ID
 route discovery, not browser-side signature validation or resolver failover.
+
+At 2026-12-31 14:15 UTC, GitHub Pages workflow `52978739203` completed
+successfully for source revision `433fbcdab3d53705ee69a8ee23e14a494899f573`.
+The host's installed friend-invite `worldd` was then updated to that revision
+and its user service restarted without changing the persistent invite store.
+The service returned to `active/running`, and its local `/healthz` returned
+HTTP 200. The new server binary includes invite-admission request tracing.
+No browser admission request has reached it since restart, so there is not yet
+a paired admission trace or a diagnosis of the phone's earlier stalled load.
+A direct page request from this host's command-line HTTP client returned 403;
+the successful Pages workflow proves deployment, but the live browser bundle
+was not independently inspected from this host.
