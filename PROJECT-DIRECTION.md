@@ -304,127 +304,55 @@ details in [deployment](docs/deployment.md) and [browser hosting](docs/browser-h
 
 ## Invitation-gated launch and staged portal loading (65%)
 
-Support opt-in invitation issuance, redemption, revocation, replay protection,
-world/gateway-bound admission assertions, and enforcement on every transport.
-**Invite discovery and same-host browser admission: 75% (3 of 4 verification gates).**
+Every world requires invite or accepted portal admission. The current bearer
+ticket is the compact `i3-` format with an 8-byte persistent WorldID, a
+four-byte direct ZeroTier IPv4-plus-port locator in the default build, a
+player number, an owner-key fingerprint, and a 128-bit random secret. It
+contains neither a ZeroTier network ID nor NodeID. Tickets do not expire by
+default; an owner may set an expiry of up to 24 hours or revoke a ticket. The
+browser verifies the signed provider and owner pin before sending the secret.
+`worldd` authorizes admission and issues bounded content capabilities. An
+unlinked browser key is not authentication and cannot extend ticket authority.
+Linking a verified identity ends bearer-only access; the linked identity
+continues to authorize that world-local player after an optional expiry.
 
-1. **Passed:** parse the compact route, verify the signed provider record, try
-   its private ZeroTier gateway first, then fall back to HostID lookup.
-2. **Passed:** resolve the signed provider and complete authenticated Worker
-   signaling without sending world data through the Worker.
-3. **Passed on 2026-11-20:** the deployed Pages client loaded an empty test
-   world from a compact invite, tried the signed private ZeroTier gateway,
-   fell back to HostID/Worker rendezvous, received the manifest directly over
-   WebRTC, completed owner presence admission, and reached 100% Ready. Both
-   browser-to-owner rendezvous handshakes returned an SDP answer. This was a
-   same-host check with an empty world; it does not establish independent-
-   network traversal or production-world rendering.
-4. **Open:** verify a standard-browser visitor on an independent network
-   receives world data and is admitted without joining the shared ZeroTier
-   network. Direct WebRTC from pi3 still has an unresolved ICE failure. The
-   friend-invite service now supervises a Cloudflare Quick Tunnel and publishes
-   its HTTPS/WSS gateway; the public resolver was verified returning the fresh
-   gateway for the invited HostID on 2026-12-08. A phone/browser admission test
-   through that gateway is still pending. Packet and NAT evidence is recorded
-   in [gateway resilience](docs/gateway-resilience.md#public-httpswss-data-gateway).
+In the default build, the browser tries the invite's embedded ZeroTier address
+and port first, without a resolver lookup. If it cannot connect, it tries the
+public HTTPS/WSS gateway, WebRTC when a signaling path is available, and
+resolver-discovered signed providers as needed. It does not race transports or
+move a working ZeroTier session to a fallback. Tailscale Funnel is a public
+transport and never authenticates the visitor; `worldd` still checks admission
+before returning private world data. The resolver returns signed route records
+only and does not carry world bytes. `worldd` registers a route after the first
+invite is created and refreshes it before its 30-day expiry. The direct
+locator avoids lookup on the primary ZeroTier path, while the persistent
+WorldID lets a visitor use fallback routes when the embedded locator fails.
 
-The Worker remains lookup/signaling only. When available, an invite carries a
-short-lived signed private ZeroTier route hint and tries it before contacting
-the Worker. Missing or stale hints fall back to HostID lookup; after that the
-browser tries the current private route and public HTTPS/WSS or WebRTC paths.
-The changing public IP/UDP port is exchanged as an ICE candidate during
-signaling, not stored as a durable route. `worldd --webrtc-nat-1to1-ip` exists
-for a known forwarded UDP port, but that path remains unconfigured and
-untested. A supervised Cloudflare Quick Tunnel now supplies public HTTPS/WSS
-for the friend-invite test service; its URL changes when the tunnel process
-restarts, and the resolver maps the stable HostID to the current gateway. This
-lets the browser use direct WSS without the signaling Worker for this route;
-the Worker remains the signed resolver lookup. It must not relay world data.
-Independent-network browser admission remains the open gate.
+Identity-required invitations are a separate route with no player number or
+bearer secret. `worldd` selects the local player only after accountd verifies
+a provider identity that matches a pre-registered identity, or after an
+authenticated ZeroTier NodeID is attached to the accepted overlay connection
+by libzt and read from server-owned context. Never infer ZeroTier identity
+from an IP address, browser-supplied field, or route metadata. Public HTTPS
+connections have no ZeroTier identity. Google, Facebook, and Telegram flows
+exist in source and are configured on the local gateway; provider-to-world
+browser sign-in remains an open end-to-end gate, and Meta is still in
+Development pending business verification.
 
-Compact tickets, provider identity pre-registration, and owner invite
-management remain separate open requirements below.
-The normal browser route is Worker lookup followed by direct HTTPS/WSS or
-WebRTC to a reachable provider. **Bearer invite admission foundation: 70%.**
-`worldd --create-invite PLAYER_NUMBER` issues a ticket with a random 128-bit
-secret, defaulting to 24 hours and refusing any longer lifetime; the server
-stores only its SHA-256 verifier and expires old
-records, and gates manifest, package, region, and gameplay access on admission.
-An invite can bind a verified world-scoped identity and a linked browser key;
-an unlinked key cannot extend a bearer claim beyond 24 hours. Focused server
-tests cover expiry, claim binding, key continuity, and invalid tickets. The
-current `i1-` wire format is still longer than the planned compact format,
-and browser-to-world phone acceptance remains pending. Per-invite abuse
-controls and complete owner tooling also remain to be verified.
+`accountd` remains a separate optional process on the world host. The service
+supervisor starts and monitors it alongside `worldd`; `worldd` proxies
+browser-facing provider requests to it over loopback. Provider secrets stay
+with the account service that verifies them. Each world keeps its own player
+records and admission policy. Shared ElseMesh provider verification and a
+destination-trusted, browser-key-bound credential for carrying identity across
+world portals remain roadmap work. Portal handoffs must not forward provider
+tokens or another world's account session. The source and destination worlds
+retain independent authority.
 
-HostID is more durable than managed IPv4/IPv6 addresses, which can be
-reassigned. The Worker resolves the HostID through the current signed worldd
-registration and returns the managed address; it does not relay world data.
-ZeroTier registration already gives worldd its current managed address, so
-this lookup does not need a ZeroTier Central API key. The visitor's device
-must join the shared network and the browser then connects directly to the
-resolved private address and ticket port. The Worker remains useful for
-address resolution and optional signaling, while the worldd validates the
-player-bound invite. A direct-IP ticket could remove address lookup but would
-become stale when the managed address changes. For browser-only visitors
-outside ZeroTier, direct WebRTC may fail under restrictive NAT; a direct
-HTTPS/WSS gateway requires inbound reachability. Do not silently route world
-content through the lookup Worker.
-See [invitation protocol](docs/world-network-protocol.md#invitation-admission-and-launch-grants).
-**Three-provider friend-invite acceptance (0% end-to-end):** acceptance requires the owner
-to create one world-local player and issue one `elsemesh.org?invite=` URL
-allowing that invited person to authenticate through any of their enabled
-Facebook, Google, or Telegram accounts. Each allowed account must be proven
-and bound to that same player; authentication through an unrelated account
-from an allowed provider must not redeem the invite. The browser must then
-open the invited world from the URL. Provider verification code, client IDs,
-server credentials, and the hosted test gateway are in place, but no complete
-provider-to-world browser sign-in has been verified; Meta remains in
-Development pending business verification. Keep contact details out of the
-URL and logs; a typed phone number, email, or profile URL is not proof of
-identity. **Owner player/invite management (CLI and private web UI): 15%.**
-`worldd` has basic invite issue/revoke and verified-subject register/revoke
-commands; full player records and the private management UI remain open. Provide
-`worldd player` and `worldd invite` subcommands for scripts plus a small owner
-web interface using the same validated operations. Support creating/editing
-world-local player records, linking only verified identities, setting invite
-provider allowlists/expiry, and revoking access. Keep the web UI on loopback by
-default; if enabled on a private network, keep it off the visitor gateway and
-require owner authentication. Support stable opaque IDs and structured CLI
-output. The interface and security boundaries are specified in
-[visitor identity and world-local state](docs/visitor-identity-and-world-state.md#owner-player-and-invitation-administration).
-A bearer ticket may have a shorter owner-selected lifetime, but never more
-than 24 hours. An identity-bound invite can require the visitor to authenticate
-with one of the verified providers registered for that player: Facebook,
-Google, and/or Telegram; those tickets do not need a bearer secret or player
-number. The owner can enable all three, allowing the visitor to choose any
-linked account. When `worldd` is configured for ZeroTier, ZeroTier identity
-association is enabled by default. The owner need not know the visitor's
-ZeroTier Host ID when creating an invite. The server's ztlib identity proves
-the server node, not the visitor; the visitor Host ID can be associated with
-the world-local record only after a verified client-side ZeroTier integration
-proves control of it. Browser ztlib/WebAssembly remains a feasibility and
-performance benchmark, not an implemented sign-in path. After
-authentication, the visitor chooses which verified, publicly linkable
-provider identity to show other players; authentication identity and visible
-identity are separate choices, and a private/no-link
-choice remains available. A signed ZeroTier route may carry the network ID and
-managed IP, provided the visitor's device has joined and been authorized on
-that network. Never include a private credential or
-reusable account token. A ZeroTier NodeID identifies the
-authenticated network node; an owner-controlled database association can make
-it a player identifier in that world. This association does not prove a
-Facebook, Google, or Telegram identity, and IP addresses remain route hints.
-The destination `worldd` remains the final admission authority. Until
-client-side ticket parsing, signature verification and remote admission are
-implemented and verified, the browser can use direct world/gateway URLs or
-configured resolver lookups; those are not revocable owner-issued tickets. A
-remote visitor still needs a reachable secure gateway, tunnel, or
-browser-compatible relay and an owner-authorized admission path. DNS or a
-redirect only reaches the static
-client; it does not make a private daemon reachable. The current Pages
-deployment serves `https://elsemesh.org` directly (HTTP 200, no redirect in
-the 2026-11-18 check); any future redirect must preserve the `invite` query.
+For route, account, and admission contracts, see [the invite goal](GOAL-invite-link.md),
+[the network protocol](docs/world-network-protocol.md#invitation-admission-and-launch-grants),
+[gateway resilience](docs/gateway-resilience.md#identifiers-and-routes), and
+[visitor identity](docs/visitor-identity-and-world-state.md).
 
 Invitation launches use the destination world's authored spawn as the preferred
 entry point. Move the player only when a player or colliding object occupies
