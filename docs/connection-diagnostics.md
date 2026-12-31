@@ -1,9 +1,11 @@
 # Connection and startup diagnostics
 
-Worldd-backed browser loads have a **Download diagnostics** button on the
-loading screen, including after a retry or portal navigation changes the URL
-route. It
-exports the current loader stage and detail count, route and transport outcome,
+The loading screen always has a **Download diagnostics** button, including
+before a world connection is available and after retry or portal navigation
+changes the URL route. If connection diagnostics have not initialized, the
+report sets `connectionDiagnosticsAvailable` to `false` and still exports the
+loader state; otherwise it includes the current loader stage and detail count,
+route and transport outcome,
 bounded startup-asset history, and recent or still-pending gateway requests.
 The report also names the current startup phase (`manifest`, `admission`,
 `region-selection`, `asset-selection`, `asset-preload`, package/component

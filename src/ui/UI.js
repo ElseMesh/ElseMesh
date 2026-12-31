@@ -2238,7 +2238,6 @@ export class UI {
 	setConnectionDiagnosticsProvider( provider ) {
 		this.connectionDiagnosticsProvider = typeof provider === 'function' ? provider : null;
 		if ( this.connectionDiagnosticsButton ) this.connectionDiagnosticsButton.hidden = ! this.connectionDiagnosticsProvider;
-		if ( this.loaderDiagnosticsButton ) this.loaderDiagnosticsButton.hidden = ! this.connectionDiagnosticsProvider;
 	}
 
 	setConnectionRetryHandler( handler ) {
@@ -2248,13 +2247,10 @@ export class UI {
 	#downloadConnectionDiagnostics() {
 		let report;
 		try { report = this.connectionDiagnosticsProvider?.(); } catch { report = null; }
-		if ( ! report ) {
-			this.toast( 'Connection report is not available yet' );
-			return;
-		}
 		const loaderState = this._loaderState();
 		const diagnosticReport = {
-			...report,
+			...( report || {} ),
+			connectionDiagnosticsAvailable: Boolean( report ),
 			loader: {
 				status: loaderState.status || null,
 				percentText: loaderState.pct?.textContent || null,
