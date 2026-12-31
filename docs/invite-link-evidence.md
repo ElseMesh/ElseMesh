@@ -2349,3 +2349,12 @@ diagnostic button; its loaded secondary browser bundle returned 200 and
 contained the v6 protocol, ICE-state and candidate-pair fields. The main entry
 bundle does not contain these strings because the transport module is split
 into a separate chunk. This verifies publication, not Flip7's runtime report.
+
+At 2026-12-31 23:53 UTC, the browser gateway fixture was extended to include
+the connection diagnostics in its result and require an injected failed ICE
+setup to appear as `connectionState: failed`. The first full E2E run stopped
+later at the opt-in visitor-cache upload with a timing validation error
+(`outlives-admission`); the same full test passed on immediate rerun, including
+the new failed-state assertion and all subsequent fallback cases. Treat the
+upload timing result as intermittent and not fixed. These local runs still do
+not identify the separate Flip7 stall.
