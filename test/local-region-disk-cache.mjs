@@ -103,6 +103,22 @@ try {
 	const corruptId = dataName.slice( 0, - 4 );
 	assert.equal( files.has( `${corruptId}.bin` ) || files.has( `${corruptId}.meta` ), false, 'corrupt payload and metadata files are removed while unrelated cache entries remain' );
 
+	const publicCache = await LocalRegionDiskCache.open( { worldId: 'elsemesh:public-content', cacheRevision: 'revision-public' } );
+	openedCaches.push( publicCache );
+	assert.equal( await publicCache.put( 'public-sha256-asset', bytes, digest, 1, true ), true, 'explicitly public immutable assets enter the persistent cache' );
+	const publicCacheID = Buffer.from( await crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( 'elsemesh:public-content\0revision-public\0public-sha256-asset' ) ) ).toString( 'hex' );
+	const publicCacheMetadata = publicCache.entries.get( publicCacheID );
+	publicCacheMetadata.cachedAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
+	files.set( `${publicCacheID}.meta`, new TextEncoder().encode( JSON.stringify( publicCacheMetadata ) ) );
+	const publicIndex = JSON.parse( new TextDecoder().decode( files.get( 'index.json' ) ) );
+	const publicIndexMetadata = publicIndex.entries.find( metadata => metadata.id === publicCacheID );
+	if ( publicIndexMetadata ) publicIndexMetadata.cachedAt = publicCacheMetadata.cachedAt;
+	files.set( 'index.json', new TextEncoder().encode( JSON.stringify( publicIndex ) ) );
+	assert.deepEqual( await publicCache.get( 'public-sha256-asset' ), bytes, 'public immutable content has no 30-day age expiry' );
+	const publicCacheReload = await LocalRegionDiskCache.open( { worldId: 'elsemesh:public-content', cacheRevision: 'revision-public' } );
+	openedCaches.push( publicCacheReload );
+	assert.deepEqual( await publicCacheReload.get( 'public-sha256-asset' ), bytes, 'public immutable retention survives a cache reopen after 30 days' );
+
 	const oldCacheTime = Date.now() - 25 * 60 * 60 * 1000;
 	for ( const [ id, metadata ] of cache.entries ) {
 		metadata.cachedAt = oldCacheTime;

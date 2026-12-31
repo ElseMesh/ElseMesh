@@ -934,7 +934,10 @@ export class LocalRegionConnector {
 		this.pendingDiskWriteBytes += queuedBytes;
 		const queuedAt = performance.now();
 		for ( const entry of entries ) this.pendingDiskWriteEntries.push( {
-			...entry, priorityRank: entry.priorityRank ?? this.assetPriorityRanks.get( entry.assetId ) ?? 4, label, queuedAt,
+			...entry,
+			priorityRank: entry.priorityRank ?? this.assetPriorityRanks.get( entry.assetId ) ?? 4,
+			publicImmutable: entry.publicImmutable ?? Boolean( this.#publicCDNAsset( entry.assetId ) ),
+			label, queuedAt,
 		} );
 		if ( this.diskWriteFlushTimer === null ) {
 			// A short provisional batching window collects sibling range writes without delaying delivery to the renderer.
@@ -955,6 +958,7 @@ export class LocalRegionConnector {
 					bytes: entry.bytes,
 					digest: typeof entry.digest === 'function' ? await entry.digest() : await entry.digest,
 					priorityRank: entry.priorityRank,
+					publicImmutable: entry.publicImmutable,
 				} ) ) );
 				const stored = await this.diskCache.putMany( prepared );
 				if ( this.regionDiagnostics ) console.info( 'ElseMesh local-region disk cache batch:', JSON.stringify( {
@@ -1208,7 +1212,7 @@ export class LocalRegionConnector {
 			if ( sha256 ) requireValue( await this.#matchesSHA256( result.bytes, sha256 ), 'Cached local region range does not match its digest' );
 			this.#cacheAssetRange( rangeKey, result, assetId );
 			if ( diskKey && totalLength !== undefined && rangeEnd === end ) {
-				this.#persistDiskEntries( [ { assetId: diskKey, bytes: result.bytes, digest: () => this.#rangeCacheDigest( assetId, result.bytes ), priorityRank: cachePriorityRank } ], 'local-region range' );
+				this.#persistDiskEntries( [ { assetId: diskKey, bytes: result.bytes, digest: () => this.#rangeCacheDigest( assetId, result.bytes ), priorityRank: cachePriorityRank, publicImmutable: Boolean( this.#publicCDNAsset( assetId ) ) } ], 'local-region range' );
 			}
 			return result;
 		}
@@ -1249,7 +1253,7 @@ export class LocalRegionConnector {
 			const result = { bytes, etag: returnedETag, start: rangeStart, end: rangeEnd, totalLength: returnedTotalLength };
 			this.#cacheAssetRange( rangeKey, result, assetId );
 			if ( diskKey && rangeStart === start && rangeEnd === end ) {
-				this.#persistDiskEntries( [ { assetId: diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ), priorityRank: cachePriorityRank } ], 'local-region range' );
+				this.#persistDiskEntries( [ { assetId: diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ), priorityRank: cachePriorityRank, publicImmutable: Boolean( this.#publicCDNAsset( assetId ) ) } ], 'local-region range' );
 			}
 			return result;
 		}, {}, { Range: `bytes=${start}-${end}` }, diagnosticWork ? assetId : null, diagnosticWork );
@@ -1348,7 +1352,7 @@ export class LocalRegionConnector {
 				this.#cacheAssetRange( range.key, value, assetId );
 				results[ range.index ] = value;
 				if ( range.diskKey ) {
-					diskEntries.push( { assetId: range.diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ), priorityRank: cachePriorityRank } );
+					diskEntries.push( { assetId: range.diskKey, bytes, digest: () => this.#rangeCacheDigest( assetId, bytes ), priorityRank: cachePriorityRank, publicImmutable: Boolean( this.#publicCDNAsset( assetId ) ) } );
 				}
 			}
 			this.#persistDiskEntries( diskEntries, 'local-region range batch' );

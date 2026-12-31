@@ -975,6 +975,12 @@ downloads but cannot revoke bytes already delivered to a browser. Public
 immutable assets may remain cached permanently. `worldd` and its provider
 choose or expose the content available to the browser, while the browser
 fetches the particular visible or nearby assets it needs.
+For dynamic-region OPFS, private and non-public hybrid entries are protected
+from app-driven pressure eviction for their first 24 hours and have a
+30-day maximum age, defaulting to that full month. Entries backed by an
+explicitly published immutable CDN asset have no age expiry; browser quota
+pressure can still evict them after the same 24-hour protection. SHA-256 asset
+IDs and provider cache revisions make updated content a new cache identity.
 Changing presence, doors, vehicles, and other shared simulation state continue
 over the world data connection to the authoritative `worldd`.
 

@@ -21,7 +21,7 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const CACHE_ID = /^[0-9a-f]{64}$/;
 
 function validMetadata( metadata, id ) {
-	return metadata?.schema === CACHE_SCHEMA && metadata.id === id && CACHE_ID.test( id || '' ) && Number.isSafeInteger( metadata.bytes ) && metadata.bytes >= 0 && ( metadata.digest === null || DIGEST.test( metadata.digest || '' ) ) && Number.isFinite( metadata.lastUsed ) && Number.isFinite( metadata.cachedAt ) && ( metadata.priorityRank === undefined || validPriorityRank( metadata.priorityRank ) );
+	return metadata?.schema === CACHE_SCHEMA && metadata.id === id && CACHE_ID.test( id || '' ) && Number.isSafeInteger( metadata.bytes ) && metadata.bytes >= 0 && ( metadata.digest === null || DIGEST.test( metadata.digest || '' ) ) && Number.isFinite( metadata.lastUsed ) && Number.isFinite( metadata.cachedAt ) && ( metadata.priorityRank === undefined || validPriorityRank( metadata.priorityRank ) ) && ( metadata.publicImmutable === undefined || typeof metadata.publicImmutable === 'boolean' );
 }
 
 function validPriorityRank( rank ) {
@@ -33,7 +33,7 @@ function metadataPriorityRank( metadata ) {
 }
 
 function expired( metadata, now = Date.now() ) {
-	return now - metadata.cachedAt >= MAX_CACHE_AGE_MS;
+	return metadata.publicImmutable !== true && now - metadata.cachedAt >= MAX_CACHE_AGE_MS;
 }
 
 async function sha256Hex( value ) {
@@ -339,15 +339,15 @@ export class LocalRegionDiskCache {
 		}
 	}
 
-	async put( assetId, bytes, digest, priorityRank = DEFAULT_PRIORITY_RANK ) {
-		return this.putMany( [ { assetId, bytes, digest, priorityRank } ] );
+	async put( assetId, bytes, digest, priorityRank = DEFAULT_PRIORITY_RANK, publicImmutable = false ) {
+		return this.putMany( [ { assetId, bytes, digest, priorityRank, publicImmutable } ] );
 	}
 
 	async putMany( entries ) {
 		if ( ! Array.isArray( entries ) || entries.length === 0 ) return true;
 		const totalBytes = entries.reduce( ( total, entry ) => total + ( entry?.bytes?.byteLength || 0 ), 0 );
 		if ( ! Number.isSafeInteger( totalBytes ) || totalBytes > MAX_PENDING_WRITE_BYTES || this.pendingWriteBytes + totalBytes > MAX_PENDING_WRITE_BYTES
-			|| entries.some( entry => typeof entry?.assetId !== 'string' || !( entry.bytes instanceof Uint8Array ) || !( entry.digest === null || DIGEST.test( entry.digest || '' ) ) || entry.priorityRank !== undefined && ! validPriorityRank( entry.priorityRank ) ) ) return false;
+			|| entries.some( entry => typeof entry?.assetId !== 'string' || !( entry.bytes instanceof Uint8Array ) || !( entry.digest === null || DIGEST.test( entry.digest || '' ) ) || entry.priorityRank !== undefined && ! validPriorityRank( entry.priorityRank ) || entry.publicImmutable !== undefined && typeof entry.publicImmutable !== 'boolean' ) ) return false;
 		this.pendingWriteBytes += totalBytes;
 		try {
 			await this.ready;
@@ -355,7 +355,7 @@ export class LocalRegionDiskCache {
 				if ( Date.now() >= this.nextIndexAt ) await this.#indexExistingEntries();
 				await this.#refreshBudget();
 				let storedAll = true;
-				for ( const { assetId, bytes, digest, priorityRank = DEFAULT_PRIORITY_RANK } of entries ) {
+				for ( const { assetId, bytes, digest, priorityRank = DEFAULT_PRIORITY_RANK, publicImmutable = false } of entries ) {
 					if ( bytes.byteLength > MAX_CACHE_BYTES || bytes.byteLength > this.budgetBytes ) {
 						storedAll = false;
 						continue;
@@ -372,7 +372,7 @@ export class LocalRegionDiskCache {
 					for ( let attempts = 0; attempts < 3 && ! stored; attempts ++ ) {
 						try {
 							await writeFile( this.directory, `${id}.bin`, bytes );
-							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, cachedAt: Date.now(), lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ), priorityRank: Math.min( metadataPriorityRank( existing ), priorityRank ) };
+							const metadata = { schema: CACHE_SCHEMA, id, bytes: bytes.byteLength, digest, cachedAt: Date.now(), lastUsed: this.#nextLastUsed( existing?.lastUsed || 0 ), priorityRank: Math.min( metadataPriorityRank( existing ), priorityRank ), publicImmutable: existing?.publicImmutable === true || publicImmutable === true };
 							await this.#writeMetadata( metadata );
 							this.entries.set( id, metadata );
 							this.cachedBytes = this.cachedBytes - ( existing?.bytes || 0 ) + bytes.byteLength;
