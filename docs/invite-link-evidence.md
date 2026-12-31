@@ -2214,3 +2214,12 @@ are reassembled from ordered WebRTC chunks. This confirms current protocol
 validation and diagnostics coverage, but does not identify the earlier
 Flip7 runtime failure because that run has no paired browser report or
 matching worldd trace.
+
+At 2026-12-31 22:22 UTC, `node test/world-cdn-publisher.mjs`,
+`node test/world-asset-cdn.mjs`, and `node test/world-provider-cdn-export.mjs`
+all exited 0. They cover credential-free static-directory staging, publisher
+receipt validation, provider revision pinning, browser digest/size checks,
+and cache policy. These are local fixtures only: no external CDN was
+published, no Cloudflare account or credential was used, and no cold browser
+download from a live static origin was verified. The active world manifest
+remains private.
