@@ -1835,3 +1835,12 @@ current direct ZeroTier locator and public gateway fallback; the invite store
 shows it active and unclaimed. Its bearer URL is not stored here. No browser
 session has used it yet, so paired browser/server request traces and complete
 scene loading remain unverified.
+
+On 2026-12-31, the loading report was extended to retain the last 48 loader
+progress updates and report detail-idle time, stage age, page visibility,
+maximum visible animation-frame gap, and supported Long Task Timing counts.
+This supplements the per-asset active/history records and correlated pending
+requests already in the report, helping distinguish a stalled transfer or
+install from progress callbacks ceasing or a busy/throttled browser main
+thread. It does not identify a specific browser task by source; that still
+requires the captured report and matching `worldd` request trace.

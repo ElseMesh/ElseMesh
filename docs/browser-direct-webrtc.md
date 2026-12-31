@@ -158,20 +158,24 @@ transport and does not make a browser join the overlay.
   bound to the selected world and PeerConnection. It is not a bearer token.
 - Do not report a direct connection until ICE reaches `connected` or
   `completed` and a request/reply round trip succeeds.
-- **TODO — 75% done — connection-path diagnostics:** the signed
+- **TODO — 95% done — connection-path diagnostics:** the signed
   `gatewayDataPolicy` defaults to `control-only`; the client blocks asset and
   dynamic-region fallback over that path and shows the reason in connection help. The
-  browser now keeps a bounded client-side report with selected route category,
-  transport, gateway data policy, provider attempts, safe failure categories,
-  local-network permission outcome, setup time, decoded CDN/worldd payload
-  bytes, and exact UTF-8 bytes for serialized WebSocket, WebTransport, and
-  WebRTC messages in both directions. The message totals include JSON/base64
-  overhead, not lower-level WebSocket, TLS, SCTP, QUIC, UDP, or IP framing. The
-  report can be downloaded from Settings and does not include invite codes,
-  account tokens, provider IDs, hostnames, raw error messages, or credentials.
-  Tests cover message counting and transport fallback, and a live host-side
-  browser report now survives dynamic-region startup. Verify the report flow
-  on Flip7.
+  browser report includes selected route category, transport, gateway policy,
+  provider attempts, safe failure categories, local-network permission,
+  transfer totals, serialized-message bytes, loader stage, bounded startup
+  asset work, correlated request IDs, a bounded loader progress timeline,
+  visible animation-frame gaps, and Long Task Timing counts where supported.
+  A frozen `16 / 86` report can show the last progress update, any active asset
+  phase and idle duration, pending request, and whether the page was visible or
+  had long main-thread tasks. Dynamic-region range requests retain their
+  startup work ID and SHA-256 asset ID through `worldd` logging. Reports and
+  logs omit invite/account credentials, provider IDs, hostnames, raw exception
+  text, and region paths. Serialized-message totals include
+  JSON/base64 overhead, not lower-level WebSocket, TLS, SCTP, QUIC, UDP, or IP
+  framing. Focused diagnostics, GLB-range, local-region, and `worldd` tests
+  pass; the instrumented daemon is deployed and the page serves its matching
+  build. Verify the correlated report with a successful Flip7 run.
 - **TODO — 75% done — shared ZeroTier fallback onboarding:** the loader offers
   the shared ElseMesh network when direct UDP/WebRTC fails or a public route is
   unavailable while a signed private route exists. It shows the network ID,

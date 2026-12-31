@@ -2261,6 +2261,12 @@ export class UI {
 				elapsedText: loaderState.time?.textContent || null,
 				detailDone: loaderState.detailDone,
 				detailTotal: loaderState.detailTotal,
+				detailIdleMs: Math.round( performance.now() - loaderState.lastProgressAt ),
+				stageAgeMs: Math.round( performance.now() - loaderState.stageT ),
+				visibility: document.visibilityState,
+				maxVisibleFrameGapMs: loaderState.maxVisibleFrameGapMs,
+				longTasks: { count: loaderState.longTaskCount, maxDurationMs: loaderState.longTaskMaxMs },
+				progressHistory: loaderState.progressHistory.map( entry => ( { ...entry } ) ),
 			},
 		};
 		const blob = new Blob( [ `${JSON.stringify( diagnosticReport, null, 2 )}\n` ], { type: 'application/json' } );
@@ -3506,6 +3512,9 @@ export class UI {
 			ld.detail = - 1;
 			ld.detailDone = null;
 			ld.detailTotal = null;
+			ld.lastProgressAt = performance.now();
+			ld.progressHistory.push( { atMs: Math.round( ld.lastProgressAt - ld.t0 ), kind: 'stage', progress: Math.round( p * 1000 ) / 1000, until: Math.round( ld.until * 1000 ) / 1000 } );
+			if ( ld.progressHistory.length > 48 ) ld.progressHistory.shift();
 			if ( p >= 1 ) ld.shown = 1;
 
 		}
@@ -3529,6 +3538,9 @@ export class UI {
 		ld.detail = clamp( done / total, 0, 1 );
 		ld.detailDone = done;
 		ld.detailTotal = total;
+		ld.lastProgressAt = performance.now();
+		ld.progressHistory.push( { atMs: Math.round( ld.lastProgressAt - ld.t0 ), kind: 'detail', done, total } );
+		if ( ld.progressHistory.length > 48 ) ld.progressHistory.shift();
 		if ( status != null ) ld.status = String( status );
 		if ( ld.statusEl ) ld.statusEl.textContent = `${ ld.status.replace( /…$/, '' ) } · ${ done } / ${ total }`;
 		this._loaderPaint();
@@ -3713,12 +3725,29 @@ export class UI {
 		const ld = this._ld = {
 			from: 0, until: 0.05, shown: 0, stageT: performance.now(), tau: 6000, detail: - 1, detailDone: null, detailTotal: null, status: '',
 			t0: performance.now(), stopped: false,
+			lastProgressAt: performance.now(), lastFrameAt: null, maxVisibleFrameGapMs: 0,
+			longTaskCount: 0, longTaskMaxMs: 0, progressHistory: [],
 			fill: q( '.loader-fill' ), pct: q( '.loader-pct' ), time: q( '.loader-time' ), statusEl: q( '.loader-status' ),
 		};
+		if ( typeof PerformanceObserver === 'function' ) {
+			try {
+				const observer = new PerformanceObserver( list => {
+					for ( const entry of list.getEntries() ) {
+						ld.longTaskCount ++;
+						ld.longTaskMaxMs = Math.max( ld.longTaskMaxMs, Math.round( entry.duration ) );
+					}
+				} );
+				observer.observe( { type: 'longtask', buffered: true } );
+				ld.longTaskObserver = observer;
+			} catch { /* Long Task Timing is optional and not exposed by every browser. */ }
+		}
 		// eased bar + elapsed clock while scripts run (the CSS glint and tips keep moving when they don't)
 		const tick = () => {
 
 			if ( ld.stopped ) return;
+			const now = performance.now();
+			if ( ld.lastFrameAt !== null && document.visibilityState === 'visible' ) ld.maxVisibleFrameGapMs = Math.max( ld.maxVisibleFrameGapMs, Math.round( now - ld.lastFrameAt ) );
+			ld.lastFrameAt = now;
 			this._loaderPaint();
 			ld.raf = requestAnimationFrame( tick );
 
