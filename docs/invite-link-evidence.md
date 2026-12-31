@@ -2120,3 +2120,10 @@ the player number and both routes; the ticket is active in the invite store.
 Its bearer URL is not stored here. Flip7 is currently dozing with the
 notification shade in focus. No app was launched and no display was woken; an
 isolated browser invite run remains pending.
+
+At 2026-12-31 20:14 UTC, the friend-invite `worldd` system service was active.
+Its journal contained no invite, manifest, region, presence, or asset request
+traces after the player-3 test link was sent. This does not establish whether
+the link was opened; it only means no corresponding request had reached the
+trace-producing `worldd` paths by that check. The browser diagnostics report
+and a completed Flip7 scene load remain pending.
