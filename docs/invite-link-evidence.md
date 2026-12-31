@@ -2020,3 +2020,17 @@ ZeroTier locator, a fresh no-expiry player-1 bearer invite was issued for the
 spawn-allocation build. The invite store contains one active no-expiry
 player-1 bearer ticket. Its bearer URL was sent directly to the user and is
 not stored in this repository; no browser result has been observed yet.
+
+At 2026-12-31 17:16 WET, Flip7 became visible through the existing ADB
+transport. A fresh virtual display was created. Its first ElseMesh tab showed
+stale client build `67a53bd5`; the live index reported build `861e9a7e`. A
+cache-busted navigation loaded `861e9a7e`, and the daemon logged successful
+`visitor.challenge`, `invite.admit`, `manifest.get`, and two `region.get`
+requests. No `presence.admit` or `asset.get` trace followed in this capture,
+and no browser diagnostics report was collected. The Chrome target mapping
+changed during inspection and the virtual display returned to an unrelated
+existing tab, so this run does not verify complete scene loading or prove the
+browser's selected route. The scrcpy session and temporary DevTools forward
+were stopped; the device was put back to sleep and the disposable captures
+were removed. A clean Flip7 render, direct ZeroTier route proof, and a paired
+browser diagnostics report remain outstanding.
