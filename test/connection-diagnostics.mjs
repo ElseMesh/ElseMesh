@@ -46,6 +46,9 @@ for ( let index = 0; index < 256; index ++ ) {
 const contentRequest = heartbeatBounded.startRequest( { requestId: 'content-after-heartbeats', type: 'region.get', assetId: `sha256:${'b'.repeat( 64 )}`, workId: 7 } );
 heartbeatBounded.finishRequest( contentRequest, { response: { type: 'region.response', regionBody: 'YWJj' } } );
 assert.ok( heartbeatBounded.snapshot().requests.history.some( request => request.requestType === 'region.get' && request.requestId === 'content-after-heartbeats' ), 'content request correlation survives sustained presence heartbeats' );
+const ktx2Work = heartbeatBounded.startWork( { kind: 'startup-asset', assetId: `sha256:${'c'.repeat( 64 )}` } );
+heartbeatBounded.finishWork( ktx2Work, { success: false, error: Object.assign( new Error( 'private decoder text' ), { code: 'KTX2_WORKER_TIMEOUT' } ) } );
+assert.equal( heartbeatBounded.snapshot().startupWork.history.at( - 1 ).reason, 'KTX2_WORKER_TIMEOUT', 'KTX2 worker stalls retain their safe diagnostic category' );
 
 const assetID = `sha256:${'a'.repeat( 64 )}`;
 const work = diagnostics.startWork( { kind: 'startup-asset', assetId: assetID, stage: 'fetching', expectedBytes: 4096 } );

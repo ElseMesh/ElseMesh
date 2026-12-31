@@ -7,10 +7,14 @@ import {
 	RGBAFormat,
 	SRGBColorSpace,
 } from 'three';
+import { WorkerPool } from 'three/addons/utils/WorkerPool.js';
 import { GPU } from '../gpu/GPU.js';
 
 const BASIS_TRANSCODER_PATH = `${ import.meta.env?.BASE_URL || '/' }basis/`;
 const KTX2_IDENTIFIER = [ 0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a ];
+const KTX2_DECODE_TIMEOUT_MS = 60_000;
+const KTX2_WORKER_FAILED_MESSAGE = 'ELSEMESH_KTX2_WORKER_FAILED';
+const KTX2_WORKER_TIMEOUT_MESSAGE = 'ELSEMESH_KTX2_WORKER_TIMEOUT';
 
 let webGPUDecoder;
 let webGPUDecoderSupportsBC = false;
@@ -20,10 +24,44 @@ function reportDiagnosticPhase( callback, phase ) {
 	try { callback?.( phase ); } catch { /* Diagnostics must not interrupt texture decoding. */ }
 }
 
+class KTX2WorkerPool extends WorkerPool {
+	constructor() {
+		super( 1 );
+		this.watchedWorkers = new WeakSet();
+	}
+
+	_initWorker( workerId ) {
+		super._initWorker( workerId );
+		const worker = this.workers[ workerId ];
+		if ( ! worker || this.watchedWorkers.has( worker ) ) return;
+		this.watchedWorkers.add( worker );
+		const fail = () => this.failAll( KTX2_WORKER_FAILED_MESSAGE );
+		worker.addEventListener( 'error', fail, { once: true } );
+		worker.addEventListener( 'messageerror', fail, { once: true } );
+	}
+
+	failAll( message ) {
+		const event = { data: { type: 'error', error: message, data: {} } };
+		const workers = this.workers.slice();
+		const pending = this.workersResolve.slice();
+		const queued = this.queue.splice( 0 );
+		this.workers = [];
+		this.workersResolve = [];
+		this.workerStatus = 0;
+		for ( const worker of workers ) worker?.terminate();
+		for ( const resolve of pending ) resolve?.( event );
+		for ( const request of queued ) request.resolve( event );
+	}
+}
+
+function createKTX2Loader() {
+	const loader = new KTX2Loader();
+	loader.workerPool = new KTX2WorkerPool();
+	return loader.setTranscoderPath( BASIS_TRANSCODER_PATH ).setWorkerLimit( 1 );
+}
+
 function createLoader() {
-	return new KTX2Loader()
-		.setTranscoderPath( BASIS_TRANSCODER_PATH )
-		.setWorkerLimit( 1 );
+	return createKTX2Loader();
 }
 
 export function createWebGLKTX2Loader( renderer, { forceRGBA = false } = {} ) {
@@ -56,14 +94,58 @@ export function canUploadBCTexture( width, height ) {
 	return width >= 4 && height >= 4 && width % 4 === 0 && height % 4 === 0;
 }
 
-export async function decodeKTX2( bytes, { forceRGBA = false, onDiagnosticPhase = null } = {} ) {
-	if ( globalThis.__assetKTX2 ) return globalThis.__assetKTX2( bytes, { forceRGBA } );
+export async function decodeKTX2( bytes, { forceRGBA = false, onDiagnosticPhase = null, timeoutMs = KTX2_DECODE_TIMEOUT_MS } = {} ) {
+	const boundedDecode = promise => {
+		let timer;
+		const timeout = new Promise( ( _resolve, reject ) => {
+			timer = setTimeout( () => {
+				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-timeout' );
+				const error = new Error( 'KTX2 decoder did not respond before the timeout' );
+				error.code = 'KTX2_WORKER_TIMEOUT';
+				reject( error );
+			}, timeoutMs );
+		} );
+		return Promise.race( [ promise, timeout ] ).finally( () => clearTimeout( timer ) );
+	};
+	const parseWithWorker = async ( loader, input ) => {
+		try {
+			return await boundedDecode( new Promise( ( resolve, reject ) => {
+				loader.parse( input, resolve, reject );
+			} ) );
+		} catch ( error ) {
+			if ( error === KTX2_WORKER_FAILED_MESSAGE ) {
+				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-error' );
+				const failure = new Error( 'KTX2 decoder worker failed' );
+				failure.code = 'KTX2_WORKER_FAILED';
+				throw failure;
+			}
+			if ( error === KTX2_WORKER_TIMEOUT_MESSAGE ) {
+				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-timeout' );
+				const failure = new Error( 'KTX2 decoder worker timed out' );
+				failure.code = 'KTX2_WORKER_TIMEOUT';
+				throw failure;
+			}
+			if ( error?.code === 'KTX2_WORKER_TIMEOUT' ) {
+				loader.workerPool.failAll( KTX2_WORKER_TIMEOUT_MESSAGE );
+				if ( webGPUDecoder === loader ) {
+					webGPUDecoder = null;
+					webGPUDecoderSupportsBC = false;
+				}
+				if ( webGPUFallbackDecoder === loader ) webGPUFallbackDecoder = null;
+				throw error;
+			}
+			const failure = new Error( 'KTX2 decoder failed' );
+			failure.code = 'KTX2_DECODE_FAILED';
+			throw failure;
+		}
+	};
+	if ( globalThis.__assetKTX2 ) return boundedDecode( globalThis.__assetKTX2( bytes, { forceRGBA } ) );
 
 	const supportsBC = GPU.features.has( 'texture-compression-bc' ) && ! forceRGBA;
 	if ( ! webGPUDecoder || webGPUDecoderSupportsBC !== supportsBC ) {
 
 		webGPUDecoderSupportsBC = supportsBC;
-		webGPUDecoder = createLoader().detectSupport( {
+		webGPUDecoder = createKTX2Loader().detectSupport( {
 			// ElseMesh owns WebGPU texture uploads; request BC when the device can
 			// sample it, and retain the loader's RGBA fallback for other adapters.
 			isWebGPURenderer: true,
@@ -80,9 +162,8 @@ export async function decodeKTX2( bytes, { forceRGBA = false, onDiagnosticPhase 
 	const start = data.byteOffset;
 	const input = data.buffer.slice( start, start + data.byteLength );
 	reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-parse' );
-	let texture = await new Promise( ( resolve, reject ) => {
-		webGPUDecoder.parse( input, resolve, reject );
-	} );
+	const decoder = webGPUDecoder;
+	let texture = await parseWithWorker( decoder, input );
 	reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-worker-ready' );
 	try {
 		const format = texture.format === RGBA_BPTC_Format
@@ -99,7 +180,7 @@ export async function decodeKTX2( bytes, { forceRGBA = false, onDiagnosticPhase 
 				webGPUFallbackDecoder ||= createLoader().detectSupport( { isWebGPURenderer: true, hasFeature: () => false } );
 				const fallbackInput = data.buffer.slice( data.byteOffset, data.byteOffset + data.byteLength );
 				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-rgba-fallback' );
-				texture = await new Promise( ( resolve, reject ) => webGPUFallbackDecoder.parse( fallbackInput, resolve, reject ) );
+				texture = await parseWithWorker( webGPUFallbackDecoder, fallbackInput );
 				reportDiagnosticPhase( onDiagnosticPhase, 'gltf-ktx2-fallback-ready' );
 
 			} else {

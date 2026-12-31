@@ -15,9 +15,12 @@ phase, elapsed and idle time, and safe failure categories. Progressive GLB
 loads identify the range or assembly phase. Scene installation further reports
 material-adapter preparation, GLB parsing, texture asset fetch/decode/GPU
 upload, geometry construction, and scene insertion. Texture decoding separates
-KTX2 worker parsing from browser raster bitmap decoding and readback. A phase
-is the most recent checkpoint, so an old `updatedAtMs` identifies where an
-asynchronous operation stopped making progress.
+KTX2 worker parsing from browser raster bitmap decoding and readback. KTX2
+workers have an error-aware pool and a 60-second response bound; worker errors
+and non-responses become safe `KTX2_WORKER_FAILED` or `KTX2_WORKER_TIMEOUT`
+work reasons instead of leaving startup pending forever. A phase is the most
+recent checkpoint, so an old `updatedAtMs` identifies where an asynchronous
+operation stopped making progress.
 
 The report keeps the newest 96 startup-work events and 128 gateway-request
 events, plus at most 32 active operations. High-rate `presence.update`

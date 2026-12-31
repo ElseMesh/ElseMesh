@@ -71,6 +71,37 @@ try {
 	const image = await decodeKTX2( ktx2Bytes, { onDiagnosticPhase: phase => decodePhases.push( phase ) } );
 	if ( ! decodePhases.includes( 'gltf-ktx2-worker-parse' ) || ! decodePhases.includes( 'gltf-ktx2-worker-ready' ) ) throw new Error( 'KTX2 worker decode phases were not reported' );
 	if ( image.width !== 16 || image.height !== 16 ) throw new Error( `unexpected dimensions ${image.width}x${image.height}` );
+	const previousAssetKTX2 = globalThis.__assetKTX2;
+	const timeoutPhases = [];
+	globalThis.__assetKTX2 = () => new Promise( () => {} );
+	let timeoutError = null;
+	try {
+		await decodeKTX2( ktx2Bytes, { timeoutMs: 5, onDiagnosticPhase: phase => timeoutPhases.push( phase ) } );
+	} catch ( error ) { timeoutError = error; }
+	finally {
+		if ( previousAssetKTX2 === undefined ) delete globalThis.__assetKTX2;
+		else globalThis.__assetKTX2 = previousAssetKTX2;
+	}
+	if ( timeoutError?.code !== 'KTX2_WORKER_TIMEOUT' || ! timeoutPhases.includes( 'gltf-ktx2-worker-timeout' ) ) throw new Error( 'Non-responsive KTX2 decoder did not fail with a diagnostic timeout' );
+	const hadBCFeature = GPU.features.has( 'texture-compression-bc' );
+	const nativeWorker = globalThis.Worker;
+	const workerErrorPhases = [];
+	globalThis.Worker = class extends EventTarget {
+		postMessage() { queueMicrotask( () => this.dispatchEvent( new Event( 'error' ) ) ); }
+		terminate() {}
+	};
+	if ( hadBCFeature ) GPU.features.delete( 'texture-compression-bc' );
+	else GPU.features.add( 'texture-compression-bc' );
+	let workerError = null;
+	try {
+		await decodeKTX2( ktx2Bytes, { onDiagnosticPhase: phase => workerErrorPhases.push( phase ) } );
+	} catch ( error ) { workerError = error; }
+	finally {
+		globalThis.Worker = nativeWorker;
+		if ( hadBCFeature ) GPU.features.add( 'texture-compression-bc' );
+		else GPU.features.delete( 'texture-compression-bc' );
+	}
+	if ( workerError?.code !== 'KTX2_WORKER_FAILED' || ! workerErrorPhases.includes( 'gltf-ktx2-worker-error' ) ) throw new Error( 'KTX2 worker errors did not reject with a diagnostic failure' );
 	const sourceLevelCount = new DataView( ktx2Bytes.buffer, ktx2Bytes.byteOffset, ktx2Bytes.byteLength ).getUint32( 40, true );
 	const rangeETag = `"sha256-${'0'.repeat( 64 )}"`;
 	const sourceGLB = makeGLB( ktx2Bytes );
