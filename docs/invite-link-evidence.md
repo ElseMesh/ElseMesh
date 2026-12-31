@@ -2301,3 +2301,14 @@ fallbacks, CDN delivery, owner fallback, cache seeding, and resolver-discovered
 gateway access. An earlier run had fallen back successfully to the owner but
 reported zero peer bytes; these two passes do not establish that the earlier
 peer-transfer failure is fixed or explain the separate Flip7 stall.
+
+At 2026-12-31 23:27 UTC, the loader report control was changed to remain
+available before connection diagnostics initialize. A click now exports the
+loader stage and progress history even without a connection snapshot, with
+`connectionDiagnosticsAvailable: false`. `npm run build` and
+`node test/connection-diagnostics.mjs` passed in the external build tree.
+GitHub Pages deployment `53055130936` succeeded for commit `9714f3b2`; a
+read-only check of `https://elsemesh.org/` returned the matching commit tag,
+visible loader button markup, and a JavaScript bundle containing the new
+availability field. A fresh Flip7 report is still needed to match the
+reported stall with browser and worldd requests.
