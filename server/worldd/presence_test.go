@@ -389,6 +389,9 @@ func TestBearerInviteCapabilityAndActivePresenceExpireWithTicket(t *testing.T) {
 	if err != nil || response.ContentCapability == "" {
 		t.Fatalf("initial presence admission: response=%+v err=%v", response, err)
 	}
+	if response.ContentCapabilityExpiresAt != ticketExpiry.Unix() {
+		t.Fatalf("initial presence capability expiry = %d, want ticket expiry %d", response.ContentCapabilityExpiresAt, ticketExpiry.Unix())
+	}
 	presenceCapability := response.ContentCapability
 	for minute := 1; minute < 5; minute++ {
 		pose := presenceTestPose()
@@ -402,6 +405,9 @@ func TestBearerInviteCapabilityAndActivePresenceExpireWithTicket(t *testing.T) {
 		}
 		if response.ContentCapability != "" {
 			presenceCapability = response.ContentCapability
+		}
+		if response.ContentCapabilityExpiresAt != ticketExpiry.Unix() {
+			t.Fatalf("active presence capability expiry at minute %d = %d, want ticket expiry %d", minute, response.ContentCapabilityExpiresAt, ticketExpiry.Unix())
 		}
 	}
 	if response.ContentCapabilityExpiresAt != ticketExpiry.Unix() {

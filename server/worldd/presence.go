@@ -662,9 +662,12 @@ func (d *daemon) presenceRequest(request gatewayMessage, now time.Time) (peerRes
 		players = append(players, p)
 	}
 	sort.Slice(players, func(i, j int) bool { return players[i].ID < players[j].ID })
-	responseCapabilityExpiresAt := now.Add(presenceTTL)
-	if !contentCapabilityExpiresAt.IsZero() && contentCapabilityExpiresAt.Before(responseCapabilityExpiresAt) {
-		responseCapabilityExpiresAt = contentCapabilityExpiresAt
+	// Content admission can outlive an idle presence record. Report the
+	// capability's own expiry so clients can validate short-lived peer grants;
+	// presenceTTL still controls when the player's live presence is removed.
+	responseCapabilityExpiresAt := contentCapabilityExpiresAt
+	if responseCapabilityExpiresAt.IsZero() {
+		responseCapabilityExpiresAt = now.Add(presenceTTL)
 	}
 	response := peerResponse{Type: "presence", WorldID: d.world.WorldID, RequestID: request.RequestID, PlayerID: request.presenceKey, Players: players, DoorStates: d.doorStateSnapshotLocked(), ContentCapability: contentCapability, ContentCapabilityExpiresAt: responseCapabilityExpiresAt.Unix()}
 	if request.Type == "presence.update" && d.regionProvider != nil {
