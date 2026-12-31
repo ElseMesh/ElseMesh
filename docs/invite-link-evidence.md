@@ -2088,3 +2088,10 @@ could not open its DevTools socket; the rerun with the repository-required
 host access exited successfully. The post-answer ICE case is simulated, not a
 natural ICE/NAT failure. This fixture does not establish independent-network,
 public CDN, or Flip7 behavior.
+
+The cache-retention update was committed as `2e696bfa`; its focused
+`local-region-disk-cache`, `local-region-connector`, and `world-asset-cdn`
+tests passed, and the production browser bundle built successfully. GitHub
+Pages run `53021448909` completed successfully, and a live `https://elsemesh.org/`
+fetch reported build `2e696bfa`. This verifies source-to-site deployment, not
+OPFS behavior on Flip7 or a live first-visit CDN download.
