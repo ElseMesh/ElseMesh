@@ -2246,3 +2246,10 @@ and 401 for `/api/world/manifest` and a syntactically valid asset path. This
 rechecks the public discovery versus admitted-content boundary from a host
 outside the hosting LAN; it does not verify a valid invite, asset download,
 or browser-selected transport.
+
+At 2026-12-31 22:45 UTC, a read-only fetch of the live public node-record
+response from Pi3 showed the current Tailscale Funnel origin, `world-data`
+gateway policy, and a private gateway in the configured `172.22.0.0/16`
+range. The advertised public gateway field did not contain the old Quick
+Tunnel host. This checked the response fields; it did not independently
+verify the node-record signature or prove browser route selection.
