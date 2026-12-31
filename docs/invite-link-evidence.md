@@ -2239,3 +2239,10 @@ reported ElseMesh `OK` at `172.22.229.130/16`, Modest Henry no longer
 appeared as joined, and Flip7's observed public egress no longer matched
 Pi3's. This restores the direct ElseMesh network for its separate visual and
 invite checks; no browser invite was opened during either route test.
+
+At 2026-12-31 22:42 UTC, credential-free GET checks from Pi3 through the
+active public Funnel returned 200 for `/healthz` and the signed node record,
+and 401 for `/api/world/manifest` and a syntactically valid asset path. This
+rechecks the public discovery versus admitted-content boundary from a host
+outside the hosting LAN; it does not verify a valid invite, asset download,
+or browser-selected transport.
