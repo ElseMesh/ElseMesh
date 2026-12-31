@@ -2152,3 +2152,10 @@ Chrome route selection, invite admission, or scene loading.
 At 2026-12-31 20:39 UTC, a fresh read-only UPnP/IGD query on the host's LAN
 found no discoverable device. This does not rule out manual router forwarding
 or other upstream NAT configuration.
+
+At 2026-12-31 20:41 UTC, Pi3's public IPv4 egress was distinct from this
+host's. TCP probes from Pi3 to the host's public IPv4 on the known SSH,
+Tailscale HTTPS, accountd, region-provider, and worldd TCP listener ports all
+reported closed or filtered. The public Funnel hostname remains a separate
+reachable route. This does not determine UDP reachability, manual router
+mappings, or all upstream NAT behavior.

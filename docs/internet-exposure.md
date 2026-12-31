@@ -748,3 +748,11 @@ At 2026-12-31 20:39 UTC, a fresh read-only UPnP/IGD query found no device on
 the current LAN. This rules out a discoverable UPnP mapping through that LAN
 at the time of the check; it does not rule out manual router forwarding or
 another upstream NAT configuration.
+
+At 2026-12-31 20:41 UTC, Pi3's public IPv4 egress was distinct from this
+host's. From Pi3, TCP probes to this host's public IPv4 on the known SSH,
+Tailscale HTTPS, accountd, region-provider, and worldd TCP listener ports all
+reported closed or filtered. The public Funnel hostname remains a separate
+reachable route. These results cover the tested TCP ports from Pi3; they do
+not determine UDP reachability, manual router mappings, or all upstream NAT
+behavior.
