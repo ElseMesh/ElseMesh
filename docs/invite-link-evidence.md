@@ -81,6 +81,12 @@ current direct ZeroTier locator and public Tailscale gateway. It did not
 replace any existing invite, and its bearer URL was delivered to the user but
 is not stored in this repository. Flip7 verification is pending.
 
+At 20:20 WET, Pi3 routed to the current signed direct ZeroTier locator over
+its ElseMesh interface. `/healthz` returned HTTP 200; unauthenticated
+manifest and asset requests returned 401. This confirms post-deployment
+host-level reachability and admission enforcement, not browser transport
+selection or rendered gameplay.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
