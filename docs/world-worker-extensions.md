@@ -58,6 +58,15 @@ supported browser engines and low-memory devices before raising any of these
 limits; if hard memory isolation is required, this Worker design cannot provide
 that guarantee by itself.
 
+A disposable headless Chromium profile was stress-tested with 16 one-MiB
+modules and 32 near-limit messages per Worker. All 512 calls completed under a
+1 GiB Linux cgroup limit with a 547 MiB whole-scope peak and no memory-limit or
+OOM events. Under a 512 MiB limit, all calls still completed without an OOM
+kill, but the cgroup hit its memory cap 165 times. The Vite test server and
+browser were both inside the measured scope. This is a synthetic desktop
+stress profile, not a mobile-device benchmark or a guarantee for other browser
+engines and memory allocators.
+
 ## Package and ownership boundary
 
 The signed manifest authenticates the module bytes and the browser verifies the
@@ -79,9 +88,10 @@ create a nested Worker; signed package loading, activation, and teardown also
 passed. Playwright's Firefox is patched, and its WebKit is a Linux port derived
 from WebKit sources; these runs do not establish distro Firefox/ESR or Safari
 behavior. See the [Playwright browser notes](https://playwright.dev/docs/browsers).
-Aggregate behavior on low-memory devices remains unverified. The live local
-`worldd` test separately verifies admitted extension asset loading, activation
-dispatch, and teardown through the sandbox.
+The constrained desktop stress profile above passed; actual low-memory-device
+behavior remains unverified. The live local `worldd` test separately verifies
+admitted extension asset loading, activation dispatch, and teardown through the
+sandbox.
 WebGPU and WebGL world activation create, expose, and dispose the generic
 runtime through behavior registry contexts. The Tidewater package is its first
 consumer: its signed fishing rules module receives the authored schedule during
