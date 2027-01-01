@@ -163,7 +163,10 @@ matching active WebRTC uploads. Failed delivery is logged; disconnected caches
 fall back to grant expiry. The revocation state is in memory, so a cache restart
 also falls back to the remaining grant lifetime. Visitor upload grants have a
 two-minute maximum lifetime and are shortened to the admission and cache
-authorization expiry.
+authorization expiry. The capability expiry is independent of the
+presence-refresh deadline: a heartbeat may renew the session more frequently
+without shortening a still-valid invite or the grants derived from its content
+capability. Keep these timestamps distinct in presence responses.
 An accepted portal handoff becomes a destination-local admission. Disabling
 the source portal blocks future handoffs but does not revoke a destination
 session that already accepted one. Destination-local revocation can stop new

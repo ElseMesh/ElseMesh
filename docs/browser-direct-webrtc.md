@@ -176,6 +176,12 @@ transport and does not make a browser join the overlay.
   framing. Focused diagnostics, GLB-range, local-region, and `worldd` tests
   pass; the instrumented daemon is deployed and the page serves its matching
   build. Verify the correlated report with a successful Flip7 run.
+- **Reported dynamic-region validation error:** the browser now accepts valid
+  chunked `200` and `304` responses when optional `regionHeaders` is omitted.
+  This matches a class of response that can trigger “Worldd returned an
+  invalid dynamic region response,” but the original Flip7 response was not
+  captured, so this is not a confirmed diagnosis. `test/world-rendezvous.mjs`
+  covers both response forms.
 - **TODO — 75% done — shared ZeroTier fallback onboarding:** the loader offers
   the shared ElseMesh network when direct UDP/WebRTC fails or a public route is
   unavailable while a signed private route exists. It shows the network ID,

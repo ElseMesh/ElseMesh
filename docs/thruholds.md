@@ -91,7 +91,40 @@ For the concrete volunteer-node setup, persistent identities, multi-bootstrap an
 
 Android restricts the netlink interface scan used by libp2p. On Termux, provide each reachable interface address with repeatable `--announce-address` values; accepted forms are `/ip4/<address>/tcp/<port>`, `/ip6/<address>/tcp/<port>`, and the corresponding `/udp/<port>/quic-v1` form. These addresses are advertised in signed node records and DHT results. A private Wi-Fi address is only reachable on that LAN; Internet access still needs a forwarded public port or a configured relay. Without an address reachable by intended peers, the daemon can run and serve the local browser gateway but other nodes may not dial it.
 
-Bearer invites use a compact `i3-` ticket containing the persistent 8-byte WorldID and a four-byte locator field. In the default build, the field holds the direct ZeroTier IPv4-plus-port locator; a build made with `tools/build-server.sh --without-zerotier` stores four zero bytes and requires a public gateway for `--create-invite`. The ticket stays in the URL fragment and never contains a ZeroTier NodeID, network ID, or signed node record. `worldd --create-invite PLAYER_NUMBER --invite-private-ipv4 <172.22-address> --p2p-port <fixed-port>` creates a non-expiring bearer ticket by default; `--invite-expires-in 24h` sets an optional expiry (maximum 24 hours). Owners can revoke a ticket with `--revoke-invite`, or replace unclaimed invites for a player with `--replace-invite`. Use the same fixed `--p2p-port` as the running daemon. The World panel's **Share registered-player invite** control creates a different, identity-required route. The default build includes its direct locator; a no-ZeroTier build omits that field when a public gateway or resolver is available. The visitor must prove an identity already registered to a player in that world. This can be a verified provider identity or an authenticated ZeroTier identity; the browser also proves possession of its linked browser key. The route contains neither a player number nor a bearer ticket. When a locator is present, clients try it before the public gateway or resolver/directory. A no-ZeroTier invite starts with its public route. Visitors without ZeroTier or a usable private route continue to public HTTPS/WSS or WebRTC paths. The resolver does not carry world data. See [gateway resilience](gateway-resilience.md#identifiers-and-routes). Portal crossings update the address bar to the destination route. Configured discovery resolves only the known destination WorldID to signed provider records; it does not provide a public world list or grant access. The browser verifies those records before trying their gateways. The URL selects a route; ownership and permissions still come from signed world documents, never from unsigned query parameters.
+Bearer invites use a compact `i3-` ticket containing the persistent 8-byte
+WorldID and a four-byte locator field. In the default build, the field holds
+the direct ZeroTier IPv4-plus-port locator; a build made with
+`tools/build-server.sh --without-zerotier` stores four zero bytes and requires
+a public gateway for `--create-invite`. The ticket stays in the URL fragment
+and never contains a ZeroTier NodeID, network ID, or signed node record. After
+parsing, the browser removes the fragment and keeps the validated ticket in
+that browser-history entry so a same-entry reload or explicit retry restores
+the same invite without sending the bearer in the webpage request.
+`worldd --create-invite PLAYER_NUMBER --invite-private-ipv4 <172.22-address>
+--p2p-port <fixed-port>` creates a non-expiring bearer ticket by default;
+`--invite-expires-in 24h` sets an optional expiry (maximum 24 hours). Owners
+can revoke a ticket with `--revoke-invite`, or replace unclaimed invites for a
+player with `--replace-invite`. Use the same fixed `--p2p-port` as the running
+daemon.
+
+The World panel's **Share registered-player invite** control creates a
+different, identity-required route. The default build includes its direct
+locator; a no-ZeroTier build omits that field when a public gateway or resolver
+is available. The visitor must prove an identity already registered to a
+player in that world. This can be a verified provider identity or an
+authenticated ZeroTier identity; the browser also proves possession of its
+linked browser key. The route contains neither a player number nor a bearer
+ticket. When a locator is present, clients try it before the public gateway or
+resolver/directory. A no-ZeroTier invite starts with its public route.
+Visitors without ZeroTier or a usable private route continue to public
+HTTPS/WSS or WebRTC paths. The resolver does not carry world data. See
+[gateway resilience](gateway-resilience.md#identifiers-and-routes). Portal
+crossings update the address bar to the destination route. Configured
+discovery resolves only the known destination WorldID to signed provider
+records; it does not provide a public world list or grant access. The browser
+verifies those records before trying their gateways. The URL selects a route;
+ownership and permissions still come from signed world documents, never from
+unsigned query parameters.
 
 `worldResolver` in `public/elsemesh-config.js` supports fallback route resolution; the player interface has no picker for entering a bare WorldID or ZeroTier NodeID. Invites from the default build carry their private HTTP/WebSocket gateway directly, so the client tries it before any public gateway or resolver request. A no-ZeroTier build instead creates invites without a private locator and requires a public gateway or resolver. A private address is a locator, not proof of ZeroTier identity or world admission. The invite does not contain a ZeroTier network ID or NodeID; the shared network ID comes from ElseMesh configuration. Direct private access requires an operating-system route to that address and, in Chromium, a Local Network Access grant initiated by a user click when the browser requests it. If permission is denied or the connection fails, the client automatically continues over available public gateways, WebRTC, and signed resolver providers. See [gateway resilience](gateway-resilience.md) for route behavior; Worker operations are maintained in the private source repository.
 
