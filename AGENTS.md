@@ -62,6 +62,7 @@
 - Keep disposable Android binaries and test state under Termux's `$PREFIX/tmp`; do not overwrite the installed daemon or its persistent ZeroTier identity.
 - Transfer to a temporary filename, verify the remote SHA-256 against the build artifact, then rename it into place before execution. Remove the temporary artifacts after the test.
 - Use SSH for short remote commands and status checks; use USB ADB when available for stable bulk transfers or screen capture.
+- For remote ADB control, retain both legacy TCP and paired Wireless Debugging TLS connections. Use `/home/rebroad/bin/adb-connect-dual <legacy-host:port>` to rediscover the current TLS port through the legacy connection; it leaves both transports connected and never queries power state or wakes the phone. Do not repeatedly run `dumpsys power`; it is read-only and cannot wake the device.
 
 ## Flip7 display safety
 
@@ -70,4 +71,5 @@
 - Never open a normal scrcpy GUI window for Flip7 checks: it can take desktop keyboard/mouse focus. Prefer headless scrcpy with `--no-window --no-control --no-audio --record=<temporary-file>`, which has no window to minimize or focus. If a visible scrcpy window is ever necessary, it must start minimized and must not take keyboard or mouse focus; if scrcpy cannot guarantee both, use the headless mode instead. Create the virtual display without `--start-app`, then launch the app with `adb shell am start --display <logical-display-id> ...`.
 - `scrcpy` reports an Android logical display ID, while `screencap -d` requires the corresponding SurfaceFlinger display ID. Map the `scrcpy` virtual display by its `displayName="scrcpy"`/`uniqueId` in `dumpsys SurfaceFlinger --display-id`, then pass only that virtual display ID to `screencap -d`; never use the default capture target or `screencap -a`.
 - Start the app on the virtual display and verify its activity reports that display ID before capture. Avoid app launches or input on either physical Flip7 panel.
+- Keep one headless scrcpy session with `--keep-active` alive for the duration of a visual check, then stop it after capture. Do not repeatedly wake the phone between checks; if it is asleep, wait for the user to wake it or use the single authorized wake procedure before creating the virtual display.
 - If an isolated virtual display cannot be created and targeted, stop the visual check and report the limitation. Do not fall back to the main display.
