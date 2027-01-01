@@ -37,6 +37,11 @@ The following focused source-tree checks passed on 2027-01-01:
 - `node test/world-asset-cdn-browser.mjs`: headless Chromium Cache Storage
   retained current visible content while evicting lower-priority predicted
   background data in its local fixture.
+- `go test ./worldd -run 'TestWorldRequestDiagnostic' -count=1` and
+  `node test/connection-diagnostics.mjs` passed against the current source.
+  The default ZeroTier-enabled `worldd` built from commit `25544182` was
+  installed in the supervised friend-invite service; the running executable
+  hash matched the build artifact.
 - In the optional Pi3 remote mode, all local browser/cache checks passed, but
   Pi3's probe to the disposable owner timed out: that fixture chose a random
   P2P port outside the shared network's fixed-port policy. This is not a
@@ -62,6 +67,14 @@ The previously active unclaimed player-6 test invite was replaced with a fresh
 non-expiring ticket carrying the direct ZeroTier locator and public Tailscale
 gateway. The bearer URL was delivered to the user and is not stored here. Its
 redemption status remains unverified until the user opens it.
+
+At 19:58 WET, the supervised service was restarted with the current
+ZeroTier-enabled `worldd` from commit `25544182`, activating the later loading
+diagnostics. The running process executable hash matched the built artifact.
+The public Funnel returned HTTP 200 for `/healthz`, and unauthenticated
+manifest and asset requests returned 401. No invite was reissued. These checks
+confirm service and admission behavior after restart; they do not diagnose the
+previous loading stall or verify a direct browser connection.
 
 ### Still unverified
 
@@ -109,9 +122,10 @@ and one asset in `installing` without progress for about 74 seconds. This
 located that run's stall after region delivery, but did not identify the
 awaited operation or establish that it was the same session as the user's
 reported screenshot. Diagnostics were extended with install checkpoints and
-correlated request IDs; a fresh report is still needed. The later journal scan
-had no matching browser report, so its successful requests cannot be paired
-with the screenshot.
+correlated request IDs, and the instrumented daemon was installed on
+2027-01-01; a fresh report is still needed. The later journal scan had no
+matching browser report, so its successful requests cannot be paired with the
+screenshot.
 
 ### Peer-upload grant expiry mismatch
 
