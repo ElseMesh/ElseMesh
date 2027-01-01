@@ -756,3 +756,26 @@ reported closed or filtered. The public Funnel hostname remains a separate
 reachable route. These results cover the tested TCP ports from Pi3; they do
 not determine UDP reachability, manual router mappings, or all upstream NAT
 behavior.
+
+## Live friend-invite exposure check (2027-01-01 18:36 UTC)
+
+The friend-invite service was restarted at 18:24 UTC with ZeroTier-enabled
+worldd revision `90f63131`; its local `/healthz` returned 200. Tailscale
+Funnel status showed only `/` proxying to `http://127.0.0.1:45465`. The
+worldd HTTP gateway and accountd were bound to `127.0.0.1`; the host's
+worldd TCP and UDP P2P sockets were also loopback-bound. The Tailscale HTTPS
+listener was bound to `tailscale0` on port 443.
+
+The loaded nftables `inet filter INPUT` chain has default-drop policy. Its
+worldd-specific physical-ingress rule accepts UDP on the Wi-Fi interface only
+for the dynamic `worldd_zerotier_ports` set, which currently contains port
+31067. No HTTP, accountd, or P2P loopback port is admitted from Wi-Fi by that
+rule.
+
+Unauthenticated HTTPS requests through Funnel returned 200 for `/healthz`
+and 401 for `/api/world/manifest`, a valid-shaped asset path, and `/api/me`.
+No invite or account credentials were sent. No invite/admission/asset request
+appeared in worldd logs between the fresh ticket's issuance at 18:28 UTC and
+this check, so the Flip7 invitation has not yet been observed reaching
+worldd. This check does not verify admitted delivery, direct raw-IP UDP
+reachability, manual router mappings, or all upstream NAT behavior.
