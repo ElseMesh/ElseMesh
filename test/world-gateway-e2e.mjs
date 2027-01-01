@@ -118,6 +118,7 @@ try {
 		: await createSecureGatewayProxy( ownerHTTPPort, keyPath, certPath );
 	const ownerArgs = [
 		'--data', ownerData, '--zerotier-data', ownerZeroTierData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ),
+		'--webrtc-udp-port-min', '0', '--webrtc-udp-port-max', '0',
 		'--http', `127.0.0.1:${ownerHTTPPort}`, '--dht-mode', 'server', '--public-gateway', secureGateway.url,
 		'--public-gateway-data-policy', 'world-data', '--allow-visitor-cache-uploads', '--allow-browser-origin', 'https://elsemesh.org', '--allow-browser-origin', browserOrigin,
 	];
@@ -126,7 +127,25 @@ try {
 	const owner = startDaemon( binary, ownerArgs );
 	const daemonReadinessTimeout = zeroTierRemoteHost ? 90000 : 30000;
 	await waitForHTTP( `http://127.0.0.1:${ownerHTTPPort}/healthz`, owner, daemonReadinessTimeout );
-	const makeInvite = ( playerNumber, { gateway = secureGateway.url, privateIPv4 = '' } = {} ) => {
+	const ownerNodeResponse = await fetch( `http://127.0.0.1:${ownerHTTPPort}/.well-known/elsemesh/node` );
+	assert.equal( ownerNodeResponse.status, 200, 'temporary owner exposes its signed provider record before invite creation' );
+	const ownerNode = await ownerNodeResponse.json();
+	assert.equal( ownerNode.payload.nodeId, ownerPeerID );
+	assert.equal( ownerNode.payload.gateway, secureGateway.url );
+	let defaultInvitePrivateIPv4 = '';
+	if ( ownerNode.payload.zeroTierNodeId ) {
+		assert.match( ownerNode.payload.zeroTierNodeId, /^[0-9a-f]{10}$/ );
+		assert.equal( ownerNode.payload.zeroTierNetworkId, 'e3918db4832a3056' );
+		assert.ok( validZeroTierGateway( ownerNode.payload.zeroTierGateway ), 'ZeroTier-enabled invite fixture advertises a signed direct gateway' );
+		const privateGateway = new URL( ownerNode.payload.zeroTierGateway );
+		assert.equal( net.isIP( privateGateway.hostname ), 4, 'ZeroTier-enabled invite fixture advertises a managed IPv4 locator' );
+		assert.equal( Number( privateGateway.port ), ownerP2PPort, 'ticket locator uses the temporary owner worldd P2P port' );
+		defaultInvitePrivateIPv4 = privateGateway.hostname;
+	} else {
+		assert.equal( ownerNode.payload.zeroTierNetworkId || '', '', 'plain worldd advertises no ZeroTier network' );
+		assert.equal( ownerNode.payload.zeroTierGateway || '', '', 'plain worldd advertises no ZeroTier gateway' );
+	}
+	const makeInvite = ( playerNumber, { gateway = secureGateway.url, privateIPv4 = defaultInvitePrivateIPv4 } = {} ) => {
 		const args = [ '--data', ownerData, '--manifest', manifestPath, '--p2p-port', String( ownerP2PPort ), '--create-invite', String( playerNumber ) ];
 		if ( privateIPv4 ) args.push( '--invite-private-ipv4', privateIPv4 );
 		if ( gateway ) args.push( '--invite-gateway', gateway );
@@ -172,6 +191,7 @@ try {
 	const bootstrap = `/ip4/127.0.0.1/tcp/${ownerP2PPort}/p2p/${ownerPeerID}`;
 	const cacheArgs = [
 		'--data', cacheData, '--zerotier-data', cacheZeroTierData, '--manifest', manifestPath, '--p2p-port', String( cacheP2PPort ),
+		'--webrtc-udp-port-min', '0', '--webrtc-udp-port-max', '0',
 		'--http', `127.0.0.1:${cacheHTTPPort}`, '--public-gateway', workerGateway.url, '--dht-mode', 'server', '--bootstrap', bootstrap,
 		'--cache-from', ownerPeerID, '--cache-sync-interval', '1s',
 	];

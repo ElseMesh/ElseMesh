@@ -26,11 +26,18 @@ The following focused source-tree checks passed on 2027-01-01:
   CDN policy validation after wording cleanup.
 - Focused `go test ./worldd` cases for invite identity binding, non-expiring
   ticket validity, expiry pruning, and revocation passed.
-- `node test/world-gateway-e2e.mjs`: isolated headless Chromium passed invite
+- `node test/world-gateway-e2e.mjs` passed in both the plain build and with
+  the installed ZeroTier-enabled `worldd`. Both runs covered invite
   restoration, browser-key-authorized peer delivery, tamper rejection,
   authorized-provider recovery, hybrid CDN delivery/fallback, and live WSS
-  invite admission with resolver lookup. The test required host permissions to
-  start its isolated Chromium profile and access its local DevTools endpoint.
+  invite admission with resolver lookup. The ZeroTier variant derives each
+  test ticket's private locator from the owner's signed node record.
+- In the optional Pi3 remote mode, all local browser/cache checks passed, but
+  Pi3's probe to the disposable owner timed out: that fixture chose a random
+  P2P port outside the shared network's fixed-port policy. This is not a
+  failure of the fixed-port live invite route; Pi3's direct health and
+  unauthenticated admission checks are recorded in
+  [`internet-exposure.md`](internet-exposure.md#live-friend-invite-exposure-check).
 
 These are focused local checks. They do not prove a live browser invite,
 rendered scene, portal crossing, or CDN first-visit download.
