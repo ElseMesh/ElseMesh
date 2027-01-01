@@ -419,7 +419,9 @@ func run() error {
 	if (*visitorPlayerNumber >= 0) != registeringIdentity || *visitorExpiresIn != 24*time.Hour && !registeringIdentity {
 		return errors.New("--visitor-player-number and --visitor-expires-in require an identity registration")
 	}
-	if *regionProviderURL != "" && (worldDirectory != "" || *worldProfile == "" || !isLoopbackListenAddress(*httpAddress) || *zeroTierPathDiagnostics || *serveRelay || len(bootstrap) > 0 || len(relays) > 0 || len(cacheFrom) > 0 || len(roleStateFrom) > 0 || len(announceAddresses) > 0 || *webTransportAddress != "") {
+	// Path diagnostics remain useful in local region-provider mode and are
+	// independently restricted to loopback by zeroTierPathHandler.
+	if *regionProviderURL != "" && (worldDirectory != "" || *worldProfile == "" || !isLoopbackListenAddress(*httpAddress) || *serveRelay || len(bootstrap) > 0 || len(relays) > 0 || len(cacheFrom) > 0 || len(roleStateFrom) > 0 || len(announceAddresses) > 0 || *webTransportAddress != "") {
 		return errors.New("--region-provider requires a named world profile and loopback HTTP; dynamic content is sent over authenticated WebRTC, not a public provider endpoint")
 	}
 	if *zeroTierPathDiagnostics && operationCount > 0 {
