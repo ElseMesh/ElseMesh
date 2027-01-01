@@ -2367,7 +2367,8 @@ reports the actual capability expiry; `presenceTTL` still independently
 controls live-player cleanup. The bearer capability test now checks the full
 expiry on initial admission and every refresh. That focused Go test passed,
 and the full browser gateway E2E passed, including opt-in cache upload and the
-injected ICE-failure report assertion. The full `worldd` Go package suite
-remains unverified in this sandbox: eight WebRTC/host-network tests failed
-while libp2p could not query route interfaces (`netlinkrib: operation not
-permitted`).
+injected ICE-failure report assertion. An ordinary sandbox run of the full
+`worldd` Go package suite failed eight WebRTC/host-network tests because
+libp2p could not query route interfaces (`netlinkrib: operation not
+permitted`). The same full suite passed when rerun with the repository-required
+elevated network access at 2027-01-01 00:01 UTC.
