@@ -2358,3 +2358,16 @@ later at the opt-in visitor-cache upload with a timing validation error
 the new failed-state assertion and all subsequent fallback cases. Treat the
 upload timing result as intermittent and not fixed. These local runs still do
 not identify the separate Flip7 stall.
+
+At 2026-12-31 23:59 UTC, the upload-grant timing issue was traced to
+`presence.update` reporting a 120-second presence refresh deadline as
+`contentCapabilityExpiresAt`, even though the admitted content capability and
+the signed peer grant remain valid to the invite's own expiry. `worldd` now
+reports the actual capability expiry; `presenceTTL` still independently
+controls live-player cleanup. The bearer capability test now checks the full
+expiry on initial admission and every refresh. That focused Go test passed,
+and the full browser gateway E2E passed, including opt-in cache upload and the
+injected ICE-failure report assertion. The full `worldd` Go package suite
+remains unverified in this sandbox: eight WebRTC/host-network tests failed
+while libp2p could not query route interfaces (`netlinkrib: operation not
+permitted`).
