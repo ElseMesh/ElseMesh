@@ -51,6 +51,7 @@ Object.assign( fallback, {
 	player: { position: new THREE.Vector3(), yaw: 0, velocity: new THREE.Vector3(), worldMovement: { walkSpeed: 3, sprintSpeed: 6 } },
 	input: { moveAxes: () => ( { x: 0, y: 0 } ), down: () => false },
 	localLoadedObjectIDs: new Set( [ 'near', 'far', 'far-shared' ] ),
+	hostedCollisionPayloads: new Map(),
 	hostedObjectRoots: roots,
 	hostedModelCache: new Map( [ [ sharedAsset, sharedModel ], [ farAsset, farModel ] ] ),
 	hostedSharedMaterials: new Set(),
