@@ -834,3 +834,11 @@ interface. Over that route, `/healthz` returned 200, while unauthenticated
 manifest, asset, and account requests returned 401. This rechecks direct
 overlay reachability and its admission boundary after the worldd deployment;
 it does not redeem the test invite or prove Flip7 browser behavior.
+
+At 20:57 WET, the current daemon revision `981db78e` was restarted with its
+loopback-only `/debug/zerotier/paths` route enabled alongside the local region
+provider. A fresh Pi3 request reached `/healthz`; the report showed one
+physical path and 24 observed direct versus 2 observed relayed packets for
+that peer. These counters derive from the mutable ZeroTier hop field and are
+not identity proof. The public Funnel returned 403 for the diagnostic route
+and 401 for an unauthenticated manifest request. No firewall rules changed.

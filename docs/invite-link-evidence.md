@@ -87,6 +87,15 @@ manifest and asset requests returned 401. This confirms post-deployment
 host-level reachability and admission enforcement, not browser transport
 selection or rendered gameplay.
 
+At 20:57 WET, the current daemon revision `981db78e` was deployed with the
+loopback-only ZeroTier path diagnostics enabled alongside the local region
+provider. Pi3's direct health request returned 200. The local path report
+showed one physical path and classified the observed packets as 24 direct and
+2 relayed; this is a mutable hop-field observation, not identity proof. The
+diagnostic route returned 403 through the public Funnel, while the
+unauthenticated manifest remained 401. Flip7 browser transport and loading
+remain unverified.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
