@@ -798,3 +798,13 @@ untrusted Origin. Over HTTP/1.1, the gateway WebSocket upgrade returned 101
 for the allowed Origin and 403 for an untrusted Origin. The accepted handshake
 sent no application frame and closed after the probe timeout; it does not
 verify player admission or gameplay.
+
+At 18:48 UTC, `/api/provider-config` exposed only the Facebook, Google, and
+Telegram client IDs plus the protocol name. The Facebook App Secret and
+Telegram OIDC Client Secret files were both mode `0600` under mode `0700`
+directories; their contents were not read. The installed gateway supervisor
+matched the repository copy and loads those files for accountd while removing
+provider-secret variables from a Cloudflared child environment. All six
+`tools/test_worldd_cloudflared_supervisor.py` tests passed, including the
+secret-filtering test. This verifies local handling and public config shape,
+not live provider sign-in or identity-bound invite recovery.
