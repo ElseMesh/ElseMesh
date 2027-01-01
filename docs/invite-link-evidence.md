@@ -76,6 +76,11 @@ manifest and asset requests returned 401. No invite was reissued. These checks
 confirm service and admission behavior after restart; they do not diagnose the
 previous loading stall or verify a direct browser connection.
 
+At 20:07 WET, a fresh non-expiring player-3 test invite was created with the
+current direct ZeroTier locator and public Tailscale gateway. It did not
+replace any existing invite, and its bearer URL was delivered to the user but
+is not stored in this repository. Flip7 verification is pending.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
