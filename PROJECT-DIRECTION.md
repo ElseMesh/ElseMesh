@@ -322,9 +322,9 @@ public HTTPS/WSS gateway, WebRTC when a signaling path is available, and
 resolver-discovered signed providers as needed. It does not race transports or
 move a working ZeroTier session to a fallback. Tailscale Funnel is a public
 transport and never authenticates the visitor; `worldd` still checks admission
-before returning private world data. The resolver returns signed route records
-only and does not carry world bytes. `worldd` registers a route after the first
-invite is created and refreshes it before its 30-day expiry. The direct
+before returning admission-protected world data. The resolver returns signed
+route records only and does not carry world bytes. `worldd` registers a route
+after the first invite is created and refreshes it before its 30-day expiry. The direct
 locator avoids lookup on the primary ZeroTier path, while the persistent
 WorldID lets a visitor use fallback routes when the embedded locator fails.
 

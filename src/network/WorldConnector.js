@@ -49,7 +49,7 @@ function directWorldPathError( message, reason, cause = undefined ) {
 }
 
 function worldPublicPathUnavailable( error ) {
-	const unavailable = new Error( `Could not connect using the public world route: ${error.message}`, { cause: error } );
+	const unavailable = new Error( `Could not connect using the world's public gateway route: ${error.message}`, { cause: error } );
 	unavailable.code = 'WORLD_PUBLIC_PATH_UNAVAILABLE';
 	unavailable.reason = 'PUBLIC_PATH_UNAVAILABLE';
 	return unavailable;
@@ -2260,7 +2260,7 @@ export function validateWorldAssets( assets, contentDelivery = 'private' ) {
 			&& ( asset.cdnURL === undefined || isValidWorldAssetCDNURL( asset.cdnURL, asset.id ) ), 'World manifest contains an invalid asset reference' );
 		seen.add( asset.id );
 		invariant( contentDelivery !== 'private' || asset.cdnURL === undefined, 'Private asset delivery cannot declare public CDN assets' );
-		invariant( contentDelivery !== 'public' || asset.cdnURL !== undefined, 'Public world content requires a CDN URL for every asset' );
+		invariant( contentDelivery !== 'public' || asset.cdnURL !== undefined, 'Public CDN delivery requires a CDN URL for every asset' );
 	}
 	return assets;
 }

@@ -26,7 +26,7 @@ node bin/object-to-world-source.mjs ~/elsemesh-objects/sleeper-statue/object.jso
 
 The converter maps LOD0 to the instance's `assetId`, LOD1–LOD3 to its LOD
 records, and the provisional compound boxes to ElseMesh compound collision
-primitives. Add the resulting object to a private world source only after
+primitives. Add the resulting object to a world source tree only after
 reviewing placement, collision, LODs, source rights, and every asset hash. The
 converter does not copy assets into a world or publish anything.
 

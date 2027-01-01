@@ -85,7 +85,7 @@ direct access from the shared ElseMesh ZeroTier network.
 On 2026-12-28, Flip7 was switched from Modest Henry to the shared ElseMesh
 ZeroTier network while retaining its separate SSH management network. ZeroTier
 reported ElseMesh `OK` with an assigned private IPv4 address. A host-level
-request from Flip7 to the private worldd gateway's `/healthz` returned HTTP
+request from Flip7 to the ZeroTier worldd gateway's `/healthz` returned HTTP
 200, confirming that the direct overlay route works from the device. Chrome
 opened the existing invite on a fresh isolated virtual display, but stopped at
 7% and reported that Local Network access was turned off in Android settings.
@@ -101,7 +101,7 @@ admission, or rendered the world.
 
 A later isolated Flip7 Chrome run still stopped at 7% with a connection error
 and no rendered world, despite Flip7's host-level HTTP 200 responses from both
-the private worldd health endpoint and public Funnel health/node endpoints.
+the ZeroTier worldd health endpoint and public Funnel health/node endpoints.
 The exact browser failure stage was not captured, so this does not establish
 whether the public fallback was attempted or whether it failed during invite
 admission. Chrome's Android Local Network permission remained off.
@@ -1101,7 +1101,7 @@ the worldd-owned ZeroTier node is live and directly reachable from Pi3. This
 verified only signed-record transport, not browser invite admission or gameplay;
 no bearer ticket was sent or consumed.
 
-At 2026-12-28 19:36 UTC, Pi3 fetched the private worldd health endpoint
+At 2026-12-28 19:36 UTC, Pi3 fetched the ZeroTier worldd health endpoint
 directly and received HTTP 200. This is a stronger check than the earlier
 signed-record request: it confirms that a request from Pi3 reaches the running
 worldd over the embedded libzt gateway. The device and worldd addresses are
@@ -1541,7 +1541,7 @@ player-1 invite was not used.
 
 At 2026-12-29 07:49 UTC, Pi3's host-level check confirmed it is joined to the
 shared ElseMesh ZeroTier network, its route to the current worldd private
-locator uses ZeroTier, and both the private worldd health endpoint and public
+locator uses ZeroTier, and both the ZeroTier worldd health endpoint and public
 Funnel health endpoint returned HTTP 200. Pi3 has Chromium 92. These results
 are connectivity evidence only; Pi3 was not used to assess graphics or
 rendering and no invite was redeemed from it.
@@ -1555,9 +1555,9 @@ only; Flip7's browser route selection, invite admission, asset delivery, and
 rendering remain unverified. The phone reported Dozing, so no browser or
 display interaction was attempted.
 
-At 2026-12-29 08:12-08:14 UTC, Pi3's route to the private worldd locator was
+At 2026-12-29 08:12-08:14 UTC, Pi3's route to the ZeroTier worldd locator was
 classified as ZeroTier. Health requests from Pi3 returned HTTP 200 from both
-the private worldd locator and the public Tailscale Funnel hostname. These
+the ZeroTier worldd locator and the public Tailscale Funnel hostname. These
 are separate network-path checks only; no invite was redeemed, and Pi3 was
 not used for browser or rendering assessment.
 
@@ -1743,7 +1743,7 @@ the signed `172.22.0.0/16` locator and public Tailscale gateway; its bearer URL
 is not recorded here. Flip7's Modest Henry route result is still pending.
 
 At 2026-12-29 16:25 UTC, Pi3's route to the current invite locator selected its
-ElseMesh ZeroTier interface. From Pi3, the private worldd health endpoint and
+ElseMesh ZeroTier interface. From Pi3, the ZeroTier worldd health endpoint and
 the public Tailscale Funnel health endpoint both returned HTTP 200. This is a
 host-level route and reachability check only; it does not redeem the invite or
 verify the browser's selected transport.
@@ -2448,3 +2448,9 @@ From Pi3, `/healthz` returned HTTP 200 over both the private ZeroTier route
 and public Funnel route. This is only route preflight; invite redemption,
 browser route selection, content loading, and Flip7 rendering remain
 unverified. The bearer URL is intentionally not stored in this repository.
+
+At 2027-01-01, after clarifying route and asset-delivery error wording,
+`node test/world-rendezvous.mjs`, `node test/connection-help.mjs`, and
+`node test/world-asset-cdn.mjs` passed from the source tree. These confirm
+transport fallback, its onboarding trigger, and CDN policy validation remain
+unchanged.

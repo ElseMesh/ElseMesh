@@ -1224,9 +1224,9 @@ export class LocalRegionConnector {
 				const fullBytes = await this.#loadPublicCDNAsset( publicAsset, signal, cachePriorityRank );
 				this.#cacheAsset( assetId, fullBytes );
 				const rangeEnd = Math.min( end, fullBytes.byteLength - 1 );
-				requireValue( start < fullBytes.byteLength, 'Public world asset byte range starts beyond the asset' );
+				requireValue( start < fullBytes.byteLength, 'Publicly delivered asset byte range starts beyond the asset' );
 				const result = { bytes: fullBytes.slice( start, rangeEnd + 1 ), etag: publicETag, start, end: rangeEnd, totalLength: fullBytes.byteLength };
-				if ( sha256 ) requireValue( await this.#matchesSHA256( result.bytes, sha256 ), 'Public world asset range does not match its digest' );
+				if ( sha256 ) requireValue( await this.#matchesSHA256( result.bytes, sha256 ), 'Publicly delivered asset range does not match its digest' );
 				this.#cacheAssetRange( rangeKey, result, assetId );
 				return result;
 			} catch ( error ) {

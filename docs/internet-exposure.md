@@ -124,7 +124,7 @@ CSP. The resolver's GET health check returned 200; a malformed world lookup
 returned 400 and a valid unknown WorldID returned an empty 200 response. A
 HEAD request to `/healthz` returns 404 because that Worker route accepts GET.
 
-Through the active public world gateway, the signed node-record route returned
+Through the active public HTTPS gateway, the signed node-record route returned
 200, unauthenticated manifest and asset requests returned 401, and account
 challenge requests returned 200 for the configured ElseMesh origin and 403
 for an unrelated origin. The public provider configuration contained only its
