@@ -42,7 +42,7 @@ Object.assign( fallback, {
 	camera: new THREE.PerspectiveCamera( 55, 1, 0.1, 500 ),
 	scene,
 	connector: {
-		localOnly: true, worldId: 'test-world', cellSizeMeters: 8, collisionLoadLatencyMs: 2000,
+		localOnly: true, dynamicRegions: true, worldId: 'test-world', cellSizeMeters: 8, maxViewDistanceMeters: 24, collisionLoadLatencyMs: 2000,
 		manifest: { assets: [], objects: [ near, far, farShared ] },
 		collisionObjectIDsAlongPath: () => [],
 		preload: async () => { unexpectedPreload = true; return new Map(); },
