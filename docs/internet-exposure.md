@@ -808,3 +808,9 @@ provider-secret variables from a Cloudflared child environment. All six
 `tools/test_worldd_cloudflared_supervisor.py` tests passed, including the
 secret-filtering test. This verifies local handling and public config shape,
 not live provider sign-in or identity-bound invite recovery.
+
+At 18:51 UTC, Pi3's route to the invite's direct locator selected a ZeroTier
+interface. Over that route, `/healthz` returned 200, while unauthenticated
+manifest, asset, and account requests returned 401. This rechecks direct
+overlay reachability and its admission boundary after the worldd deployment;
+it does not redeem the test invite or prove Flip7 browser behavior.
