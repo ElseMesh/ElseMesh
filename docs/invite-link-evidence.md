@@ -96,6 +96,14 @@ diagnostic route returned 403 through the public Funnel, while the
 unauthenticated manifest remained 401. Flip7 browser transport and loading
 remain unverified.
 
+At 21:35 UTC, read-only host checks confirmed the supervised `worldd` service
+was still active and Tailscale Funnel still routed its public HTTPS endpoint
+to the loopback world gateway. A fresh non-expiring player-8 test invite was
+issued with the current direct ZeroTier locator and public gateway fallback;
+existing player invitations and linked claims were left unchanged. The bearer
+URL was delivered in the conversation and is intentionally not stored here.
+Flip7 browser verification is pending.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
