@@ -421,7 +421,7 @@ export class WorldConnector {
 			const route = rendezvous ? 'rendezvous' : validZeroTierGateway( gateway ) ? 'private-zerotier' : this.inviteGateway && gateway === this.inviteGateway ? 'invite-gateway' : this.directory ? 'directory-provider' : 'signed-provider';
 			const diagnosticAttempt = this.connectionDiagnostics.startAttempt( route );
 			try {
-				this.setStartupPhase( 'admission' );
+				this.setStartupPhase( 'invite-admission' );
 				await this.#ensureInviteAuthorization( providerSignal );
 				this.setStartupPhase( 'manifest' );
 				const manifest = await this.#fetchManifest( providerSignal );

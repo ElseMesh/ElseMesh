@@ -794,6 +794,7 @@ export class App {
 			if ( connector.localOnly ) this.proceduralWorldRoot.visible = false;
 			const manifestResult = await this.worldManifestPromise;
 			if ( manifestResult.error ) throw manifestResult.error;
+			connector.setStartupPhase?.( 'entry-selection' );
 			const entrySelection = await chooseWorldAdmission( connector.manifest );
 			const entryAppearance = selectedWorldAppearance( entrySelection, connector.manifest );
 			this.player.setWorldRules( connector.manifest.rules, movementProfileSelection( connector.manifest, avatarProfileId( entryAppearance ) ) );
@@ -805,6 +806,7 @@ export class App {
 			this.camera.quaternion.setFromEuler( new Euler( spawn.pitch, spawn.yaw, 0, 'YXZ' ) );
 			let admissionSession;
 			if ( connector.presenceEnabled ) {
+				connector.setStartupPhase?.( 'presence-admission' );
 				admissionSession = new WorldPresenceSession( { connector, parent: scene, appearance: entryAppearance, avatarOptionId: entrySelection?.avatarOptionId || '', entryPointId: entrySelection?.id || '', onDoorStates: createWorldDoorAudioObserver( this.audio, connector ) } );
 				this.pendingWorldPresenceSession = admissionSession;
 				try {
@@ -1018,7 +1020,7 @@ export class App {
 		await progress( 0.18, 'Connecting to ThruHold…', undefined, 'world' );
 		const connector = this.worldConnector;
 		G.seaLevel.value = worldSeaLevel( connector.manifest.rules ) ?? 0;
-		connector.setStartupPhase?.( 'admission' );
+		connector.setStartupPhase?.( 'entry-selection' );
 		const entrySelection = await chooseWorldAdmission( connector.manifest );
 		const entryAppearance = selectedWorldAppearance( entrySelection, connector.manifest );
 		const spawn = worldEntryPointPose( entrySelection ) || worldSpawnPose( connector.manifest );
@@ -1029,6 +1031,7 @@ export class App {
 		this.camera.quaternion.setFromEuler( new Euler( spawn.pitch, spawn.yaw, 0, 'YXZ' ) );
 		let admissionSession;
 		if ( connector.presenceEnabled ) {
+			connector.setStartupPhase?.( 'presence-admission' );
 			admissionSession = new WorldPresenceSession( { connector, parent: scene, appearance: entryAppearance, avatarOptionId: entrySelection?.avatarOptionId || '', entryPointId: entrySelection?.id || '', onDoorStates: createWorldDoorAudioObserver( this.audio, connector ) } );
 			this.pendingWorldPresenceSession = admissionSession;
 			try {

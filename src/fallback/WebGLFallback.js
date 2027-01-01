@@ -1615,7 +1615,7 @@ export class WebGLFallback {
 		this.webglLocalLights?.dispose();
 		this.webglLocalLights = new WebGLLocalLights( this.THREE, this.scene, manifest.components || [] );
 		if ( ! hostedWaterEnabled ) this.debugNoWater = true;
-		this.connector.setStartupPhase?.( 'admission' );
+		this.connector.setStartupPhase?.( 'entry-selection' );
 		const entry = await chooseWorldAdmission( manifest );
 		this.entrySelection = entry;
 		this.entryAppearance = selectedWorldAppearance( entry, manifest );
@@ -1624,6 +1624,7 @@ export class WebGLFallback {
 		this.camera.rotation.order = 'YXZ';
 		this.camera.rotation.set( selectedSpawn.pitch || 0, selectedSpawn.yaw || 0, 0 );
 		if ( this.connector.presenceEnabled ) {
+			this.connector.setStartupPhase?.( 'presence-admission' );
 			const session = new WorldPresenceSession( {
 				connector: this.connector, parent: this.scene, appearance: this.entryAppearance,
 				avatarOptionId: entry?.avatarOptionId || '', entryPointId: entry?.id || '',

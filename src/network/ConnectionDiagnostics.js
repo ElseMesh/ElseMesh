@@ -25,7 +25,7 @@ const MAX_WEBRTC_STATE_RECORDS = 24;
 const REQUEST_TYPES = new Set( [ 'manifest.get', 'role-revocations.get', 'asset.get', 'region.get', 'invite.admit', 'portal.issue', 'portal.admit', 'visitor.challenge', 'presence.admit', 'peer-assets.asset.get' ] );
 const WORK_STAGES = new Set( [ 'queued', 'fetching', 'preparing', 'installing', 'complete', 'failed' ] );
 const STARTUP_PHASES = new Set( [
-	'connecting', 'admission', 'manifest', 'region-selection', 'asset-selection', 'asset-preload',
+	'connecting', 'invite-admission', 'manifest', 'entry-selection', 'presence-admission', 'region-selection', 'asset-selection', 'asset-preload',
 	'package-install', 'world-component-install', 'coarse-coverage', 'world-activation', 'ready', 'failed',
 ] );
 

@@ -11,10 +11,13 @@ For WebRTC it includes a bounded ICE/connection-state history and the latest
 selected candidate-pair categories: host/server-reflexive/relay type,
 UDP/TCP protocol, relay protocol, and rounded current RTT. Candidate IP
 addresses, ports, candidate strings, and ICE server URLs are never exported.
-The report also names the current startup phase (`manifest`, `admission`,
-`region-selection`, `asset-selection`, `asset-preload`, package/component
-installation, coarse coverage, or world activation), with elapsed and idle
-time. Each asset becomes visible in startup work before its browser cache-size
+The report also names the current startup phase (`invite-admission`,
+`manifest`, `entry-selection`, `presence-admission`, `region-selection`,
+`asset-selection`, `asset-preload`, package/component installation, coarse
+coverage, or world activation), with elapsed and idle time. Entry selection
+and server presence admission are separate so a browser waiting for the
+visitor's choice can be distinguished from a request waiting on `worldd`.
+Each asset becomes visible in startup work before its browser cache-size
 lookup, so a stalled memory or disk-cache check is distinguishable from a
 provider request or later preparation/install phase. The active asset hash,
 expected size, current phase, and idle time remain available while the request
