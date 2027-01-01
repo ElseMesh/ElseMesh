@@ -788,3 +788,13 @@ did not increment the host's matching Wi-Fi INPUT counter (it remained at
 3122 packets). This provides no evidence that the sampled probes reached the
 host; it does not prove that every external source, UDP mapping, or manual
 router configuration is closed.
+
+At 18:45 UTC, a second public route matrix returned 200 for the signed node
+record and public provider configuration; 401 for unauthenticated manifest,
+asset, and `/api/me` requests; 404 for role revocations; 405 for `GET
+/api/world/proposals`; and 400 for an invalid WorldID lookup. The account
+session preflight returned 204 for `https://elsemesh.org` and 403 for an
+untrusted Origin. Over HTTP/1.1, the gateway WebSocket upgrade returned 101
+for the allowed Origin and 403 for an untrusted Origin. The accepted handshake
+sent no application frame and closed after the probe timeout; it does not
+verify player admission or gameplay.
