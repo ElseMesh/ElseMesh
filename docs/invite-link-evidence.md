@@ -2417,3 +2417,11 @@ priority, camera-frustum cell selection, and cancellation/fallback behavior.
 WebSocket recovery; the warning in its output is expected. This verifies the
 local selection and cache logic, not rendered movement or portal transitions
 on Flip7.
+
+At 2027-01-01, source-tree checks `node test/connection-help.mjs` and
+`node test/world-launcher.mjs` passed. The first confirms ZeroTier onboarding
+is only constructed for relevant direct/public connection failures with a
+valid shared-network ID. The second confirms an explicit retry retains the
+same invite ticket and embedded ZeroTier locator, with any public gateway
+preserved as fallback. These focused checks do not replace the outstanding
+Flip7 live connection and rendering tests.
