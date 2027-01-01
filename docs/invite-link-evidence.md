@@ -108,6 +108,12 @@ At 21:43 UTC, the existing public Funnel returned HTTP 200 for `/healthz`
 and HTTP 401 for unauthenticated `/api/world/manifest` and `/api/assets/`
 requests. No invite or account credentials were sent.
 
+At 21:49 UTC, the public `/api/provider-config` route returned HTTP 200 with
+the expected protocol and non-empty Google, Facebook, and Telegram client-ID
+fields; the values were not printed. The supervised service was active, and
+the accountd secret files were mode `0600` under `0700` directories. This
+confirms configuration delivery and file permissions, not provider sign-in.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
