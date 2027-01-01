@@ -1632,9 +1632,10 @@ export class WebGLFallback {
 				createAvatar: options => new WebGLRemoteAvatar( this.THREE, options ),
 			} );
 			try {
-				const admitted = await session.admitAtSpawn( selectedSpawn );
-				this.player.setHostedWorldPose( new EngineVector3( admitted.position[ 0 ], admitted.position[ 1 ] + PLAYER_EYE_HEIGHT, admitted.position[ 2 ] ), selectedSpawn.yaw || 0, selectedSpawn.pitch || 0 );
-				this.camera.position.copy( this.player.camera.position );
+				// The fallback Player is constructed after startup asset loading. Keep
+				// admission and its heartbeat early, but apply the accepted pose later
+				// in _startPresence once that Player exists.
+				await session.admitAtSpawn( selectedSpawn );
 				session.startBootstrapHeartbeat();
 				this.earlyPresenceSession = session;
 				this.app.pendingWorldPresenceSession = session;

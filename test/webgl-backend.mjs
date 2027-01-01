@@ -6,6 +6,9 @@ import { WebGLFallback } from '../src/fallback/WebGLFallback.js';
 const three = await loadThreeModule();
 assert.equal( typeof three.WebGLRenderer, 'function', 'the dynamically loaded Three.js namespace exposes the named renderer export' );
 
+assert.doesNotMatch( WebGLFallback.prototype._loadHostedWorld.toString(), /this\.player\.setHostedWorldPose/, 'WebGL fallback defers the admitted pose until its Player exists' );
+assert.match( WebGLFallback.prototype._startPresence.toString(), /session\.lastAcceptedPose[\s\S]*this\.player\.setHostedWorldPose/, 'WebGL fallback applies the early presence admission pose after constructing its Player' );
+
 {
 	let webgpuStarted = false;
 	let webglStarted = false;
