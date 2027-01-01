@@ -26,6 +26,11 @@ The following focused source-tree checks passed on 2027-01-01:
   CDN policy validation after wording cleanup.
 - Focused `go test ./worldd` cases for invite identity binding, non-expiring
   ticket validity, expiry pruning, and revocation passed.
+- `node test/world-gateway-e2e.mjs`: isolated headless Chromium passed invite
+  restoration, browser-key-authorized peer delivery, tamper rejection,
+  authorized-provider recovery, hybrid CDN delivery/fallback, and live WSS
+  invite admission with resolver lookup. The test required host permissions to
+  start its isolated Chromium profile and access its local DevTools endpoint.
 
 These are focused local checks. They do not prove a live browser invite,
 rendered scene, portal crossing, or CDN first-visit download.
