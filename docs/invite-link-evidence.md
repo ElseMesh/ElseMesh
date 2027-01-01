@@ -44,11 +44,12 @@ Funnel also returned HTTP 200. These checks verify Pi3 host-level routes only;
 they do not prove invite admission or browser transport selection. Pi3 is for
 connectivity checks, not graphics or visual-performance assessment.
 
-At 12:02 UTC, worldd created a player-6 test invite carrying the ZeroTier
-locator and public Funnel fallback, with an explicit 24-hour expiry. The
-invite was unclaimed and unrevoked when checked; the bearer URL was sent to the
-user and is not stored here. This preflight did not redeem the ticket. Check
-the invite store before relying on its later status.
+At 18:28 UTC, the friend-invite service was restarted with the ZeroTier-enabled
+worldd built from commit `90f63131`; its local `/healthz` returned HTTP 200.
+The previously active unclaimed player-6 test invite was replaced with a fresh
+non-expiring ticket carrying the direct ZeroTier locator and public Tailscale
+gateway. The bearer URL was delivered to the user and is not stored here. Its
+redemption status remains unverified until the user opens it.
 
 ### Still unverified
 
