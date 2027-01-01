@@ -32,6 +32,9 @@ The following focused source-tree checks passed on 2027-01-01:
   authorized-provider recovery, hybrid CDN delivery/fallback, and live WSS
   invite admission with resolver lookup. The ZeroTier variant derives each
   test ticket's private locator from the owner's signed node record.
+- `node test/world-asset-cdn-browser.mjs`: headless Chromium Cache Storage
+  retained current visible content while evicting lower-priority predicted
+  background data in its local fixture.
 - In the optional Pi3 remote mode, all local browser/cache checks passed, but
   Pi3's probe to the disposable owner timed out: that fixture chose a random
   P2P port outside the shared network's fixed-port policy. This is not a
