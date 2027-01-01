@@ -2391,3 +2391,8 @@ report, so this exchange cannot be identified as the reported Flip7 stall;
 the absent traces also cannot distinguish CDN delivery, browser cache, or
 browser-side preparation/install. A fresh Flip7 report is still required to
 pair the browser work ID and request IDs with server-side traces.
+
+At 2027-01-01 11:00 UTC, the host ADB server returned an empty device list.
+No Flip7 virtual display was created and no physical display was touched.
+This is only a device-availability check; it supplies no new browser or
+rendering evidence and leaves the live Flip7 diagnostic capture outstanding.
