@@ -809,6 +809,19 @@ provider-secret variables from a Cloudflared child environment. All six
 secret-filtering test. This verifies local handling and public config shape,
 not live provider sign-in or identity-bound invite recovery.
 
+## Post-diagnostics deployment check (2027-01-01 20:24 WET)
+
+The current ZeroTier-enabled `worldd` from commit `25544182` was running with
+its HTTP and account listeners on loopback. The loaded `inet filter INPUT`
+chain still had default-drop policy. At this check, the dynamic
+`worldd_zerotier_ports` set was empty, and `ss` showed the only worldd-owned
+UDP socket on loopback. From Pi3, an HTTP request to the signed direct
+ZeroTier locator nevertheless returned 200 for `/healthz`; unauthenticated
+manifest and asset requests returned 401. This proves Pi3 can reach the
+current daemon through the direct locator, but does not identify which
+stateful or ZeroTierOne UDP path carried the packets or prove that a new
+client can establish that path. No firewall rules were changed.
+
 At 18:51 UTC, Pi3's route to the invite's direct locator selected a ZeroTier
 interface. Over that route, `/healthz` returned 200, while unauthenticated
 manifest, asset, and account requests returned 401. This rechecks direct
