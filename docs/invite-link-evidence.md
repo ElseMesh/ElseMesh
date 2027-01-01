@@ -2433,3 +2433,10 @@ portal crossing/orientation, frustum-based cell selection, and incremental
 component installation with collision and nearby-content priority. They do
 not verify live movement, cache eviction under a real browser workload, or a
 rendered portal transition on Flip7.
+
+At 2027-01-01, Pi3 reported `OK` membership on the shared ElseMesh ZeroTier
+network. A route lookup to the current worldd private address selected Pi3's
+ElseMesh interface, and a direct `/healthz` request returned HTTP 200. This
+confirms the present Pi3-to-worldd overlay path at the host level; it does not
+exercise invite admission, browser transport selection, or graphics, and Pi3
+remains unsuitable for visual-performance conclusions.
