@@ -2454,3 +2454,8 @@ At 2027-01-01, after clarifying route and asset-delivery error wording,
 `node test/world-asset-cdn.mjs` passed from the source tree. These confirm
 transport fallback, its onboarding trigger, and CDN policy validation remain
 unchanged.
+
+At 2027-01-01, the repository Markdown roadmap scan found that every explicit
+TODO or roadmap item in the project documentation already includes a `% done`
+value. The scan excluded this chronological evidence file and third-party
+documentation; no percentage edits were needed.
