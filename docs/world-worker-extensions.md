@@ -37,6 +37,27 @@ gameplay rules.
   isolate browser-engine vulnerabilities or eliminate CPU and memory pressure;
   the worker deadline and message limits remain required.
 
+## Resource envelope and limits
+
+The current implementation bounds a signed experience to 16 extension entries.
+Each entry can reference at most a 1 MiB module, so the declared module source
+totals at most 16 MiB before browser copies and Worker overhead. Each input and
+result is limited to 16 KiB of encoded JSON. A worker accepts at most 32
+pending calls, including its one active call. Across 16 entries, that permits
+up to 512 pending messages, or 8 MiB of encoded message payload before parsed
+object and structured-clone overhead.
+
+Calls are serialized within each worker, but dispatch fans out to subscribed
+workers concurrently. One call has a maximum 50 ms deadline; startup defaults
+to five seconds and is capped at ten seconds. These limits bound queue count,
+payload size, and execution time, but they are not a memory quota. Browsers do
+not provide a portable per-Worker heap limit, and extension code can allocate
+memory before its deadline fires. The sandbox must not be described as safe
+against deliberate memory exhaustion. Measure the aggregate behavior on
+supported browser engines and low-memory devices before raising any of these
+limits; if hard memory isolation is required, this Worker design cannot provide
+that guarantee by itself.
+
 ## Package and ownership boundary
 
 The signed manifest authenticates the module bytes and the browser verifies the
