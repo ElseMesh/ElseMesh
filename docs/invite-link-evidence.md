@@ -2381,3 +2381,13 @@ choice, and a pending worldd presence request. Production build,
 `test/world-rendezvous.mjs`, and the full `test/world-gateway-e2e.mjs` passed
 from the external build tree. This verifies phase handling and regression
 coverage; live Flip7 report capture remains outstanding.
+
+At 2027-01-01 10:56 UTC, a read-only scan of the current friend-invite
+`worldd` journal found a startup exchange at 00:20:51: visitor challenge,
+invite admission, and manifest all completed, followed by two successful
+dynamic-region responses (HTTP 200). No later asset or peer-asset request
+traces were present in the scanned journal. There is no matching browser
+report, so this exchange cannot be identified as the reported Flip7 stall;
+the absent traces also cannot distinguish CDN delivery, browser cache, or
+browser-side preparation/install. A fresh Flip7 report is still required to
+pair the browser work ID and request IDs with server-side traces.
