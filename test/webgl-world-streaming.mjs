@@ -52,6 +52,7 @@ Object.assign( fallback, {
 	input: { moveAxes: () => ( { x: 0, y: 0 } ), down: () => false },
 	localLoadedObjectIDs: new Set( [ 'near', 'far', 'far-shared' ] ),
 	hostedCollisionPayloads: new Map(),
+	blockedHostedCollisionIDs: new Set(),
 	hostedObjectRoots: roots,
 	hostedModelCache: new Map( [ [ sharedAsset, sharedModel ], [ farAsset, farModel ] ] ),
 	hostedSharedMaterials: new Set(),
