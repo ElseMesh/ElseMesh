@@ -134,6 +134,33 @@ node tools/publish-world-cdn-assets.mjs \
 
 The static output contains only selected digest-named objects, is safe to rerun, and does not delete old hashes. Configure the web server to allow cross-origin GETs from the ElseMesh site and serve objects with `Cache-Control: public, max-age=31536000, immutable`. This reuses existing hosting capacity; it does not guarantee a free public origin, edge caching, or a request/bandwidth ceiling. Test the final public URL and headers before enabling the delivery mode in a production manifest.
 
+If the world operator has a Tailscale tailnet but no public web host, the included loopback-only origin can serve a staged directory through Tailscale Funnel. Install and sign in to Tailscale on the world host, enable MagicDNS and HTTPS certificates for the tailnet, and allow Funnel for the tagged host in the tailnet policy. Stage the public assets into a durable directory, then run:
+
+```sh
+node tools/publish-world-cdn-assets.mjs \
+  --manifest ./world.signed.json \
+  --assets /srv/elsemesh/assets \
+  --output-dir /srv/elsemesh/cdn \
+  --cdn-base-url https://<machine>.<tailnet>.ts.net:8443 \
+  --publish
+
+node tools/serve-world-cdn-assets.mjs \
+  --root /srv/elsemesh/cdn \
+  --origin https://elsemesh.org \
+  --port 45467
+```
+
+In another shell, publish only that local service:
+
+```sh
+tailscale funnel --https=8443 --bg http://127.0.0.1:45467
+tailscale funnel status
+```
+
+The public asset URL is `https://<machine>.<tailnet>.ts.net:8443/sha256/<digest>`. The helper binds to loopback, exposes only lowercase SHA-256 paths, denies directory listing and symlink targets, and sets the ElseMesh CORS and one-year immutable cache headers. Verify the final URLs and headers with `tools/verify-world-cdn-assets.mjs` before enabling CDN references in `worldd`. Funnel exposes a public URL, so these asset bytes are public; it does not grant game admission or expose manifests. Keep invite/portal admission and manifest selection in `worldd`.
+
+This is an operator-hosted static origin, not an edge CDN: it can move asset bytes off `worldd`, but still uses the operator's host and connection and remains subject to Funnel's non-configurable bandwidth limits. Funnel HTTPS listens only on ports 443, 8443, or 10000. Stop the mapping with `tailscale funnel --https=8443 --bg off` or clear Funnel configuration with `tailscale funnel reset`. See the [Funnel CLI reference](https://tailscale.com/docs/reference/tailscale-cli/funnel) and [Funnel feature limits](https://tailscale.com/docs/features/tailscale-funnel). If those limits or host availability are unsuitable, use another operator-controlled static host or the planned peer-assisted delivery path.
+
 For a public static CDN without an existing server, Cloudflare Pages Direct Upload can host a dedicated static asset project in the world owner's separately controlled Cloudflare account on its `pages.dev` address; players do not need a Cloudflare account or custom domain. The account used for ElseMesh website, resolver, or tunnel operations is explicitly excluded from CDN publication. One project can serve multiple worlds owned by the same operator when they use the same stable CDN base path, which also lets identical SHA-256 assets share one URL. The Pages publisher mode writes the signed content-addressed paths and a `_headers` rule for one-year immutable caching. Pages supplies wildcard CORS for static files. Create the project once, keep using a durable output directory so older digest paths remain available, and deploy that directory after staging:
 
 ```sh
