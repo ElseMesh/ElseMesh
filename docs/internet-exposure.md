@@ -779,3 +779,12 @@ appeared in worldd logs between the fresh ticket's issuance at 18:28 UTC and
 this check, so the Flip7 invitation has not yet been observed reaching
 worldd. This check does not verify admitted delivery, direct raw-IP UDP
 reachability, manual router mappings, or all upstream NAT behavior.
+
+At 18:41 UTC, Pi3 confirmed a distinct public egress and routed directly over
+its Wi-Fi interface to this host's raw public IPv4. TCP connects to ports 22,
+443, 39102, 38941, 45465, and 42901 all timed out or were unreachable. A
+single one-byte UDP probe to the current worldd libzt transport port 31067
+did not increment the host's matching Wi-Fi INPUT counter (it remained at
+3122 packets). This provides no evidence that the sampled probes reached the
+host; it does not prove that every external source, UDP mapping, or manual
+router configuration is closed.
