@@ -2372,3 +2372,12 @@ injected ICE-failure report assertion. An ordinary sandbox run of the full
 libp2p could not query route interfaces (`netlinkrib: operation not
 permitted`). The same full suite passed when rerun with the repository-required
 elevated network access at 2027-01-01 00:01 UTC.
+
+At 2027-01-01 10:16 UTC, startup diagnostics were split into
+`invite-admission`, `entry-selection`, and `presence-admission` phases so an
+idle browser report distinguishes provider authorization, a pending visitor
+choice, and a pending worldd presence request. Production build,
+`test/connection-diagnostics.mjs`, `test/world-avatar-options.mjs`,
+`test/world-rendezvous.mjs`, and the full `test/world-gateway-e2e.mjs` passed
+from the external build tree. This verifies phase handling and regression
+coverage; live Flip7 report capture remains outstanding.
