@@ -72,16 +72,16 @@ receive only the authoritative shared state required by the world protocol.
 The engine and publisher use the signed `javascript/1` asset kind and an
 opaque-origin Worker host. JavaScript module bytes are UTF-8 checked and
 bounded; startup and each call have a deadline, and message payloads are
-size-limited. Isolated Chromium tests and a Playwright Firefox 162.0.1 run of
-the same browser page verify an extension cannot read a sentinel in the page's
-account-key IndexedDB store, send a fetch request, or create a nested Worker.
-The Firefox run also verified the signed package, activation dispatch, and
-teardown. Playwright's Firefox executable is a patched build, so this does not
-establish behavior in distro Firefox/ESR or Safari; see the
-[Playwright browser notes](https://playwright.dev/docs/browsers). WebKit and
-low-memory-device aggregate behavior remain unverified. The live local
-`worldd` test verifies admitted extension asset loading, activation dispatch,
-and teardown through the sandbox.
+size-limited. The same browser page passed in Chromium, Playwright Firefox
+162.0.1, and Playwright WebKit 27.2. It verifies an extension cannot read a
+sentinel in the page's account-key IndexedDB store, send a fetch request, or
+create a nested Worker; signed package loading, activation, and teardown also
+passed. Playwright's Firefox is patched, and its WebKit is a Linux port derived
+from WebKit sources; these runs do not establish distro Firefox/ESR or Safari
+behavior. See the [Playwright browser notes](https://playwright.dev/docs/browsers).
+Aggregate behavior on low-memory devices remains unverified. The live local
+`worldd` test separately verifies admitted extension asset loading, activation
+dispatch, and teardown through the sandbox.
 WebGPU and WebGL world activation create, expose, and dispose the generic
 runtime through behavior registry contexts. The Tidewater package is its first
 consumer: its signed fishing rules module receives the authored schedule during
