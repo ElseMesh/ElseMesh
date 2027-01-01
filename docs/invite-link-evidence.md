@@ -2396,3 +2396,13 @@ At 2027-01-01 11:00 UTC, the host ADB server returned an empty device list.
 No Flip7 virtual display was created and no physical display was touched.
 This is only a device-availability check; it supplies no new browser or
 rendering evidence and leaves the live Flip7 diagnostic capture outstanding.
+
+At 2027-01-01 11:32 UTC, the external build-tree checks
+`test/world-cdn-publisher.mjs`, `test/world-cdn-origin-verifier.mjs`,
+`test/world-provider-cdn-export.mjs`, and `test/world-asset-cdn-browser.mjs`
+all passed. The browser test used a local HTTPS origin and verified shared
+immutable-asset caching and cache priority; publisher fixtures used local
+output and fake Wrangler executables. No Cloudflare credentials, remote
+bucket, or remote CDN upload were used. This verifies credential-free local
+staging and browser behavior, not a live first-visit download from an
+operator-controlled CDN.
