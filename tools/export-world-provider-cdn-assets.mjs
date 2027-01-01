@@ -11,7 +11,7 @@ const MAX_REGION_LIST_BYTES = 2 * 1024 * 1024;
 const DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 60_000;
 const MAX_PROVIDER_REQUEST_TIMEOUT_MS = 600_000;
 const BATCH_SIZE = 64;
-const CELL_INDEX_PAGE_SIZE = 512;
+const CELL_INDEX_PAGE_SIZE = 64;
 
 function parseOptions( argv ) {
 	const options = {};

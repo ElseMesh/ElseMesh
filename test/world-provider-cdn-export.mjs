@@ -59,7 +59,8 @@ try {
 	assert.deepEqual( await readFile( path.join( assetsDirectory, digest ) ), payload );
 	assert.deepEqual( JSON.parse( await readFile( inventoryFile, 'utf8' ) ), inventory );
 	assert.ok( requests.some( request => request.url.searchParams.get( 'payloadAssets' ) === '1' ) );
-	assert.deepEqual( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' ).map( request => request.url.searchParams.get( 'offset' ) ), [ '0', '512' ], 'the exporter pages a cell index without exposing a total count' );
+	assert.deepEqual( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' ).map( request => request.url.searchParams.get( 'offset' ) ), [ '0', '64', '128', '192', '256', '320', '384', '448', '512' ], 'the exporter pages cell indexes in small bounded batches without exposing a total count' );
+	assert.equal( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' )[ 0 ].url.searchParams.get( 'limit' ), '64', 'index pages stay small so providers can answer quickly' );
 	assert.ok( requests.some( request => request.method === 'POST' && request.url.pathname.endsWith( '/release' ) ) );
 	const resumeRequestStart = requests.length;
 	const resumedInventory = await exportGeneratedWorldAssets( {
