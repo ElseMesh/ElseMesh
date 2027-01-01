@@ -822,6 +822,13 @@ current daemon through the direct locator, but does not identify which
 stateful or ZeroTierOne UDP path carried the packets or prove that a new
 client can establish that path. No firewall rules were changed.
 
+A six-second header-only capture on the Wi-Fi interface, filtered for inbound
+UDP destination port `45110`, observed no matching packet during another Pi3
+health request, which still returned 200. The capture stored no payload. This
+narrowly rules out that port on that interface for the sampled request; it
+does not identify the alternate path or establish that a fresh client follows
+it.
+
 At 18:51 UTC, Pi3's route to the invite's direct locator selected a ZeroTier
 interface. Over that route, `/healthz` returned 200, while unauthenticated
 manifest, asset, and account requests returned 401. This rechecks direct
