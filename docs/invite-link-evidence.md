@@ -2440,3 +2440,11 @@ ElseMesh interface, and a direct `/healthz` request returned HTTP 200. This
 confirms the present Pi3-to-worldd overlay path at the host level; it does not
 exercise invite admission, browser transport selection, or graphics, and Pi3
 remains unsuitable for visual-performance conclusions.
+
+At 2027-01-01 12:02 UTC, a separate player-6 test invite was created with an
+explicit 24-hour expiry, the embedded ZeroTier locator, and the existing
+public HTTPS gateway. The invite store showed it unclaimed and unrevoked.
+From Pi3, `/healthz` returned HTTP 200 over both the private ZeroTier route
+and public Funnel route. This is only route preflight; invite redemption,
+browser route selection, content loading, and Flip7 rendering remain
+unverified. The bearer URL is intentionally not stored in this repository.
