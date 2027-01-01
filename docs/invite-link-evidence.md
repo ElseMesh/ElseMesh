@@ -2406,3 +2406,14 @@ output and fake Wrangler executables. No Cloudflare credentials, remote
 bucket, or remote CDN upload were used. This verifies credential-free local
 staging and browser behavior, not a live first-visit download from an
 operator-controlled CDN.
+
+At 2027-01-01 11:36 UTC, the external build-tree checks
+`test/world-streaming.mjs`, `test/local-region-startup-cells.mjs`,
+`test/world-asset-cdn.mjs`, `test/world-texture-priority.mjs`, and
+`test/local-region-camera-cells.mjs` all passed. These cover cache admission
+by importance, view and through-portal asset selection, texture workload
+priority, camera-frustum cell selection, and cancellation/fallback behavior.
+`world-streaming.mjs` deliberately injects a WebTransport reset and confirms
+WebSocket recovery; the warning in its output is expected. This verifies the
+local selection and cache logic, not rendered movement or portal transitions
+on Flip7.
