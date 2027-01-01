@@ -19,9 +19,13 @@ The following focused source-tree checks passed on 2027-01-01:
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
+- `node test/world-streaming.mjs`: the browser turns an unknown/expired invite
+  response into the clear message “This invite is invalid or expired.”
 - `node test/world-rendezvous.mjs`, `node test/connection-help.mjs`, and
   `node test/world-asset-cdn.mjs`: transport fallback, onboarding trigger, and
   CDN policy validation after wording cleanup.
+- Focused `go test ./worldd` cases for invite identity binding, non-expiring
+  ticket validity, expiry pruning, and revocation passed.
 
 These are focused local checks. They do not prove a live browser invite,
 rendered scene, portal crossing, or CDN first-visit download.
