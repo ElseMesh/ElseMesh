@@ -114,6 +114,18 @@ fields; the values were not printed. The supervised service was active, and
 the accountd secret files were mode `0600` under `0700` directories. This
 confirms configuration delivery and file permissions, not provider sign-in.
 
+At 22:41 UTC, an isolated Chromium 156 client with no host ZeroTier route
+tested a temporary player-10 invite. After the in-app direct-route action was
+clicked with browser Local Network Access prompts configured to deny, the
+client marked the private probe blocked, selected the
+invite's public gateway over WebRTC with `world-data`, and reached loader
+`Ready` at 100% in about 18.5 seconds. The browser received 6,811,545 bytes
+from `worldd` and zero CDN bytes; it recorded no runtime exceptions or
+transfer failures. This reproduced and then verified the fix for WebGL
+fallback presence admission calling the player before construction. The
+temporary invite was revoked. This verifies a headless public-route path, not
+Flip7 graphics, direct ZeroTier, or CDN delivery.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
