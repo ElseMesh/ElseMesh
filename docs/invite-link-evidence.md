@@ -104,6 +104,10 @@ existing player invitations and linked claims were left unchanged. The bearer
 URL was delivered in the conversation and is intentionally not stored here.
 Flip7 browser verification is pending.
 
+At 21:43 UTC, the existing public Funnel returned HTTP 200 for `/healthz`
+and HTTP 401 for unauthenticated `/api/world/manifest` and `/api/assets/`
+requests. No invite or account credentials were sent.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
