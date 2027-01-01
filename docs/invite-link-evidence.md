@@ -26,12 +26,14 @@ The following focused source-tree checks passed on 2027-01-01:
   CDN policy validation after wording cleanup.
 - Focused `go test ./worldd` cases for invite identity binding, non-expiring
   ticket validity, expiry pruning, and revocation passed.
-- `node test/world-gateway-e2e.mjs` passed in both the plain build and with
-  the installed ZeroTier-enabled `worldd`. Both runs covered invite
-  restoration, browser-key-authorized peer delivery, tamper rejection,
-  authorized-provider recovery, hybrid CDN delivery/fallback, and live WSS
-  invite admission with resolver lookup. The ZeroTier variant derives each
-  test ticket's private locator from the owner's signed node record.
+- On 2027-01-01, `node test/world-gateway-e2e.mjs` passed once with its
+  temporary plain `worldd` build and once with the installed ZeroTier-enabled
+  `worldd`. Both runs covered invite restoration, browser-key-authorized peer
+  delivery, tamper rejection, authorized-provider recovery, hybrid CDN
+  delivery/fallback, and live WSS invite admission with resolver lookup. The
+  ZeroTier-enabled run derived each test ticket's private locator from the
+  owner's signed node record; because this was a localhost fixture, it does
+  not prove a direct cross-network ZeroTier browser connection.
 - `node test/world-asset-cdn-browser.mjs`: headless Chromium Cache Storage
   retained current visible content while evicting lower-priority predicted
   background data in its local fixture.
