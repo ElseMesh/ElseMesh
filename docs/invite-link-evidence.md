@@ -2425,3 +2425,11 @@ valid shared-network ID. The second confirms an explicit retry retains the
 same invite ticket and embedded ZeroTier locator, with any public gateway
 preserved as fallback. These focused checks do not replace the outstanding
 Flip7 live connection and rendering tests.
+
+At 2027-01-01, source-tree checks `node test/world-portals.mjs`,
+`node test/world-view-cells.mjs`, and
+`node test/world-streaming-incremental-components.mjs` passed. They cover
+portal crossing/orientation, frustum-based cell selection, and incremental
+component installation with collision and nearby-content priority. They do
+not verify live movement, cache eviction under a real browser workload, or a
+rendered portal transition on Flip7.
