@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { createReadStream, existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { defineConfig } from 'vite';
@@ -96,13 +96,10 @@ const defaultWorldModule = defaultWorldDirectory
 if ( defaultWorldModule && ! existsSync( defaultWorldModule ) ) {
 	throw new Error( `The configured default world directory must contain default-world-package.js: ${defaultWorldDirectory}` );
 }
-const worldsPath = resolve( 'worlds' );
 const configuredWorldProviderModules = process.env.ELSEMESH_WORLD_PROVIDER_MODULES;
+const defaultWorldProviderModule = defaultWorldDirectory ? resolve( defaultWorldDirectory, 'world-provider.js' ) : '';
 const worldProviderModulePaths = configuredWorldProviderModules === undefined
-	? ( existsSync( worldsPath ) ? readdirSync( worldsPath, { withFileTypes: true } ) : [] )
-		.filter( entry => entry.isDirectory() && existsSync( resolve( worldsPath, entry.name, 'world-provider.js' ) ) )
-		.map( entry => resolve( worldsPath, entry.name, 'world-provider.js' ) )
-		.sort()
+	? ( defaultWorldProviderModule && existsSync( defaultWorldProviderModule ) ? [ defaultWorldProviderModule ] : [] )
 	: configuredWorldProviderModules.split( ',' ).map( module => resolve( module.trim() ) ).filter( Boolean );
 const worldProviderModules = worldProviderModulePaths.map( module => {
 	const indexPath = resolve( dirname( module ), 'world-provider.json' );
