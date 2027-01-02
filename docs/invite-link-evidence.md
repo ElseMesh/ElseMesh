@@ -99,6 +99,11 @@ cover bounded/redacted browser summaries, report availability before connection
 setup, and server request correlation; they do not supply a fresh Flip7 report
 or identify the previously reported stall.
 
+Current portal and admission checks also passed: `node test/world-portals.mjs`
+and `go test ./worldd -run 'Portal|WorldIdentity|Invite' -count=1`. These cover
+browser portal transform/handoff behavior and the matching worldd portal,
+identity, and invite cases. They do not prove a live cross-world portal visit.
+
 ### Host connectivity
 
 On 2027-01-01, Pi3 reported `OK` on the shared ElseMesh ZeroTier network. Its
