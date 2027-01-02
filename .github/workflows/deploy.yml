@@ -22,6 +22,13 @@ jobs:
         with:
           ref: main
           submodules: false
+      - name: Check out the configured world assets
+        uses: actions/checkout@v4
+        with:
+          repository: ElseMesh/tidewater
+          ref: main
+          path: worlds/tidewater
+          persist-credentials: false
       - name: Initialize engine submodules
         run: git submodule update --init --recursive --depth=1 -- third_party/basis_universal
       - id: main-revision
