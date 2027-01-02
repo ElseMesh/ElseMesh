@@ -418,7 +418,7 @@ Still open:
   capture a fresh stalled-load report and correlate it with the live server
   journal, then verify the direct ZeroTier Flip7 path. Browser APIs do not
   expose exact lower-level WebSocket, TLS, SCTP, QUIC, UDP, or IP framing.
-- **75% done — Shared ZeroTier fallback onboarding:** the loader offers the
+- **85% done — Shared ZeroTier fallback onboarding:** the loader offers the
   shared ElseMesh network when direct UDP/WebRTC fails or a public route is
   unavailable while a signed private route is available. It includes a
   copyable network ID, desktop/Android steps, administrator-approval guidance,

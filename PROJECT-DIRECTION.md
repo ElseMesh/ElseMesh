@@ -261,7 +261,7 @@ in `docs/`.
   [browser hosting](docs/browser-hosting.md),
   [direct WebRTC](docs/browser-direct-webrtc.md), and
   [relay deployment](docs/relay-deployment.md#publish-a-browser-gateway-with-tls).
-  **Connection-path diagnostics — 70% done:** the client keeps a bounded,
+  **Connection-path diagnostics — 96% done:** the client keeps a bounded,
   redacted report of selected route and transport, provider attempts, safe
   failure categories, local-network permission outcome, setup duration,
   decoded CDN/worldd payload bytes, and exact UTF-8 bytes for serialized
