@@ -842,3 +842,24 @@ physical path and 24 observed direct versus 2 observed relayed packets for
 that peer. These counters derive from the mutable ZeroTier hop field and are
 not identity proof. The public Funnel returned 403 for the diagnostic route
 and 401 for an unauthenticated manifest request. No firewall rules changed.
+
+## Current Funnel route and admission check (2027-01-02)
+
+The supervised `worldd` service is active in configured-public-gateway mode.
+Its HTTP listener and the static asset origin are loopback services; Tailscale
+Funnel maps HTTPS to those two origins on ports 443 and 8443. The service
+definition uses the existing gateway URL and does not request a Quick Tunnel;
+no standalone `cloudflared` process was present during this check.
+
+From Pi3, the public Funnel hostname resolved to a public address routed via
+Pi3's Wi-Fi interface and gateway, not its ZeroTier interface. Read-only
+requests returned 200 for `/healthz` and `/.well-known/elsemesh/node`, 401 for
+unauthenticated `/api/world/manifest` and a syntactically valid
+`/api/assets/<sha256>` path, 405 for `GET /api/world/proposals`, and 403 for
+`/debug/zerotier/paths`. The latter confirms the opt-in diagnostic route is
+present but rejects access through the public gateway. No invite, account
+credential, identity, manifest, or asset body was sent or retrieved.
+
+These are selected public-path checks against the current service. They do
+not verify an admitted invite, every optional route, upstream router/NAT
+rules, volumetric resistance, or Flip7 browser behavior.
