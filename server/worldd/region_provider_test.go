@@ -677,12 +677,17 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 	const sourceRevision = "container-fingerprint:installed-content"
 	const cacheRevision = sourceRevision + ":converter-1"
 	descriptorRegionIDs := []string{"region-beta", "region-gamma"}
+	var descriptorRequests atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-ElseMesh-World-ID", worldID)
 		w.Header().Set("X-ElseMesh-Source-Revision", sourceRevision)
 		w.Header().Set("X-ElseMesh-Cache-Revision", cacheRevision)
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/descriptor":
+			descriptorRequests.Add(1)
+			if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+				t.Errorf("credentials were forwarded: headers=%v", r.Header)
+			}
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			descriptor := dynamicRegionProviderDescriptor{Schema: "elsemesh.dynamic-region-provider/1", WorldID: worldID, SourceRevision: sourceRevision, CacheRevision: cacheRevision, ReadOnly: true, RegionScope: &regionProviderRegionScope{RegionIDs: descriptorRegionIDs}}
 			descriptor.SpatialSelection = []regionProviderSelectionZone{{RegionIDs: []string{"region-gamma"}, Importance: "nearby", Bounds: &regionProviderSelectionBounds{Min: vector3{-8, -8, -8}, Max: vector3{8, 8, 8}}, PrefetchDistanceMeters: 12}}
@@ -755,13 +760,32 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		t.Fatalf("selected provider regions = %v, want only the entry region", gateway.selectedRegionIDs)
 	}
 	gateway.worldID = gotWorldID
+	gateway.authorizeMetadata = func(token string) bool { return token == "valid-content-capability" }
 
 	t.Run("descriptor exposes only entry region IDs", func(t *testing.T) {
+		requestsBeforeDenied := descriptorRequests.Load()
 		request := httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized || descriptorRequests.Load() != requestsBeforeDenied {
+			t.Fatalf("uncredentialed descriptor status=%d upstream=%d", response.Code, descriptorRequests.Load()-requestsBeforeDenied)
+		}
+		request = httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
+		request.Header.Set("Authorization", "Bearer rejected")
+		response = httptest.NewRecorder()
+		gateway.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized || descriptorRequests.Load() != requestsBeforeDenied {
+			t.Fatalf("invalid-capability descriptor status=%d upstream=%d", response.Code, descriptorRequests.Load()-requestsBeforeDenied)
+		}
+		request = httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
+		request.Header.Set("Authorization", "Bearer valid-content-capability")
+		response = httptest.NewRecorder()
+		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusOK {
 			t.Fatalf("descriptor status = %d: %s", response.Code, response.Body.String())
+		}
+		if descriptorRequests.Load() != requestsBeforeDenied+1 {
+			t.Fatalf("authorized descriptor upstream requests=%d, want 1", descriptorRequests.Load()-requestsBeforeDenied)
 		}
 		var descriptor dynamicRegionProviderDescriptor
 		if err := json.Unmarshal(response.Body.Bytes(), &descriptor); err != nil {
@@ -802,7 +826,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		request.Host = "gateway.example"
 		request.Header.Set("Origin", "https://client.example")
 		request.Header.Set("Cookie", "private=1")
-		request.Header.Set("Authorization", "Bearer private")
+		request.Header.Set("Authorization", "Bearer valid-content-capability")
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusOK || response.Body.String() != `{"regions":[{"id":"region-beta"}]}` {
