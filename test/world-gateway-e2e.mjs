@@ -28,6 +28,7 @@ const livePublicGateway = process.env.ELSEMESH_TEST_PUBLIC_GATEWAY || '';
 const liveHTTPPort = Number( process.env.ELSEMESH_TEST_HTTP_PORT || 0 );
 const configuredCacheP2PPort = Number( process.env.ELSEMESH_TEST_CACHE_P2P_PORT || 0 );
 const zeroTierRemoteHost = process.env.ELSEMESH_TEST_ZEROTIER_REMOTE_HOST || '';
+const ownerZeroTierUDPPort = Number( process.env.ELSEMESH_TEST_OWNER_ZEROTIER_UDP_PORT || 0 );
 const zeroTierUDPPort = Number( process.env.ELSEMESH_TEST_ZEROTIER_UDP_PORT || 0 );
 assert.equal( Boolean( liveDirectoryURL ), Boolean( livePublicGateway ), 'live Worker checks require both a directory URL and public gateway' );
 assert.equal( Boolean( liveDirectoryURL ), liveHTTPPort > 0 && liveHTTPPort <= 65535, 'live Worker checks require a valid fixed local HTTP port for the gateway tunnel' );
@@ -75,7 +76,9 @@ try {
 	const expiresAt = Math.floor( Date.now() / 1000 ) + 3600;
 
 	if ( configuredCacheP2PPort ) assert.ok( Number.isInteger( configuredCacheP2PPort ) && configuredCacheP2PPort > 0 && configuredCacheP2PPort <= 65535, 'test cache peer port must be an integer from 1 to 65535' );
-	const reservedPorts = new Set( [ liveHTTPPort, configuredCacheP2PPort ].filter( Boolean ) );
+	if ( ownerZeroTierUDPPort ) assert.ok( Number.isInteger( ownerZeroTierUDPPort ) && ownerZeroTierUDPPort > 0 && ownerZeroTierUDPPort <= 65535, 'test owner ZeroTier UDP port must be an integer from 1 to 65535' );
+	assert.ok( ! ownerZeroTierUDPPort || zeroTierRemoteHost, 'a fixed owner ZeroTier UDP port is only useful with a remote ZeroTier probe host' );
+	const reservedPorts = new Set( [ liveHTTPPort, configuredCacheP2PPort, ownerZeroTierUDPPort ].filter( Boolean ) );
 	const ownerP2PPort = await unusedPort( reservedPorts );
 	reservedPorts.add( ownerP2PPort );
 	const cacheP2PPort = configuredCacheP2PPort || await unusedPort( reservedPorts );
@@ -122,6 +125,7 @@ try {
 		'--http', `127.0.0.1:${ownerHTTPPort}`, '--dht-mode', 'server', '--public-gateway', secureGateway.url,
 		'--public-gateway-data-policy', 'world-data', '--allow-visitor-cache-uploads', '--allow-browser-origin', 'https://elsemesh.org', '--allow-browser-origin', browserOrigin,
 	];
+	if ( ownerZeroTierUDPPort ) ownerArgs.push( '--zerotier-udp-port', String( ownerZeroTierUDPPort ) );
 	if ( liveDirectoryURL ) ownerArgs.push( '--directory-url', liveDirectoryURL );
 	if ( zeroTierRemoteHost ) ownerArgs.push( '--zerotier-path-diagnostics' );
 	const owner = startDaemon( binary, ownerArgs );
