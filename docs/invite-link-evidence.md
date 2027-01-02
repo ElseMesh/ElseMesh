@@ -159,6 +159,18 @@ Pi3 has a separate route to the private world locator over ZeroTier; this
 check specifically used the public Funnel address and is connectivity/security
 evidence only, not a graphics or Flip7 browser test.
 
+A separate 15,922,972-byte immutable object was fetched from the same public
+Funnel address over Pi3's Wi-Fi route. It returned HTTP 200 and the exact
+SHA-256 in 199.86 seconds (about 80 kB/s). A first probe with a 120-second
+client deadline received 11,681,792 bytes before that deadline; a retry with a
+five-minute deadline completed the object. This is an observed slow but
+progressing transfer, not a provider rate-limit measurement. The browser now
+aborts a CDN fetch only after 30 seconds without response/body progress, then
+tries its authorized peer/provider fallback. Focused tests cover both a
+stalled fetch and a slow stream that continues making progress; the production
+bundle builds with this change. A live browser deployment recheck remains
+pending.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
