@@ -940,6 +940,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		}
 		gateway.cacheRevision = cacheRevision
 		gateway.sourceRevision = "stale-source-revision"
+		request = metadataRequest("/v1/descriptor")
 		response = httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusBadGateway {
