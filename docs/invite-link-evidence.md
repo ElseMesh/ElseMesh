@@ -74,6 +74,18 @@ six 512 KiB copies concurrently and checks each response's length and SHA-256.
 This verifies local origin concurrency and integrity, not public Funnel
 throughput or capacity.
 
+On 2027-01-02, the focused `world-gateway-e2e`, `world-rendezvous`,
+`world-streaming`, `world-asset-cdn`, `connection-help`, and `world-launcher`
+checks passed from the external build tree. The end-to-end run covered invite
+restoration, authorized peer transfer, tamper rejection, provider recovery,
+hybrid CDN delivery/fallback, and WSS admission with resolver lookup. A full
+`npm test` run did not complete: root tests passed through the renderer checks,
+then an integration test stopped in a separately managed world package because
+the build copy still contains retired source metadata. The canonical package
+working tree also has uncommitted changes and currently fails source validation
+on an unsupported object field. Those world-repository changes were left
+untouched; this suite failure is separate from the focused invite checks.
+
 ### Host connectivity
 
 On 2027-01-01, Pi3 reported `OK` on the shared ElseMesh ZeroTier network. Its
