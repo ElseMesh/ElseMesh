@@ -162,13 +162,14 @@ func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T)
 	assetID := "sha256:" + strings.Repeat("a", 64)
 	otherID := "sha256:" + strings.Repeat("b", 64)
 	meshSourceID := "local-mesh-lod:%2FGame%2FSelected%20Mesh::0"
+	otherMeshSourceID := "local-mesh-lod:%2FGame%2FOther%20Mesh::1"
 	manifest := signedDocument{Signature: "owner-signature"}
 	gateway := &regionProviderGateway{sourceRevision: sourceRevision, cacheRevision: cacheRevision}
 	world := worldManifest{WorldID: worldID, ContentDelivery: "public", CDNBaseURL: cdnBaseURL}
 	inventory := publishedCDNInventory{
 		Protocol: "elsemesh.published-assets/1", WorldID: worldID, ManifestSignature: manifest.Signature,
 		CDNBaseURL: cdnBaseURL, SourceRevision: sourceRevision, CacheRevision: cacheRevision,
-		Assets: []publishedCDNAsset{{ID: assetID, Bytes: 2, Kind: "glb", SourceIDs: []string{meshSourceID}}, {ID: otherID, Bytes: 3, Kind: "glb"}},
+		Assets: []publishedCDNAsset{{ID: assetID, Bytes: 2, Kind: "glb", SourceIDs: []string{meshSourceID}}, {ID: otherID, Bytes: 3, Kind: "glb", SourceIDs: []string{otherMeshSourceID}}},
 	}
 	filename := filepath.Join(t.TempDir(), publishedCDNInventoryName)
 	raw, err := json.Marshal(inventory)
@@ -179,7 +180,7 @@ func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T)
 		t.Fatal(err)
 	}
 	loaded, err := loadPublishedCDNAssets(filename, world, manifest, gateway)
-	if err != nil || len(loaded) != 3 || loaded[meshSourceID].ID != assetID {
+	if err != nil || len(loaded) != 4 || loaded[meshSourceID].ID != assetID || loaded[otherMeshSourceID].ID != otherID {
 		t.Fatalf("public published inventory loaded %d assets with error %v", len(loaded), err)
 	}
 	world.ContentDelivery = "hybrid"
@@ -187,6 +188,9 @@ func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T)
 	loaded, err = loadPublishedCDNAssets(filename, world, manifest, gateway)
 	if err != nil || len(loaded) != 2 || loaded[assetID].Bytes != 2 || loaded[meshSourceID].ID != assetID {
 		t.Fatalf("hybrid published inventory did not intersect the signed allowlist: assets=%v error=%v", loaded, err)
+	}
+	if _, exists := loaded[otherMeshSourceID]; exists {
+		t.Fatal("hybrid inventory exposed a mesh alias for a content hash outside the signed allowlist")
 	}
 	if !validLocalMeshLODSourceID(meshSourceID) || validLocalMeshLODSourceID("local-mesh-lod:%2fGame::0") ||
 		validLocalMeshLODSourceID("local-mesh-lod:%2FGame::00") || validLocalMeshLODSourceID("local-mesh-lod:%2FGame::1000000000") {
