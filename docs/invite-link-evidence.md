@@ -30,6 +30,10 @@ The following focused project checks passed on 2027-01-01:
 - `node test/connection-help.mjs` and `node test/world-launcher.mjs`: shared
   ZeroTier onboarding is tied to relevant route failures; retry and same-entry
   reload preserve the bearer ticket and its embedded locator.
+- On 2027-01-02, `node test/world-directory.mjs` passed with a mocked
+  wrong-owner private-route case: the signed but mismatched endpoint receives
+  no WebSocket admission, and the bearer ticket goes only to the independently
+  verified public fallback. This does not replace a live cross-network check.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
