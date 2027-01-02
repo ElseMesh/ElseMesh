@@ -86,6 +86,12 @@ working tree also has uncommitted changes and currently fails source validation
 on an unsupported object field. Those world-repository changes were left
 untouched; this suite failure is separate from the focused invite checks.
 
+Also on 2027-01-02, `node test/account-client.mjs`,
+`node test/account-provider-client.mjs`, and `go test ./accountd -count=1`
+passed. The browser test covers mock Google, Facebook, and Telegram flows
+against a mock gateway; this does not verify live provider credentials,
+production app approval, or a real sign-in.
+
 ### Host connectivity
 
 On 2027-01-01, Pi3 reported `OK` on the shared ElseMesh ZeroTier network. Its
