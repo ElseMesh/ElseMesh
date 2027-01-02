@@ -23,6 +23,11 @@ their topic documents, not in this log.
 - `node test/world-cdn-static-origin.mjs` passed, including digest checks,
   CORS/cache headers, and six concurrent 512 KiB reads. This is a local-origin
   correctness check, not a public throughput or capacity measurement.
+- On 2027-01-02, the provider exporter, CDN publisher, browser local-region
+  connector, and focused worldd inventory/sanitizer checks passed with selected
+  static-mesh LOD source aliases. The checks cover public delivery, hybrid
+  signed-allowlist filtering, immutable hash resolution, and provider fallback
+  behavior; they do not prove a large live export or higher-volume delivery.
 - Mocked Google, Facebook, and Telegram client flows passed. No live provider
   sign-in has been verified.
 - A full `npm test` run did not complete: a separately managed world package
