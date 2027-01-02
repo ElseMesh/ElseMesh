@@ -104,6 +104,11 @@ and `go test ./worldd -run 'Portal|WorldIdentity|Invite' -count=1`. These cover
 browser portal transform/handoff behavior and the matching worldd portal,
 identity, and invite cases. They do not prove a live cross-world portal visit.
 
+`go test ./worldd -run 'ZeroTier' -count=1` also passed. The matching cases
+cover authenticated ZeroTier NodeID propagation through accepted TCP connection
+context and the loopback-only diagnostic route. They do not establish which
+transport Flip7 selected during a browser invite.
+
 ### Host connectivity
 
 On 2027-01-01, Pi3 reported `OK` on the shared ElseMesh ZeroTier network. Its
