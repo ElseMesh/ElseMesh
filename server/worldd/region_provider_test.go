@@ -761,6 +761,11 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 	}
 	gateway.worldID = gotWorldID
 	gateway.authorizeMetadata = func(token string) bool { return token == "valid-content-capability" }
+	metadataRequest := func(path string) *http.Request {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Authorization", "Bearer valid-content-capability")
+		return request
+	}
 
 	t.Run("descriptor exposes only entry region IDs", func(t *testing.T) {
 		requestsBeforeDenied := descriptorRequests.Load()
@@ -841,7 +846,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 	})
 
 	t.Run("unselected region IDs are not requestable", func(t *testing.T) {
-		request := httptest.NewRequest(http.MethodGet, "/v1/regions?id=region-gamma", nil)
+		request := metadataRequest("/v1/regions?id=region-gamma")
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusForbidden {
@@ -916,7 +921,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 
 	t.Run("profile world ID is enforced", func(t *testing.T) {
 		gateway.worldID = "elsemesh:other-world"
-		request := httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
+		request := metadataRequest("/v1/descriptor")
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusBadGateway {
@@ -927,7 +932,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 	t.Run("source and converter revisions are pinned", func(t *testing.T) {
 		gateway.worldID = worldID
 		gateway.cacheRevision = "stale-cache-revision"
-		request := httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
+		request := metadataRequest("/v1/descriptor")
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusBadGateway {
@@ -947,7 +952,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		gateway.sourceRevision = sourceRevision
 		gateway.cacheRevision = cacheRevision
 		descriptorRegionIDs = []string{"region-delta"}
-		request := httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
+		request := metadataRequest("/v1/descriptor")
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusBadGateway {
@@ -982,7 +987,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		gateway.sourceRevision = sourceRevision
 		gateway.cacheRevision = cacheRevision
 		gateway.playerCapsule = &playerCapsule{RadiusMeters: 0.5, HeightMeters: 1.8}
-		request := httptest.NewRequest(http.MethodGet, "/v1/descriptor", nil)
+		request := metadataRequest("/v1/descriptor")
 		response := httptest.NewRecorder()
 		gateway.ServeHTTP(response, request)
 		if response.Code != http.StatusBadGateway {
