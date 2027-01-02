@@ -306,6 +306,25 @@ private locator and public gateway, and an unexpired player-10 ticket record
 with no claim. This confirms the test link is structurally usable; it does
 not establish that a browser has opened or redeemed it.
 
+At 2027-01-02 07:15 UTC, Pi3 requested the active production world's signed
+node record through its embedded ZeroTier locator and received HTTP 200. The
+loopback-only worldd path report for Pi3 aggregated 166 authenticated packets,
+163 observed direct and 3 observed relayed packets across five source
+endpoints. The hop-derived direct/relayed fields are mutable observations,
+not identity proof. No invite or account credential was sent; this confirms
+Pi3 host-level transport only, not browser invite admission or Flip7 rendering.
+
+The remote-Pi3 mode of `test/world-gateway-e2e.mjs` passed its local browser,
+invite, peer-transfer, upload, tamper, and fallback checks, then timed out
+requesting the temporary owner's ZeroTier gateway on its randomly selected
+virtual P2P port. Pinning and temporarily allowing the fixture's physical
+libzt UDP port did not change that result. A separate request from Pi3 to the
+stable production locator succeeded. The fixture now accepts explicit owner
+P2P and libzt UDP ports; the test's temporary P2P port remains incompatible
+with the observed remote route, and the precise network or port-policy cause
+is unconfirmed. This failure does not contradict the successful production
+locator check and does not prove a browser connection.
+
 ### Still unverified
 
 - On 2027-01-02, an invite VIEW intent was sent to Flip7's isolated Android
