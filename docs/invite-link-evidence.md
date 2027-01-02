@@ -107,8 +107,10 @@ linked from two topic documents. It is not a general-purpose test log.
 - A read-only local check of the staged candidate receipt found all 2,374
   referenced objects present in the static-origin store; every object's byte
   count and SHA-256 matched the receipt. The verified set totals 2,560,512,272
-  bytes. This establishes local staging integrity only, not public-origin
-  delivery or worldd selection of the candidate aliases.
+  bytes. All 1,272 local mesh LOD source aliases were canonical and unique,
+  with no alias mapped to multiple objects. This establishes local staging
+  integrity only, not public-origin delivery or worldd selection of the
+  candidate aliases.
 - Pi3 fetched a 4,357,136-byte object from the staged set through the public
   Tailscale Funnel URL in 3.519 seconds (about 9.9 Mbit/s for this single
   transfer). The received SHA-256 matched the object ID, and the response
