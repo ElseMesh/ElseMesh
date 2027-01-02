@@ -185,8 +185,11 @@ progressing transfer, not a provider rate-limit measurement. The browser now
 aborts a CDN fetch only after 30 seconds without response/body progress, then
 tries its authorized peer/provider fallback. Focused tests cover both a
 stalled fetch and a slow stream that continues making progress; the production
-bundle builds with this change. A live browser deployment recheck remains
-pending.
+bundle builds with this change, and the GitHub Pages deployment completed
+successfully. A read-only fetch of the live site returned HTTP 200; its
+referenced lazy-loaded chunk also returned HTTP 200 and contained the
+30-second idle timeout and `CDN_TIMEOUT` failure code. This verifies deployed
+client code, not a real-device timeout followed by provider fallback.
 
 A later public-path concurrency check from Pi3 resolved the Funnel hostname to
 `176.58.90.63` and selected `wlan0` via `192.168.0.1`, not ZeroTier. Six
