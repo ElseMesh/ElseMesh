@@ -188,6 +188,15 @@ stalled fetch and a slow stream that continues making progress; the production
 bundle builds with this change. A live browser deployment recheck remains
 pending.
 
+A later public-path concurrency check from Pi3 resolved the Funnel hostname to
+`176.58.90.63` and selected `wlan0` via `192.168.0.1`, not ZeroTier. Six
+simultaneous requests for the same 704,756-byte digest object all returned
+HTTP 200 and passed SHA-256 verification. Individual requests took 27.7–39.5
+seconds and the group completed in about 40 seconds. This is roughly 4.2 MB
+served concurrently over that run; it confirms correctness and concurrent
+serving through this route, while showing low observed throughput. It does not
+measure a Funnel quota or establish a provider-wide limit.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
