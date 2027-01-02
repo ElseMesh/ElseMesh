@@ -38,6 +38,10 @@ The following focused project checks passed on 2027-01-01:
   continuity, rejection of an unlinked key, provider-based browser-key
   replacement, and linking an additional verified identity. These exercise
   worldd's state rules, not a live browser/provider round trip.
+- On 2027-01-02, `TestRegionProviderGatewayProxiesValidatedStreamingAPI`
+  passed from `go test ./worldd`. Its descriptor fixture supplied a
+  provider-wide region-ID list; the browser received only the fixed catalog
+  route and selected entry IDs.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
