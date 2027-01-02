@@ -75,7 +75,10 @@ recommendations, while implementation guidance stays in the topic documents.
   Pi3 and advertised only a `/24` route. Flip7's Rethink `allowDefault` was
   enabled, but neither device received an IPv4 or IPv6 default route. A public
   IPv4 egress comparison showed Flip7 matching this host and differing from
-  Pi3. No network membership or Rethink settings were changed. This does not
+  Pi3. No network membership or Rethink settings were changed. Pi3 still had
+  IPv4 forwarding enabled and its postrouting SNAT rules present, so the
+  available evidence points to a missing or different ZeroTier route/network
+  configuration; it does not prove end-to-end forwarding. This does not
   satisfy the Modest Henry/Pi3 egress test and is separate from the pending
   invite and graphics checks.
 - On 2027-01-02, a fresh credential-free Funnel check returned 200 for health
