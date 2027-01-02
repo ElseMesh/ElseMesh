@@ -208,7 +208,15 @@ func (gateway *regionProviderGateway) sanitizeCellIndexResponse(response *http.R
 	if err != nil {
 		return err
 	}
-	filtered, err := json.Marshal(document)
+	publicDocument := map[string]json.RawMessage{
+		"sourceRevision": document["sourceRevision"],
+		"cellSizeMeters": document["cellSizeMeters"],
+		"cells":          document["cells"],
+	}
+	if includeCoverage {
+		publicDocument["collisionCoverage"] = document["collisionCoverage"]
+	}
+	filtered, err := json.Marshal(publicDocument)
 	if err != nil {
 		return err
 	}

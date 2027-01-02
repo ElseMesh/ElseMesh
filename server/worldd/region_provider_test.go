@@ -197,11 +197,11 @@ func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T)
 	}
 }
 
-func TestSanitizeCellIndexResponseSummarizesInventoryAndFiltersUnpublishedReferences(t *testing.T) {
+func TestSanitizeCellIndexResponseWhitelistsSummaryAndFiltersUnpublishedReferences(t *testing.T) {
 	allowedID := "sha256:" + strings.Repeat("a", 64)
 	unpublishedID := "sha256:" + strings.Repeat("b", 64)
 	request := httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=0,0,0&sourceInventory=1&payloadAssets=1", nil)
-	body := `{"sourceRevision":"source-1","cellSizeMeters":16,"collisionSourceInventory":{"unindexedOtherPrimitiveComponents":0,"unindexedSpatialBoundsComponents":0,"landscapeHeightfieldCollisionComponents":0,"unresolvedInstancedMeshComponents":0,"unindexedOtherPrimitiveObjectPaths":["provider-only-map-path"]},"cells":[{"x":0,"y":0,"z":0,"payloadAssets":[{"payload":"visual","id":"` + allowedID + `","bytes":2,"kind":"glb"},{"payload":"collision","id":"` + unpublishedID + `","bytes":3,"kind":"glb"}]}]}`
+	body := `{"sourceRevision":"source-1","cellSizeMeters":16,"candidateCount":6830,"mapGraphTrace":{"candidateCount":6830},"providerRegionIds":["region-unselected"],"collisionSourceInventory":{"unindexedOtherPrimitiveComponents":0,"unindexedSpatialBoundsComponents":0,"landscapeHeightfieldCollisionComponents":0,"unresolvedInstancedMeshComponents":0,"unindexedOtherPrimitiveObjectPaths":["provider-only-map-path"]},"cells":[{"x":0,"y":0,"z":0,"payloadAssets":[{"payload":"visual","id":"` + allowedID + `","bytes":2,"kind":"glb"},{"payload":"collision","id":"` + unpublishedID + `","bytes":3,"kind":"glb"}]}]}`
 	response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}
 	gateway := &regionProviderGateway{
 		sourceRevision: "source-1", previewRegion: &regionProviderPreviewRegion{CellSizeMeters: 16},
@@ -227,8 +227,10 @@ func TestSanitizeCellIndexResponseSummarizesInventoryAndFiltersUnpublishedRefere
 	if result.CollisionSourceInventory != nil || result.CollisionCoverage == nil || !*result.CollisionCoverage || len(result.Cells) != 1 || len(result.Cells[0].PayloadAssets) != 1 || result.Cells[0].PayloadAssets[0].ID != allowedID {
 		t.Fatalf("published object filter returned %#v", result.Cells)
 	}
-	if strings.Contains(string(filteredBytes), "provider-only-map-path") {
-		t.Fatal("provider-wide diagnostic path leaked through the sanitized cell response")
+	for _, hidden := range []string{"provider-only-map-path", "candidateCount", "mapGraphTrace", "providerRegionIds", "region-unselected"} {
+		if strings.Contains(string(filteredBytes), hidden) {
+			t.Fatalf("provider-wide field %q leaked through the sanitized cell response: %s", hidden, filteredBytes)
+		}
 	}
 	_ = response.Body.Close()
 	response.Request = httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=0,0,0&sourceInventory=1", nil)
