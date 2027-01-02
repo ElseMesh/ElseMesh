@@ -92,6 +92,13 @@ passed. The browser test covers mock Google, Facebook, and Telegram flows
 against a mock gateway; this does not verify live provider credentials,
 production app approval, or a real sign-in.
 
+The 2027-01-02 diagnostics checks `node test/connection-diagnostics.mjs`,
+`node test/connection-diagnostics-report.mjs`, and
+`go test ./worldd -run 'TestWorldRequestDiagnostic' -count=1` also passed. They
+cover bounded/redacted browser summaries, report availability before connection
+setup, and server request correlation; they do not supply a fresh Flip7 report
+or identify the previously reported stall.
+
 ### Host connectivity
 
 On 2027-01-01, Pi3 reported `OK` on the shared ElseMesh ZeroTier network. Its
