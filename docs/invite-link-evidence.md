@@ -1,11 +1,25 @@
 # Invite link verification
 
-This file is the short, current verification summary linked from
-[`GOAL-invite-link.md`](../GOAL-invite-link.md). It records what the latest
-checks establish and the remaining evidence gates. It is not a full command
-log and it does not make old runtime state current. Durable design and security
-conclusions live in their topic documents; selected history explaining a
-regression or design decision remains below.
+This is the evidence index for [`GOAL-invite-link.md`](../GOAL-invite-link.md),
+not an implementation or design spec. It answers three operational questions:
+what has been verified, what remains unverified, and which dated observations
+explain a known regression or hosting decision.
+
+Use the sections this way:
+
+- **Current verification snapshot** is the latest test and runtime evidence.
+- **Still unverified** lists gates that remain open; the goal file owns the
+  acceptance criteria and implementation progress.
+- **Decision and regression notes** preserve the evidence behind specific
+  fixes and recommendations. Those notes are historical context, not claims
+  that an old service or device state is still current.
+
+Other docs link here for specific evidence: [`world-authoring.md`](world-authoring.md)
+and [`world-network-design.md`](world-network-design.md) cite the browser CORS
+check; the goal links here for invite, device, and runtime verification. Durable
+architecture and security rules remain in the relevant topic docs. This file
+keeps only results needed to support those docs and the goal, rather than a
+full command transcript.
 
 ## Current verification snapshot — 2027-01-02
 
