@@ -882,3 +882,33 @@ were on `tailscale0` for the two Funnel mappings. The loaded native
 limited to its current UDP port set on Wi-Fi. This confirms service binding and
 host-firewall state only; it does not inspect upstream router/NAT rules or
 establish public reachability of the UDP path.
+
+## Live listener and firewall reconciliation (2027-01-02 06:40 UTC)
+
+The supervised user service was active and its loopback `worldd` health check
+returned 200. Current Tailscale Funnel status listed exactly two mappings:
+public HTTPS port 443 to `127.0.0.1:45465` (`worldd`) and port 8443 to
+`127.0.0.1:45467` (the static asset origin). The `worldd` HTTP listener,
+`accountd` on `127.0.0.1:39102`, and the region provider on
+`127.0.0.1:38941` were loopback-bound. The `worldd` TCP and UDP P2P sockets
+on port 42901 were loopback-bound as well.
+
+The `worldd` process also had a wildcard UDP socket on port 42902. The live
+`inet filter` INPUT chain has default-drop policy, and its `worldd-libzt`
+exception currently admits that UDP port on Wi-Fi. This is the embedded
+ZeroTier underlay socket; it is the one intentional worldd raw-UDP ingress
+path. This local observation does not establish whether an upstream router or
+NAT forwards it from the public Internet.
+
+An unrelated `i2pd` process listened on TCP and UDP port 9935 on wildcard
+addresses. The loaded firewall explicitly drops that port on Wi-Fi and has no
+general inbound accept rule for it; it is not one of the Funnel destinations.
+ZeroTierOne had wildcard TCP/UDP sockets on port 9993 and UDP sockets on
+30494 and 55310. Its Wi-Fi inbound exception is further constrained by the
+configured source-MAC set. This audit did not establish the external
+reachability of those ZeroTierOne sockets.
+
+These observations reconcile the current local listener, Funnel, and host
+firewall state. They do not prove router/NAT configuration or external
+reachability of any raw UDP port. Funnel reported both public HTTPS mappings
+enabled, but this listener reconciliation did not issue an external request.
