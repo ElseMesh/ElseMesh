@@ -216,7 +216,7 @@ func TestSanitizeCellIndexResponseWhitelistsSummaryAndFiltersUnpublishedReferenc
 	gateway := &regionProviderGateway{
 		sourceRevision: "source-1", previewRegion: &regionProviderPreviewRegion{CellSizeMeters: 16},
 		publishedCDNAssets: map[string]assetRef{
-			allowedID:     {ID: allowedID, Bytes: 2, Kind: "glb"},
+			allowedID:    {ID: allowedID, Bytes: 2, Kind: "glb"},
 			meshSourceID: {ID: allowedID, Bytes: 2, Kind: "glb"},
 		},
 	}
