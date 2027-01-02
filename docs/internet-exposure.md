@@ -912,3 +912,12 @@ These observations reconcile the current local listener, Funnel, and host
 firewall state. They do not prove router/NAT configuration or external
 reachability of any raw UDP port. Funnel reported both public HTTPS mappings
 enabled, but this listener reconciliation did not issue an external request.
+
+At 2027-01-02 06:47 UTC, Pi3 used a distinct public egress address to probe
+this host's direct public egress IPv4, with HTTP proxies explicitly bypassed.
+TCP connects to ports 22, 443, 8443, 9935, 9993, 39102, 38941, 45465, 45467,
+and 42901 all reported closed or filtered. A one-byte UDP probe to the
+worldd-libzt port 42902 did not change the host's matching Wi-Fi INPUT
+counter. These results show that the sampled probes were not observed as
+accepted host traffic; they do not prove all router/NAT mappings or alternate
+ingress paths are closed. No firewall or service state was changed.
