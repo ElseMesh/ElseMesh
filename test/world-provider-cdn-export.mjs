@@ -49,8 +49,14 @@ try {
 				return {
 					x, y, z,
 					payloadAssets: x === 512 ? [ { payload: 'visual', id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ] : [],
-					meshLods: x === 512 ? [ { staticMeshPath: '/Game/Selected Mesh', lods: [ { index: 0, usable: true } ] } ] : [],
-					visualInstances: x === 512 ? [ { staticMeshPath: '/Game/Selected Mesh', componentPath: '/Game/Selected Component', materialOverrideKey: '' } ] : [],
+					meshLods: x === 512 ? [
+						{ staticMeshPath: '/Game/Selected Mesh', lods: [ { index: 0, usable: true } ] },
+						{ staticMeshPath: '/Game/Spline Mesh', lods: [ { index: 0, usable: true } ] },
+					] : [],
+					visualInstances: x === 512 ? [
+						{ isSplineMesh: false, staticMeshPath: '/Game/Selected Mesh', componentPath: '/Game/Selected Component', materialOverrideKey: '' },
+						{ isSplineMesh: true, staticMeshPath: '/Game/Spline Mesh', componentPath: '/Game/Spline Component', materialOverrideKey: '' },
+					] : [],
 				};
 			} );
 			return new Response( JSON.stringify( { sourceRevision, cellSizeMeters: 16, cells } ), { headers } );
@@ -91,6 +97,7 @@ try {
 	assert.deepEqual( progress.filter( event => event.phase === 'region-assets' ).at( -1 ), { phase: 'region-assets', regionNumber: 1, regionCount: 1, cells: 513, totalCells: 513, assets: 2 } );
 	assert.ok( requests.some( request => request.range === 'bytes=0-0' ), 'mesh LOD discovery reads one byte to obtain the provider ETag and total length' );
 	assert.ok( requests.some( request => request.range === null && request.url.searchParams.has( 'mesh' ) ), 'a new mesh LOD is downloaded and verified after the range probe' );
+	assert.equal( requests.some( request => request.url.searchParams.get( 'mesh' ) === '/Game/Spline Component' ), false, 'spline-deformed instances stay in region payloads and are not exported as reusable static LODs' );
 	assert.ok( requests.some( request => request.method === 'POST' && request.url.pathname.endsWith( '/release' ) ) );
 	const resumeRequestStart = requests.length;
 	const resumedInventory = await exportGeneratedWorldAssets( {

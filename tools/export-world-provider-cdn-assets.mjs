@@ -180,7 +180,7 @@ function localMeshLODRequests( cell ) {
 	}
 	const requests = new Map();
 	for ( const instance of cell.visualInstances ) {
-		if ( typeof instance?.staticMeshPath !== 'string' || ! instance.staticMeshPath || instance.staticMeshPath.length > 2048
+		if ( instance?.isSplineMesh !== false || typeof instance.staticMeshPath !== 'string' || ! instance.staticMeshPath || instance.staticMeshPath.length > 2048
 			|| typeof instance.componentPath !== 'string' || ! instance.componentPath || instance.componentPath.length > 2048
 			|| typeof instance.materialOverrideKey !== 'string' || instance.materialOverrideKey.length > 2048 ) continue;
 		for ( const lod of lodsByMesh.get( instance.staticMeshPath ) || [] ) {
