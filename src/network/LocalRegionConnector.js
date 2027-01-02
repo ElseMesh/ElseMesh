@@ -652,11 +652,12 @@ export class LocalRegionConnector {
 						const cdnSourceIDs = new Set();
 						for ( const asset of cdnAssets ) {
 							requireValue( asset && typeof asset === 'object' && ! Array.isArray( asset )
-								&& Object.keys( asset ).every( key => [ 'sourceId', 'id', 'bytes', 'kind' ].includes( key ) )
-								&& typeof asset.sourceId === 'string' && asset.sourceId.length <= 8192 && LOCAL_MESH_LOD_SOURCE_ID.test( asset.sourceId ) && ! cdnSourceIDs.has( asset.sourceId )
-								&& /^sha256:[0-9a-f]{64}$/.test( asset.id || '' )
+								&& Object.keys( asset ).every( key => [ 'sourceId', 'id', 'bytes', 'kind' ].includes( key ) ), 'Local provider returned a malformed selected CDN asset reference' );
+							requireValue( typeof asset.sourceId === 'string' && asset.sourceId.length <= 8192
+								&& LOCAL_MESH_LOD_SOURCE_ID.test( asset.sourceId ) && ! cdnSourceIDs.has( asset.sourceId ), 'Local provider returned an invalid selected CDN source ID' );
+							requireValue( /^sha256:[0-9a-f]{64}$/.test( asset.id || '' )
 								&& Number.isSafeInteger( asset.bytes ) && asset.bytes > 0 && asset.bytes <= MAX_LOCAL_REGION_BYTES
-								&& asset.kind === 'glb', 'Local provider returned an invalid selected CDN asset reference' );
+								&& asset.kind === 'glb', 'Local provider returned invalid selected CDN content metadata' );
 							cdnSourceIDs.add( asset.sourceId );
 						}
 					}
