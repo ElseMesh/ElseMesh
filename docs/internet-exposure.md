@@ -863,3 +863,14 @@ credential, identity, manifest, or asset body was sent or retrieved.
 These are selected public-path checks against the current service. They do
 not verify an admitted invite, every optional route, upstream router/NAT
 rules, volumetric resistance, or Flip7 browser behavior.
+
+An expanded status-only check from Pi3 with the configured ElseMesh Origin
+returned 200 for exact-WorldID lookup, provider configuration, and account
+challenge; 401 for unauthenticated world identity, session profile, manifest,
+and asset requests; 404 for role-revocation GET; and 405 for unsupported GET
+methods on player identity, proposal, session, key removal, logout, account,
+and Telegram callback routes. The allowed session preflight returned 204.
+With an untrusted Origin, provider configuration and challenge GETs and the
+session preflight returned 403. No request included an invite, session token,
+provider credential, identity, or mutation body; response bodies were not
+printed.
