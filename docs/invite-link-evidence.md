@@ -231,6 +231,13 @@ served concurrently over that run; it confirms correctness and concurrent
 serving through this route, while showing low observed throughput. It does not
 measure a Funnel quota or establish a provider-wide limit.
 
+A current Pi3 check selected its ElseMesh ZeroTier interface for the invite's
+private locator. Direct `/healthz` and signed node-record requests returned
+200; unauthenticated manifest and syntactically valid asset requests returned
+401. No invite credential was used. This confirms the direct host route and
+the admission boundary from Pi3, not browser transport selection or Flip7
+rendering.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
