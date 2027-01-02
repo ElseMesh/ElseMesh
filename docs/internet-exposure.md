@@ -921,3 +921,10 @@ worldd-libzt port 42902 did not change the host's matching Wi-Fi INPUT
 counter. These results show that the sampled probes were not observed as
 accepted host traffic; they do not prove all router/NAT mappings or alternate
 ingress paths are closed. No firewall or service state was changed.
+
+At 2027-01-02 06:49 UTC, the same Pi3 client used the public Tailscale Funnel
+without an invite or account credential. `/healthz` and
+`/.well-known/elsemesh/node` returned 200; unauthenticated world manifest,
+asset, and `/api/me` requests returned 401. This rechecks the intended public
+HTTPS route separately from raw host ingress and confirms these selected
+content/account requests remain admission-protected.
