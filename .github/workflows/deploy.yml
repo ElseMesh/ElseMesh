@@ -22,12 +22,18 @@ jobs:
         with:
           ref: main
           submodules: false
-      - name: Check out Tidewater assets used by the legacy audio path
+      - name: Check out the legacy public audio and model assets
         uses: actions/checkout@v4
         with:
           repository: ElseMesh/tidewater
           ref: main
           path: worlds/tidewater
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            source/audio
+            source/models/debris
+            source/models/props
+            source/models/whale
           persist-credentials: false
       - name: Initialize engine submodules
         run: git submodule update --init --recursive --depth=1 -- third_party/basis_universal
