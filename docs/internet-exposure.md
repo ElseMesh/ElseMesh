@@ -87,6 +87,15 @@ protection.
 | `/gateway-webtransport` | WebTransport | Mounted only when the separate WebTransport listener is configured; shares the world gateway's connection and application admission limits. |
 | `/debug/zerotier/paths` | `GET` | Mounted only with `--zerotier-path-diagnostics`; rejects non-loopback peers, non-loopback Host values, and forwarded-address headers. Returns physical path strings plus authenticated source-endpoint counters for the requested 40-bit peer ID. Direct/relayed counters are observations from the mutable ZeroTier hop field, not identity proof. |
 
+The delegated accountd methods are: `GET` for `/api/provider-config`,
+`/api/challenge`, `/api/me`, and `/api/world-identity`; `POST` for
+`/api/session`, `/api/session/facebook`, `/api/auth/telegram/start`,
+`/api/auth/telegram/callback`, and `/api/logout`; `DELETE` for
+`/api/me/key` and `/api/account`. A bare `GET` to the world gateway's Telegram
+callback path therefore returns 405 by design. This is separate from the
+public callback relay at `https://elsemesh.org/api/auth/telegram/callback`,
+which handles the provider's browser redirect and returns 400 to a bare GET.
+
 This inventory describes source-level route registration and guards. It is not
 proof that every optional route is enabled or reachable on a particular host.
 For deployment, compare the effective `worldd` command line and listeners,
@@ -981,3 +990,18 @@ admission boundary for the sampled paths. The active `worldd` receipt was not
 changed, so this does not verify browser delivery through the candidate mesh
 LOD aliases. It is not an exhaustive route or load test and does not resolve
 upstream ZeroTier UDP/NAT reachability.
+
+## Read-only world-gateway route sweep (2027-01-02 11:55 UTC)
+
+From Pi3, with proxies bypassed and no cookies or credentials, GET requests
+through the public Funnel returned 200 for `/healthz` and the signed node
+record; 401 for the world manifest, a valid asset path, and `/api/me`; 404 for
+role revocations; 405 for player-identity, proposal, account, and the
+world-gateway Telegram callback paths; and 403 for the loopback-only ZeroTier
+path diagnostic. `/api/provider-config` returned 200 with the exact ElseMesh
+Origin and 403 with an unrelated Origin. The separate `elsemesh.org` Telegram
+callback relay returned 400 to a bare GET. The world-gateway callback's 405 is
+expected because accountd accepts `POST` there after the relay posts the
+authorization code and state to the opener; the public relay and world
+accountd endpoint are different handlers. These are anonymous route and
+Origin checks only; no provider login or authenticated mutation was attempted.
