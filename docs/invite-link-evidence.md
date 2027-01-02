@@ -109,6 +109,12 @@ linked from two topic documents. It is not a general-purpose test log.
   count and SHA-256 matched the receipt. The verified set totals 2,560,512,272
   bytes. This establishes local staging integrity only, not public-origin
   delivery or worldd selection of the candidate aliases.
+- Pi3 fetched a 4,357,136-byte object from the staged set through the public
+  Tailscale Funnel URL in 3.519 seconds (about 9.9 Mbit/s for this single
+  transfer). The received SHA-256 matched the object ID, and the response
+  returned HTTP 200, the expected ElseMesh CORS origin, and one-year immutable
+  caching. This is one independent-host sample, not a capacity or sustained
+  throughput result.
 - At 2027-01-02 11:41 UTC, Pi3 independently fetched a newly published CDN
   object through Funnel and received HTTP 200, the expected byte length,
   ElseMesh CORS, and one-year immutable caching. From Pi3, unauthenticated
