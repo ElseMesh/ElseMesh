@@ -57,7 +57,10 @@ The following focused project checks passed on 2027-01-01:
   package or an explicit provider-module override. A follow-up audit build
   using only the audio and model asset directories passed without world
   provider or other world source code; the Pages workflow now uses that sparse
-  asset checkout.
+  asset checkout. The resulting GitHub Pages workflow completed successfully;
+  a live fetch of the deployed entry page and bundle returned HTTP 200, and
+  the bundle contained neither the standalone AI Portals code nor a world
+  provider module.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
