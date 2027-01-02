@@ -14,9 +14,13 @@ const root = await mkdtemp( path.join( temporaryDirectory, 'elsemesh-world-cdn-o
 const outside = path.join( root, 'outside' );
 const bytes = Buffer.from( 'public immutable static asset fixture' );
 const digest = createHash( 'sha256' ).update( bytes ).digest( 'hex' );
+const concurrentBytes = Buffer.alloc( 512 * 1024 );
+for ( let index = 0; index < concurrentBytes.length; index ++ ) concurrentBytes[ index ] = index % 251;
+const concurrentDigest = createHash( 'sha256' ).update( concurrentBytes ).digest( 'hex' );
 const digestDirectory = path.join( root, 'public', 'sha256' );
 await mkdir( digestDirectory, { recursive: true } );
 await writeFile( path.join( digestDirectory, digest ), bytes );
+await writeFile( path.join( digestDirectory, concurrentDigest ), concurrentBytes );
 await writeFile( outside, bytes );
 await symlink( outside, path.join( digestDirectory, 'f'.repeat( 64 ) ) );
 
@@ -61,6 +65,16 @@ try {
 		totalBytes: bytes.byteLength,
 		origin: 'https://elsemesh.org',
 	} );
+
+	const concurrentResponses = await Promise.all( Array.from( { length: 6 }, () => fetch( `${baseURL}/sha256/${concurrentDigest}` ) ) );
+	const concurrentBodies = await Promise.all( concurrentResponses.map( async response => {
+		assert.equal( response.status, 200, 'the static origin serves each concurrent request' );
+		return Buffer.from( await response.arrayBuffer() );
+	} ) );
+	for ( const body of concurrentBodies ) {
+		assert.equal( body.byteLength, concurrentBytes.byteLength, 'concurrent responses retain the complete asset length' );
+		assert.equal( createHash( 'sha256' ).update( body ).digest( 'hex' ), concurrentDigest, 'concurrent responses retain asset integrity' );
+	}
 
 	assert.equal( ( await fetch( `${baseURL}/` ) ).status, 404, 'the server does not expose a directory listing' );
 	assert.equal( ( await fetch( `${baseURL}/sha256/${'f'.repeat( 64 )}` ) ).status, 404, 'symlinked digest files are not followed' );

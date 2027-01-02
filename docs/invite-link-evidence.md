@@ -69,7 +69,10 @@ rendered scene, portal crossing, or CDN first-visit download.
 On 2027-01-02, `node test/world-cdn-static-origin.mjs` passed after fixing the
 static origin's explicit-port option parsing. It verifies the default and
 explicit ports, rejects duplicate options, and checks digest-only serving,
-CORS, immutable-cache headers, and hash verification.
+CORS, immutable-cache headers, and hash verification. The same test fetches
+six 512 KiB copies concurrently and checks each response's length and SHA-256.
+This verifies local origin concurrency and integrity, not public Funnel
+throughput or capacity.
 
 ### Host connectivity
 
