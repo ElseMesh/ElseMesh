@@ -454,9 +454,10 @@ Still open:
   2026-12-14, Tailscale Funnel was active as a second public route to the
   supervised `worldd`; a public-only pi3 browser established WSS and direct
   WebRTC through it, completed invite admission, and received presence. The
-  main service supervisor still starts Cloudflare Quick Tunnel, not Funnel.
-  Funnel lifecycle supervision, measured limits, and uptime/cost comparison
-  with an HTTPS relay remain.
+  current supervised world service is configured with the Tailscale Funnel
+  gateway; the Quick Tunnel option is disabled and no `cloudflared` process is
+  running. Funnel lifecycle supervision, larger-volume measurements, and
+  uptime/cost comparison with an HTTPS relay remain.
 - **0% done — Optional ElseMesh relay gateway:** document the architecture for
   a stable HTTPS/WSS ingress that forwards to `worldd` over an authenticated
   outbound connection, while leaving admission and content authority with
@@ -470,8 +471,10 @@ signed manifest and verified asset directly, then exercises gateway fallback
 after closing the data channel. A separate Pion integration test covers
 duplicate request-ID rejection. These tests do not prove public NAT traversal
 or a deployed gateway. Standalone `worldd`/authorized caches remain the
-durable host path. Flip7 is offline until further notice, so no device-side
-graphics check was attempted this turn. See
+durable host path. On 2027-01-02, ADB could reach Flip7, but both built-in
+displays were OFF and no scrcpy virtual display existed. The graphics check
+was left untouched because `--keep-active` cannot wake a sleeping device and
+the physical display must remain unused. See
 [browser-hosting.md](browser-hosting.md) for the workflow and exact
 verification boundary.
 
@@ -480,7 +483,7 @@ ZeroTierOne `exp3` fork (`be0d1923d`); CMake artifacts stayed in
 `/mnt/kingston/builds/rebroad/src/libzt.build`, with no build-to-source
 symlinks. The `worldd` revision then tested on the Flip7 was `0cfcde2`, and
 two isolated `--print-node-id` starts reused their temporary identity. These
-historical daemon checks are separate from the current offline phone status;
+historical daemon checks are separate from the current display-off phone state;
 they did not verify current client rendering or remote/NAT reachability.
 
 ### 1. Complete the island as a portable example world

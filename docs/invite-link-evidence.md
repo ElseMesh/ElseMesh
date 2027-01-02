@@ -64,6 +64,11 @@ their topic documents, not in this log.
   unrelated Origin. From Pi3, the signed private gateway route selected a
   ZeroTier interface; health returned 200 and unauthenticated manifest access
   returned 401. These are route and admission checks, not browser invite use.
+- A fresh player-9 test ticket with a 24-hour expiry was issued on 2027-01-02
+  with both the direct ZeroTier locator and public Funnel route. Its bearer URL
+  was delivered to the user and is intentionally not stored in the repository.
+  The invite store still showed it unclaimed at 10:31 UTC; device verification
+  is pending.
 - Pi3's remote test fixture still times out on its temporary ZeroTier gateway
   port, while the production locator check succeeds. The exact cause is
   unconfirmed; the fixture timeout is not evidence that the production route
