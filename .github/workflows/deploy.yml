@@ -22,7 +22,7 @@ jobs:
         with:
           ref: main
           submodules: false
-      - name: Check out the configured world assets
+      - name: Check out Tidewater assets used by the legacy audio path
         uses: actions/checkout@v4
         with:
           repository: ElseMesh/tidewater
