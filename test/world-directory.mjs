@@ -383,6 +383,7 @@ try {
 	const wrongOwnerPrivateNodeRecord = await signedDocument( 'elsemesh.node/1', {
 		...ticketGatewayNodeRecord.payload, nodeId: first.peerId,
 	}, first );
+	inviteGatewayNodeRecord = ticketGatewayNodeRecord;
 	const previousDirectPrivateNodeRecord = directPrivateNodeRecord;
 	directPrivateNodeRecord = wrongOwnerPrivateNodeRecord;
 	const admissionsBeforeWrongPrivateOwner = gatewayAdmissionRequests.length;
