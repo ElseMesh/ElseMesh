@@ -51,10 +51,13 @@ The following focused project checks passed on 2027-01-01:
   host-permission `node test/world-gateway-e2e.mjs` passed. The gateway E2E
   covers invite reload, authorized peer transfer and fallback, CDN delivery,
   and WSS admission. The main invite client no longer bundles AI Portals; the
-  legacy public audio/model asset paths still require a world package checkout.
+  legacy public audio/model paths still need their asset files at build time.
   World providers are no longer auto-discovered from every mounted world
   directory; the build includes a provider only from the configured default
-  package or an explicit provider-module override.
+  package or an explicit provider-module override. A follow-up audit build
+  using only the audio and model asset directories passed without world
+  provider or other world source code; the Pages workflow now uses that sparse
+  asset checkout.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
