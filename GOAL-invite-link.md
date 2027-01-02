@@ -29,7 +29,7 @@ Use Flip7 as an additional real-device invite client, with two distinct network 
 
 If Flip7 is unavailable, use Pi3 as a secondary test client. Distinguish Pi3 host-level ZeroTier route checks from browser invite checks, and confirm the browser's selected transport and successful admission before calling the invite flow tested. A healthy route from Pi3 alone does not satisfy the Flip7 Modest Henry egress and real-device gates.
 
-## Implementation status (updated 2027-01-01)
+## Implementation status (updated 2027-01-02)
 
 | Work item | Done | Progress summary and remaining work |
 | --- | ---: | --- |
