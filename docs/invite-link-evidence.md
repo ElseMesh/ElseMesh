@@ -151,6 +151,14 @@ direct ZeroTier node-record endpoint returned HTTP 200. This proves device
 route reachability only; browser local-network permission, invite admission,
 and rendered gameplay still need the user-facing Flip7 check.
 
+Also on 2027-01-02, Pi3's route to the public Funnel hostname used its Wi-Fi
+interface, not the available ZeroTier interface. From that public path, one
+hash-addressed CDN object returned HTTP 200, the static-origin root returned
+404, and unauthenticated worldd manifest and asset API requests returned 401.
+Pi3 has a separate route to the private world locator over ZeroTier; this
+check specifically used the public Funnel address and is connectivity/security
+evidence only, not a graphics or Flip7 browser test.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
