@@ -233,7 +233,7 @@ async function fetchLocalMeshLODAsset( fetchImpl, providerURL, assetsDirectory, 
 	}
 }
 
-export async function exportGeneratedWorldAssets( { provider, assetsDirectory, inventoryFile, regionIDs: requestedRegionIDs = null, requestTimeoutMs = DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS, fetchImpl = globalThis.fetch } ) {
+export async function exportGeneratedWorldAssets( { provider, assetsDirectory, inventoryFile, regionIDs: requestedRegionIDs = null, requestTimeoutMs = DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS, fetchImpl = globalThis.fetch, onProgress = null } ) {
 	const providerURL = provider instanceof URL ? provider : validateLoopbackProviderURL( provider );
 	if ( typeof fetchImpl !== 'function' ) throw new Error( 'This Node runtime does not provide fetch' );
 	if ( ! Number.isSafeInteger( requestTimeoutMs ) || requestTimeoutMs < 1_000 || requestTimeoutMs > MAX_PROVIDER_REQUEST_TIMEOUT_MS ) throw new Error( `Provider request timeout must be an integer from 1000 to ${MAX_PROVIDER_REQUEST_TIMEOUT_MS}` );
@@ -261,10 +261,14 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 		|| new Set( selectedRegionIDs ).size !== selectedRegionIDs.length ) throw new Error( 'Selected provider region IDs are invalid or duplicated' );
 	const catalogRegionIDs = new Set( regionIDs );
 	if ( selectedRegionIDs.some( regionID => ! catalogRegionIDs.has( regionID ) ) ) throw new Error( 'Selected provider region ID is absent from the pinned provider catalog' );
+	if ( onProgress ) onProgress( { phase: 'selection', selectedRegions: selectedRegionIDs.length, catalogRegions: regionIDs.length } );
 	const assets = new Map();
 	const sourceAssetIDs = new Map();
-	for ( const regionID of selectedRegionIDs ) {
+	for ( const [ regionIndex, regionID ] of selectedRegionIDs.entries() ) {
+		const regionNumber = regionIndex + 1;
+		if ( onProgress ) onProgress( { phase: 'region-start', regionNumber, regionCount: selectedRegionIDs.length } );
 		const coordinates = [];
+		let indexPages = 0;
 		for ( let offset = 0; ; offset += CELL_INDEX_PAGE_SIZE ) {
 			const indexURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );
 			indexURL.searchParams.set( 'size', String( cellSize ) );
@@ -277,9 +281,16 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 			const pageCoordinates = page.cells.map( cell => [ cell?.x, cell?.y, cell?.z ] );
 			if ( pageCoordinates.some( values => values.some( value => ! Number.isSafeInteger( value ) ) ) ) throw new Error( `Provider returned invalid cell coordinates for region ${regionID}` );
 			coordinates.push( ...pageCoordinates );
+			indexPages ++;
 			if ( coordinates.length > 50_000 ) throw new Error( `Provider returned too many indexed cells for region ${regionID}` );
-			if ( page.cells.length < CELL_INDEX_PAGE_SIZE ) break;
+			if ( page.cells.length < CELL_INDEX_PAGE_SIZE ) {
+				if ( onProgress ) onProgress( { phase: 'region-indexed', regionNumber, regionCount: selectedRegionIDs.length, cells: coordinates.length, pages: indexPages } );
+				break;
+			}
+			if ( onProgress && indexPages % 16 === 0 ) onProgress( { phase: 'region-index-progress', regionNumber, regionCount: selectedRegionIDs.length, cells: coordinates.length, pages: indexPages } );
 		}
+		let processedCells = 0;
+		let processedBatches = 0;
 		for ( let offset = 0; offset < coordinates.length; offset += BATCH_SIZE ) {
 			const batch = coordinates.slice( offset, offset + BATCH_SIZE );
 			const batchURL = new URL( `/v1/regions/${regionID}/cells`, providerURL );
@@ -334,6 +345,12 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 					addGeneratedAsset( assets, sourceAssetIDs, asset, meshReference.sourceID );
 				}
 			}
+			processedCells += batch.length;
+			processedBatches ++;
+			if ( onProgress && ( processedBatches % 16 === 0 || processedCells === coordinates.length ) ) onProgress( {
+				phase: 'region-assets', regionNumber, regionCount: selectedRegionIDs.length,
+				cells: processedCells, totalCells: coordinates.length, assets: assets.size,
+			} );
 		}
 	}
 	const inventory = {
@@ -359,7 +376,20 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 async function main() {
 	const options = parseOptions( process.argv.slice( 2 ) );
 	const regionIDs = options[ 'regions-file' ] ? parseWorldProviderRegionList( await readFile( options[ 'regions-file' ], 'utf8' ) ) : null;
-	const inventory = await exportGeneratedWorldAssets( { provider: options.provider, assetsDirectory: options.assets, inventoryFile: options.inventory, regionIDs, requestTimeoutMs: options.requestTimeoutMs } );
+	const inventory = await exportGeneratedWorldAssets( {
+		provider: options.provider,
+		assetsDirectory: options.assets,
+		inventoryFile: options.inventory,
+		regionIDs,
+		requestTimeoutMs: options.requestTimeoutMs,
+		onProgress: progress => {
+			if ( progress.phase === 'selection' ) console.error( `Selected ${progress.selectedRegions} of ${progress.catalogRegions} provider regions.` );
+			else if ( progress.phase === 'region-start' ) console.error( `Region ${progress.regionNumber}/${progress.regionCount}: indexing selected cells.` );
+			else if ( progress.phase === 'region-index-progress' ) console.error( `Region ${progress.regionNumber}/${progress.regionCount}: indexed ${progress.cells} cells across ${progress.pages} pages.` );
+			else if ( progress.phase === 'region-indexed' ) console.error( `Region ${progress.regionNumber}/${progress.regionCount}: indexed ${progress.cells} cells across ${progress.pages} pages; exporting payloads.` );
+			else if ( progress.phase === 'region-assets' ) console.error( `Region ${progress.regionNumber}/${progress.regionCount}: checked ${progress.cells}/${progress.totalCells} cells; found ${progress.assets} unique assets.` );
+		},
+	} );
 	console.log( `Exported ${inventory.assets.length} immutable payloads for ${inventory.worldId} at provider revision ${inventory.sourceRevision}.` );
 }
 

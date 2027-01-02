@@ -19,6 +19,7 @@ try {
 	const regionID = 'a'.repeat( 64 );
 	const indexedCells = Array.from( { length: 513 }, ( _, x ) => ( { x, y: 1, z: 2 } ) );
 	const requests = [];
+	const progress = [];
 	const provider = async ( url, init = {} ) => {
 		const parsed = new URL( url );
 		requests.push( { url: parsed, method: init.method || 'GET' } );
@@ -64,6 +65,7 @@ try {
 	};
 	const inventory = await exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory, inventoryFile, fetchImpl: provider,
+		onProgress: event => progress.push( event ),
 	} );
 	assert.deepEqual( inventory, {
 		protocol: 'elsemesh.generated-assets/1', worldId, sourceRevision, cacheRevision,
@@ -74,6 +76,9 @@ try {
 	assert.ok( requests.some( request => request.url.searchParams.get( 'payloadAssets' ) === '1' ) );
 	assert.deepEqual( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' ).map( request => request.url.searchParams.get( 'offset' ) ), [ '0', '64', '128', '192', '256', '320', '384', '448', '512' ], 'the exporter pages cell indexes in small bounded batches without exposing a total count' );
 	assert.equal( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' )[ 0 ].url.searchParams.get( 'limit' ), '64', 'index pages stay small so providers can answer quickly' );
+	assert.deepEqual( progress.find( event => event.phase === 'selection' ), { phase: 'selection', selectedRegions: 1, catalogRegions: 1 } );
+	assert.deepEqual( progress.find( event => event.phase === 'region-indexed' ), { phase: 'region-indexed', regionNumber: 1, regionCount: 1, cells: 513, pages: 9 } );
+	assert.deepEqual( progress.filter( event => event.phase === 'region-assets' ).at( -1 ), { phase: 'region-assets', regionNumber: 1, regionCount: 1, cells: 513, totalCells: 513, assets: 1 } );
 	assert.ok( requests.some( request => request.method === 'POST' && request.url.pathname.endsWith( '/release' ) ) );
 	const resumeRequestStart = requests.length;
 	const resumedInventory = await exportGeneratedWorldAssets( {
