@@ -39,6 +39,10 @@ The following focused project checks passed on 2027-01-01:
   rejection, provider-based key replacement, and the region descriptor/cell
   inventory sanitizers. The sandboxed run was denied libp2p netlink access;
   the elevated rerun passed.
+- On 2027-01-02, `node test/local-region-connector.mjs`,
+  `node test/local-region-startup-cells.mjs`, and
+  `node test/local-region-layers.mjs` passed from the synced build tree after
+  the region response allowlist change.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
