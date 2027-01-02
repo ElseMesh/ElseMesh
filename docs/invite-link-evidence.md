@@ -13,13 +13,13 @@ their topic documents, not in this log.
 
 - Focused browser checks passed for invite restoration, onboarding, streaming,
   portal handoff, CDN integrity and fallback, and connection diagnostics.
-- `go test ./worldd -count=1` passed from the synced build tree with host
-  network access. Account, invite, portal, provider, region-sanitizer, and
-  ZeroTier-specific focused tests also passed.
+- `go test ./... -count=1` passed from the synced build tree with host network
+  access, covering accountd, directoryd, world identity, and worldd. The worldd
+  package and focused CDN inventory/sanitizer tests also passed.
 - `node test/world-gateway-e2e.mjs` passed for invite restoration, authorized
   peer transfer, tamper rejection, provider recovery, hybrid CDN delivery and
-  fallback, and WSS admission. Its localhost ZeroTier fixture does not prove a
-  direct cross-network browser route.
+  fallback, and WSS admission with resolver lookup. Its localhost ZeroTier
+  fixture does not prove a direct cross-network browser route.
 - `node test/world-cdn-static-origin.mjs` passed, including digest checks,
   CORS/cache headers, and six concurrent 512 KiB reads. This is a local-origin
   correctness check, not a public throughput or capacity measurement.
@@ -52,10 +52,18 @@ their topic documents, not in this log.
   establish a service quota or general capacity.
 - Flip7 was confirmed on the shared ElseMesh ZeroTier network, and a bounded
   device-side TCP handshake to the world's direct port succeeded. An attempt
-  to inspect the invite in an isolated virtual display found that display
-  powered off and its capture black. The task-owned scrcpy server and display
-  were stopped without waking or using the physical display. Flip7 browser
-  admission and rendered gameplay remain unverified.
+  to inspect the invite in an isolated virtual display found no active virtual
+  display and both built-in displays powered off. This turn did not start a
+  display session because `--keep-active` cannot wake a sleeping device and
+  the physical display must remain untouched. No scrcpy session remained.
+  Flip7 browser admission and rendered gameplay remain unverified.
+- On 2027-01-02, a fresh credential-free Funnel check returned 200 for health
+  and the signed node record, 401 for unauthenticated manifest, asset, and
+  account-profile requests, and 403 for the loopback-only path diagnostic.
+  Provider configuration returned 200 for the ElseMesh Origin and 403 for an
+  unrelated Origin. From Pi3, the signed private gateway route selected a
+  ZeroTier interface; health returned 200 and unauthenticated manifest access
+  returned 401. These are route and admission checks, not browser invite use.
 - Pi3's remote test fixture still times out on its temporary ZeroTier gateway
   port, while the production locator check succeeds. The exact cause is
   unconfirmed; the fixture timeout is not evidence that the production route

@@ -928,3 +928,36 @@ without an invite or account credential. `/healthz` and
 asset, and `/api/me` requests returned 401. This rechecks the intended public
 HTTPS route separately from raw host ingress and confirms these selected
 content/account requests remain admission-protected.
+
+## Refreshed supervised gateway and private-route check (2027-01-02 10:09 UTC)
+
+The supervised gateway remained active. Tailscale Funnel reported only the
+world gateway on public HTTPS port 443 and the static asset origin on 8443;
+both map to loopback services. The effective listener check found `worldd`,
+`accountd`, and the region provider bound to loopback. `worldd`'s TCP P2P
+listener is loopback-bound; its embedded libzt UDP transport is the one
+worldd-owned wildcard socket. The active `inet filter` INPUT chain has a drop
+policy. Its runtime `worldd_zerotier_ports` set contains only the current
+libzt UDP port, admitted on the Wi-Fi interface; libzt still authenticates and
+encrypts its overlay traffic. This local rule does not establish that an
+upstream router or NAT forwards the port from the public Internet.
+
+Credential-free requests through Funnel returned 200 for `/healthz` and the
+signed node record, and 401 for an unauthenticated manifest, a syntactically
+valid asset path, and `/api/me`. The loopback-only ZeroTier path diagnostic
+route returned 403 through Funnel. `/api/provider-config` returned 200 with
+the configured ElseMesh Origin and 403 with an unrelated Origin. From Pi3,
+the signed private gateway route selected a ZeroTier interface; `/healthz`
+returned 200 and an unauthenticated manifest returned 401. These checks cover
+transport reachability and selected admission/CORS boundaries, not an admitted
+browser invite or complete route penetration test.
+
+The service process tree contained `worldd` and `accountd`; no standalone
+`cloudflared` process or `codex exec-server` was present. Separate wildcard
+listeners owned by redsocks, i2pd, and Steam were also observed. The active
+host policy drops unmatched new inbound traffic; i2pd's TCP/UDP port is
+explicitly dropped on Wi-Fi, and redsocks' listener is accepted only for
+specific redirected flows. These unrelated listeners were not changed or
+certified reachable through every interface. Router/NAT rules and exhaustive
+public UDP reachability remain unverified. No invite or account credentials
+were sent, and no secret files were read.
