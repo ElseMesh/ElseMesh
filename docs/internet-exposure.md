@@ -946,7 +946,10 @@ Credential-free requests through Funnel returned 200 for `/healthz` and the
 signed node record, and 401 for an unauthenticated manifest, a syntactically
 valid asset path, and `/api/me`. The loopback-only ZeroTier path diagnostic
 route returned 403 through Funnel. `/api/provider-config` returned 200 with
-the configured ElseMesh Origin and 403 with an unrelated Origin. From Pi3,
+the configured ElseMesh Origin and 403 with an unrelated Origin. It advertised
+non-empty Google client ID, Facebook app ID, and Telegram client ID fields,
+with no secret/token fields in the response; real provider authentication is
+still unverified. From Pi3,
 the signed private gateway route selected a ZeroTier interface; `/healthz`
 returned 200 and an unauthenticated manifest returned 401. These checks cover
 transport reachability and selected admission/CORS boundaries, not an admitted
@@ -960,4 +963,6 @@ explicitly dropped on Wi-Fi, and redsocks' listener is accepted only for
 specific redirected flows. These unrelated listeners were not changed or
 certified reachable through every interface. Router/NAT rules and exhaustive
 public UDP reachability remain unverified. No invite or account credentials
-were sent, and no secret files were read.
+were sent, and no secret files were read. A list-only UPnP query found no
+Internet Gateway Device, so this host could not inspect any router port
+forwardings; manually configured router/NAT rules remain unknown.
