@@ -1,11 +1,11 @@
 # Invite link verification evidence
 
-This page is the evidence index for [`GOAL-invite-link.md`](../GOAL-invite-link.md).
-It is a human-maintained verification record: source changes and tests do not
-read it automatically. The goal links here when a completion claim depends on
-runtime evidence; design documents link to specific checks where the result
-informs a recommendation. Test procedures and long-lived behavior belong in
-their topic documents, not in this log.
+This page is a human-maintained evidence record for
+[`GOAL-invite-link.md`](../GOAL-invite-link.md). Source changes and tests do not
+read it automatically. Maintainers use its dated observations to support goal
+progress and to distinguish verified behavior from open checks. Linked topic
+docs use specific evidence where it supports a design decision. Test
+procedures and lasting behavior belong in those topic docs.
 
 ## How this record is used
 
@@ -15,9 +15,9 @@ their topic documents, not in this log.
 | GitHub release-asset CORS check | [`world-authoring.md`](world-authoring.md) and [`world-network-design.md`](world-network-design.md) | Supports the recommendation not to use that browser fetch path without a verified CORS response. |
 | Dated diagnostic and regression observations | Maintainers working on the linked topic docs | Preserve what the symptom or test actually established, including limits, without treating old runtime state as current. |
 
-This is not generated telemetry and no build step consumes it. Its value is
-traceability: it records the evidence behind goal status and specific
-recommendations, while implementation guidance stays in the topic documents.
+This is not generated telemetry and no build step consumes it. It is used during
+manual goal and design reviews; the GitHub CORS check below is also directly
+linked from two topic documents. It is not a general-purpose test log.
 
 ## Current verification snapshot — 2027-01-02
 
@@ -136,55 +136,13 @@ recommendations, while implementation guidance stays in the topic documents.
 - Live Google, Facebook, and Telegram sign-in and identity-bound invite flows.
 - Larger cold downloads and higher-volume delivery over independent networks,
   including the observed limits of the operator's selected static host.
-- Flip7's Modest Henry default-route and public-egress check, separately from
-  the direct ElseMesh visual test.
+- Flip7 invite admission and complete rendering over the direct ElseMesh
+  ZeroTier route, using an isolated virtual display.
 
 See the goal file for the full acceptance criteria and implementation
 percentages. Current diagnostic fields and collection steps are documented in
 [`browser-direct-webrtc.md`](browser-direct-webrtc.md); this page records what
 was actually observed.
-
-## Findings that drive current behavior
-
-### Dynamic-region response error
-
-The original response behind `Worldd returned an invalid dynamic region
-response` was not captured, so its cause is unknown. A browser normalization
-fix accepts valid chunked `200` and `304` responses when optional
-`regionHeaders` is omitted; focused tests cover those shapes. That is
-consistent with the symptom but does not prove it was the phone's response.
-See [`browser-direct-webrtc.md`](browser-direct-webrtc.md) for the diagnostic
-contract.
-
-### Retry preserves the invite
-
-A retry after the URL fragment had been sanitized once reloaded a clean URL and
-lost the bearer ticket. Retry now restores the same ticket, and same-entry
-reload keeps it in browser history state without putting it in the webpage
-request. `test/world-launcher.mjs` covers retry, reload, and the embedded
-locator. Live-device verification remains open. See
-[`thruholds.md`](thruholds.md) for the route contract.
-
-### Loading stall diagnostics
-
-The earlier Flip7 report stopped at 16 of 123 startup assets, with one asset
-in `installing` and no progress for about 74 seconds. That placed the stall
-after region delivery but did not identify the pending operation or prove it
-was the same session shown in the user's screenshot. Diagnostics now include
-install checkpoints and correlated request IDs; the instrumented daemon was
-installed on 2027-01-01. A fresh device report is still required. A separate
-first-visit Chromium run stalled at `entry-selection` because the test profile
-had no saved avatar choice; after choosing one, loading completed. That was a
-test-harness wait, not evidence about the Flip7 asset-install stall.
-
-### Peer-upload grant lifetime
-
-An intermittent browser test found an upload grant could outlive admission.
-The cause was `presence.update` reporting the shorter 120-second presence
-refresh deadline as the content-capability expiry. worldd now reports the
-actual capability expiry; presence cleanup remains independently timed. The
-focused capability test and browser gateway E2E passed after the fix. See
-[`peer-assisted-assets.md`](peer-assisted-assets.md#authorization-and-revocation).
 
 ### GitHub release assets lack browser CORS in the checked path
 
