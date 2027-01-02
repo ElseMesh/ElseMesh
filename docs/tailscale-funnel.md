@@ -274,14 +274,14 @@ SSH available; use a separate, authenticated remote-administration method.
 
 ## Limits and relay alternative
 
-Tailscale documents Funnel as beta and applies non-configurable bandwidth
-limits, but does not publish a numeric bandwidth allowance on its Funnel
-overview. The allowed public HTTPS ports are fixed at `443`, `8443`, and
-`10000`. Funnel depends on the host, Tailscale daemon, and Tailscale's relay
-infrastructure remaining available. Treat it as a useful low-setup option,
-not an unlimited-capacity or availability commitment. Funnel is available on
-Tailscale plans today; owners should re-check current plan and product terms
-before relying on it.
+Tailscale's [Funnel overview](https://tailscale.com/docs/features/tailscale-funnel)
+documents Funnel as beta and applies non-configurable bandwidth limits, but
+does not publish a numeric bandwidth allowance. The allowed public HTTPS ports
+are fixed at `443`, `8443`, and `10000`. Funnel depends on the host, Tailscale
+daemon, and Tailscale's relay infrastructure remaining available. Treat it as
+a useful low-setup option, not an unlimited-capacity or availability
+commitment. Funnel is available on Tailscale plans today; owners should
+re-check current plan and product terms before relying on it.
 
 Cloudflare Quick Tunnels are a separate temporary testing product, not a
 comparable bandwidth allowance for Tailscale Funnel or a general limit for
