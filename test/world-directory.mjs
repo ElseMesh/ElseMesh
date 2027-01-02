@@ -105,6 +105,7 @@ let failoverProviderReachable = false;
 let privateGatewayReachable = true;
 let privateGatewayHangs = false;
 let directoryProviders = providers;
+let directPrivateNodeRecord = zeroTierProvider;
 let inviteGatewayNodeRecord = zeroTierProvider;
 let zeroTierLookups = 0;
 let directNodeRecordRequests = 0;
@@ -126,7 +127,8 @@ globalThis.fetch = async ( input, init = {} ) => {
 				localNetworkPermissionStatus.dispatchEvent( new Event( 'change' ) );
 			}
 		}
-		return { ok: true, json: async () => inviteGatewayNodeRecord };
+		const nodeRecord = init.targetAddressSpace === 'local' ? directPrivateNodeRecord : inviteGatewayNodeRecord;
+		return { ok: true, json: async () => nodeRecord };
 	}
 	if ( url.pathname.startsWith( '/v1/worlds/' ) ) inviteRouteOrder.push( 'directory' );
 	if ( url.pathname === '/v1/zerotier/e3918db4832a3056/3af4fd5d50' ) {
@@ -378,6 +380,26 @@ try {
 	await assert.rejects( mismatchedWorldGateway.getManifest(), /Invite gateway does not match the invited world and owner identity/ );
 	assert.equal( gatewayAdmissionRequests.length, admissionsBeforeMismatchedWorld, 'a correctly signed owner gateway for another world receives no bearer ticket' );
 	mismatchedWorldGateway.close();
+	const wrongOwnerPrivateNodeRecord = await signedDocument( 'elsemesh.node/1', {
+		...ticketGatewayNodeRecord.payload, nodeId: first.peerId,
+	}, first );
+	const previousDirectPrivateNodeRecord = directPrivateNodeRecord;
+	directPrivateNodeRecord = wrongOwnerPrivateNodeRecord;
+	const admissionsBeforeWrongPrivateOwner = gatewayAdmissionRequests.length;
+	const directAttemptsBeforeWrongPrivateOwner = directGatewayAttempts.length;
+	const wrongPrivateOwnerFallback = new WorldConnector( {
+		worldId: ticketWorldId, zeroTierGateway: 'http://172.22.20.4:43127',
+		zeroTierNetworkId: 'e3918db4832a3056', inviteGateway: 'https://invite-gateway.example',
+		inviteTicket: ownerPinnedTicket,
+	} );
+	await wrongPrivateOwnerFallback.getManifest();
+	assert.equal( directGatewayAttempts.length, directAttemptsBeforeWrongPrivateOwner, 'a correctly signed direct endpoint with the wrong owner receives no WebSocket connection' );
+	assert.equal( gatewayAdmissionRequests.length, admissionsBeforeWrongPrivateOwner + 1, 'only the independently owner-verified public fallback receives the bearer ticket' );
+	assert.deepEqual( gatewayAdmissionRequests.at( -1 ), {
+		gateway: 'wss://invite-gateway.example/gateway', ticket: ownerPinnedTicket.ticketCode,
+	}, 'the ticket is sent to the pinned owner after rejecting the wrong private endpoint' );
+	wrongPrivateOwnerFallback.close();
+	directPrivateNodeRecord = previousDirectPrivateNodeRecord;
 	inviteGatewayNodeRecord = previousGatewayNodeRecord;
 	manifest = previousManifest;
 	authorityLease = previousAuthorityLease;
