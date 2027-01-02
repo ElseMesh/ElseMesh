@@ -61,6 +61,14 @@ The following focused project checks passed on 2027-01-01:
   a live fetch of the deployed entry page and bundle returned HTTP 200, and
   the bundle contained neither the standalone AI Portals code nor a world
   provider module.
+- After commit `d0e0aaf2`, the Pages workflow read the selected asset repository
+  from the non-secret `ELSEMESH_DEFAULT_WORLD_REPOSITORY` Actions variable,
+  validated its `owner/repo` form, and sparse-checked the selected audio/model
+  folders into `worlds/default`. Workflow run 2892 completed successfully. A
+  production build from the external build tree with the neutral asset path
+  passed; live `https://elsemesh.org/` returned HTTP 200 and
+  `/audio/wind.ogg` returned HTTP 200 with 415,921 bytes. This verifies build
+  and deployment wiring for the current assets, not an invite or CDN request.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
