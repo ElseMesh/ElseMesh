@@ -325,6 +325,18 @@ with the observed remote route, and the precise network or port-policy cause
 is unconfirmed. This failure does not contradict the successful production
 locator check and does not prove a browser connection.
 
+At 2027-01-02 07:21 UTC, the remote fixture was rerun with owner P2P port
+42903 and physical libzt UDP port 42904; the latter was temporarily added to
+the host's worldd UDP allow set and removed automatically after the run. Pi3
+still timed out connecting to the temporary virtual gateway. Bridge tracing
+confirmed the libzt listener was created but recorded no accepted TCP
+connection. Pi3's IPv4 INPUT and OUTPUT policies are `ACCEPT`; its only
+explicit IPv4 INPUT reject is for `192.168.194.0/24`, outside the ElseMesh
+range. This makes a generic Pi3 host-firewall block unlikely, but does not
+distinguish an ElseMesh flow rule from another gateway-bridge issue. The
+production worldd and its 42902 UDP allow-set entry remained unchanged, and
+the production invite remains unclaimed.
+
 ### Still unverified
 
 - On 2027-01-02, an invite VIEW intent was sent to Flip7's isolated Android
