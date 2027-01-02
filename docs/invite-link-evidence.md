@@ -256,6 +256,12 @@ not establish that a browser has opened or redeemed it.
 
 ### Still unverified
 
+- On 2027-01-02, an invite VIEW intent was sent to Flip7's isolated Android
+  virtual display 19. The Chrome task on that display remained asleep and a
+  capture of the mapped virtual display was black, so the browser page, ticket
+  redemption, transport, and rendering could not be confirmed. The task-owned
+  display and scrcpy process were stopped without waking or unlocking the
+  phone; this attempt provides no invite success or failure evidence.
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
   world rendering.
 - A fresh Flip7 connection report paired with worldd request traces to locate
