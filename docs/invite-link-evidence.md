@@ -394,6 +394,20 @@ correlated request IDs, and the instrumented daemon was installed on
 matching browser report, so its successful requests cannot be paired with the
 screenshot.
 
+On 2027-01-02, an isolated first-visit Chromium session on the worldd host used
+a temporary one-hour invite and had no local-network permission. It denied the
+private-route probe, then connected through the public invite gateway using
+WebRTC. Invite admission, manifest delivery, and two dynamic-region responses
+succeeded; worldd transferred 6,936 payload bytes with zero transfer failures,
+and the browser recorded no failed network requests. The client report then
+stayed in `entry-selection` for nearly five minutes with no pending request or
+active asset work. This fresh browser had no saved world-entry/avatar choice;
+the run did not answer that first-visit prompt, so it never tested subsequent
+asset loading. This distinguishes the test harness's first-visit wait from the
+earlier Flip7 report's stalled asset installation, but does not diagnose the
+Flip7 session. The temporary invite was revoked and the isolated browser
+profile removed.
+
 ### Peer-upload grant expiry mismatch
 
 An intermittent browser test found an upload grant could outlive admission.
