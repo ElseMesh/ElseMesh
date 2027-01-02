@@ -88,12 +88,9 @@ try {
 }
 
 const startupWorldLink = worldLinkFromLocation();
-if ( new URLSearchParams( location.search ).has( 'aiPortals' ) || new URLSearchParams( location.search ).has( 'aiPortal' ) ) {
-	await ( await import( './compat/AIPortals.js' ) ).launchAIPortals();
-} else {
-	const homeWorldURL = startupWorldLink ? '' : defaultHomeWorldURL();
-	if ( homeWorldURL ) location.replace( homeWorldURL );
-	else {
+const homeWorldURL = startupWorldLink ? '' : defaultHomeWorldURL();
+if ( homeWorldURL ) location.replace( homeWorldURL );
+else {
 
 // ?bench runs in background tabs too (automation): rAF does not fire in a hidden page
 if ( /[?&]bench\b/.test( location.search ) ) {
@@ -194,5 +191,3 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 	ui.setLoadingError( message, connectionHelp );
 
 } );
-
-}

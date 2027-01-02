@@ -22,20 +22,6 @@ jobs:
         with:
           ref: main
           submodules: false
-      - name: Check out Tidewater world package
-        uses: actions/checkout@v4
-        with:
-          repository: ElseMesh/tidewater
-          ref: main
-          path: worlds/tidewater
-          persist-credentials: false
-      - name: Check out AI Portals compatibility package
-        uses: actions/checkout@v4
-        with:
-          repository: rebroad/ai-portals
-          ref: main
-          path: worlds/ai-portals
-          persist-credentials: false
       - name: Initialize engine submodules
         run: git submodule update --init --recursive --depth=1 -- third_party/basis_universal
       - id: main-revision
