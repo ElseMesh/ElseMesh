@@ -90,6 +90,13 @@ recommendations, while implementation guidance stays in the topic documents.
   manifest and asset requests still returned 401. This verifies public-origin
   reachability and the intended public-asset/admission boundary, not browser
   use of the candidate aliases.
+- At 12:04 UTC, an isolated headless Chromium page loaded from
+  `https://elsemesh.org` fetched one candidate mesh LOD through Funnel as a
+  CORS response (`Response.type === "cors"`), received HTTP 200 and the
+  expected 1,196 bytes, and verified the SHA-256 in Web Crypto. The browser
+  also received `Cache-Control: public, max-age=31536000, immutable`. This
+  proves browser CORS and integrity for the public object URL, but not that
+  worldd's inactive candidate receipt has selected or advertised the alias.
 - A fresh player-9 test ticket with a 24-hour expiry was issued on 2027-01-02
   with both the direct ZeroTier locator and public Funnel route. Its bearer URL
   was delivered to the user and is intentionally not stored in the repository.
