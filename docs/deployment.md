@@ -26,6 +26,15 @@ deployment configuration, and the engine does not name a particular world in
 its source. Do not set this option for a public deployment, because the default
 package would be accessible without an invite.
 
+The GitHub Pages workflow also needs the non-secret Actions repository variable
+`ELSEMESH_DEFAULT_WORLD_REPOSITORY` set to the selected world's `owner/repo`
+value. It sparse-checks only the legacy public audio and model source folders
+into `worlds/default` for the current client build; it does not check out the
+world's manifests, runtime package, or provider. The `public/audio` and
+`public/models/{debris,props,whale}` compatibility links target that neutral
+checkout directory. This keeps the deploy configuration to a repository
+pointer while the client remains invite-gated.
+
 ## Selected ThruHolds
 
 ### World route links and invitation-gated launches

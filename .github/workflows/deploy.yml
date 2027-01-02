@@ -22,12 +22,20 @@ jobs:
         with:
           ref: main
           submodules: false
-      - name: Check out the legacy public audio and model assets
+      - name: Validate configured world repository
+        env:
+          ELSEMESH_DEFAULT_WORLD_REPOSITORY: ${{ vars.ELSEMESH_DEFAULT_WORLD_REPOSITORY }}
+        run: |
+          if [[ ! "$ELSEMESH_DEFAULT_WORLD_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "ELSEMESH_DEFAULT_WORLD_REPOSITORY must be set to owner/repository" >&2
+            exit 1
+          fi
+      - name: Check out public audio and model assets from the configured world
         uses: actions/checkout@v4
         with:
-          repository: ElseMesh/tidewater
+          repository: ${{ vars.ELSEMESH_DEFAULT_WORLD_REPOSITORY }}
           ref: main
-          path: worlds/tidewater
+          path: worlds/default
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             source/audio
