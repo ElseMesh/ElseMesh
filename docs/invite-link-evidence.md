@@ -45,6 +45,16 @@ The following focused project checks passed on 2027-01-01:
   `node test/local-region-startup-cells.mjs`, and
   `node test/local-region-layers.mjs` passed from the synced build tree after
   the region response allowlist change.
+- On 2027-01-02, the production browser bundle built with the legacy public
+  audio/model asset paths available and without the separate AI Portals
+  package. `node test/world-launcher.mjs`, `node test/connection-help.mjs`, and
+  host-permission `node test/world-gateway-e2e.mjs` passed. The gateway E2E
+  covers invite reload, authorized peer transfer and fallback, CDN delivery,
+  and WSS admission. The main invite client no longer bundles AI Portals; the
+  legacy public audio/model asset paths still require a world package checkout.
+  World providers are no longer auto-discovered from every mounted world
+  directory; the build includes a provider only from the configured default
+  package or an explicit provider-module override.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
