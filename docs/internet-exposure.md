@@ -874,3 +874,11 @@ With an untrusted Origin, provider configuration and challenge GETs and the
 session preflight returned 403. No request included an invite, session token,
 provider credential, identity, or mutation body; response bodies were not
 printed.
+
+The host listener check found `worldd` HTTP, accountd, the region provider,
+and the static asset origin bound to loopback. The only observed HTTPS listeners
+were on `tailscale0` for the two Funnel mappings. The loaded native
+`inet filter` input chain had policy `drop`; the `worldd-libzt` exception was
+limited to its current UDP port set on Wi-Fi. This confirms service binding and
+host-firewall state only; it does not inspect upstream router/NAT rules or
+establish public reachability of the UDP path.
