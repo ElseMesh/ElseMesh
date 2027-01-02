@@ -69,6 +69,15 @@ recommendations, while implementation guidance stays in the topic documents.
   display session because `--keep-active` cannot wake a sleeping device and
   the physical display must remain untouched. No scrcpy session remained.
   Flip7 browser admission and rendered gameplay remain unverified.
+- At 12:23 UTC, Rethink on Flip7 reported its VPN active in DNS mode. Its
+  current ZeroTier list contained ElseMesh and one other network, but not the
+  expected `modest_henry` name; the other network was online on both Flip7 and
+  Pi3 and advertised only a `/24` route. Flip7's Rethink `allowDefault` was
+  enabled, but neither device received an IPv4 or IPv6 default route. A public
+  IPv4 egress comparison showed Flip7 matching this host and differing from
+  Pi3. No network membership or Rethink settings were changed. This does not
+  satisfy the Modest Henry/Pi3 egress test and is separate from the pending
+  invite and graphics checks.
 - On 2027-01-02, a fresh credential-free Funnel check returned 200 for health
   and the signed node record, 401 for unauthenticated manifest, asset, and
   account-profile requests, and 403 for the loopback-only path diagnostic.
