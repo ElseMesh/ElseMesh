@@ -56,7 +56,7 @@ assert.match( entrySource, /import \{ loadWorldProviders \} from 'virtual:elseme
 assert.match( entrySource, /loadWorldProviders,\n\s*accountClient,/, 'the entry point passes the shared provider loader to App' );
 assert.match( appSource, /if \( ! worldLink && ! this\.worldPackage \) \{[\s\S]*?this\.worldPackage = await this\.loadDefaultWorldPackage\(\)/, 'App requests the built-in world only for a launch without a world link' );
 assert.match( appSource, /if \( ! worldLink \) await loadWorldPackageProviders\( this\.worldPackage, this\.loadWorldProviders \)/, 'built-in package providers use the shared provider loader' );
-assert.match( appSource, /new WorldConnector\( \{ \.\.\.worldLink, loadWorldProviders: this\.loadWorldProviders \} \)/, 'App passes the generic provider loader into world verification' );
+assert.match( appSource, /new WorldConnector\( \{[\s\S]*?\.\.\.worldLink, visitorIdentity: this\.accountClient, loadWorldProviders: this\.loadWorldProviders,/, 'App passes the generic provider loader and visitor identity into world verification' );
 assert.match( connectorSource, /await verifySignedWorldManifest\( reply\.document, \{ loadWorldProviders: this\.loadWorldProviders \} \)/, 'WorldConnector loads matching providers during manifest verification' );
 assert.doesNotMatch( appSource, /IslandWorldState|world\/TerrainData\.js/, 'App does not depend on a world-specific terrain implementation' );
 assert.match( appSource, /if \( engine\.backend !== 'webgl' \|\| ! worldLink \) await this\.initializeWorldState\(\)/, 'built-in runtime state is not created for hosted WebGL startup' );
