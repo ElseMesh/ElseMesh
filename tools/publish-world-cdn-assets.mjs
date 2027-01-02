@@ -10,6 +10,9 @@ import { normalizeWorldAssetCDNBase, worldAssetCDNURL } from '../src/network/Wor
 import { validateWorldAssets } from '../src/network/WorldConnector.js';
 
 const MAX_WRANGLER_UPLOAD_BYTES = 300 * 1024 * 1024;
+const MAX_SOURCE_IDS_PER_ASSET = 16_384;
+const LOCAL_MESH_LOD_SOURCE_PART = String.raw`(?:[A-Za-z0-9.!~*'()_-]|%[0-9A-F]{2})*`;
+const LOCAL_MESH_LOD_SOURCE_ID = new RegExp( `^local-mesh-lod:${LOCAL_MESH_LOD_SOURCE_PART}:${LOCAL_MESH_LOD_SOURCE_PART}:(?:0|[1-9][0-9]{0,8})$` );
 const MAX_CLOUDFLARE_PAGES_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_CLOUDFLARE_PAGES_FILES = 20_000;
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -223,15 +226,22 @@ export async function collectWorldCDNAssets( document, { assetsDirectory, cdnBas
 		const generatedIDs = new Set();
 		for ( const asset of generatedInventory.assets ) {
 			if ( ! asset || typeof asset !== 'object' || Array.isArray( asset )
-				|| Object.keys( asset ).some( key => ! [ 'id', 'bytes', 'kind' ].includes( key ) )
+				|| Object.keys( asset ).some( key => ! [ 'id', 'bytes', 'kind', 'sourceIds' ].includes( key ) )
 				|| ! /^sha256:[0-9a-f]{64}$/.test( asset.id || '' )
 				|| ! Number.isSafeInteger( asset.bytes ) || asset.bytes <= 0 || asset.bytes > MAX_WRANGLER_UPLOAD_BYTES
-				|| typeof asset.kind !== 'string' || ! /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind ) ) throw new Error( 'Generated payload inventory contains an invalid asset reference' );
+				|| typeof asset.kind !== 'string' || ! /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind )
+				|| asset.sourceIds !== undefined && ( ! Array.isArray( asset.sourceIds ) || asset.sourceIds.length > MAX_SOURCE_IDS_PER_ASSET
+					|| asset.sourceIds.some( sourceID => typeof sourceID !== 'string' || sourceID.length > 8192 || ! LOCAL_MESH_LOD_SOURCE_ID.test( sourceID ) )
+					|| new Set( asset.sourceIds ).size !== asset.sourceIds.length ) ) throw new Error( 'Generated payload inventory contains an invalid asset reference' );
 			if ( generatedIDs.has( asset.id ) ) throw new Error( `Generated payload inventory repeats ${asset.id}` );
 			generatedIDs.add( asset.id );
 			const signedAsset = optedIn.find( candidate => candidate.id === asset.id );
 			if ( signedAsset ) {
 				if ( signedAsset.bytes !== asset.bytes || signedAsset.kind !== asset.kind ) throw new Error( `Generated payload ${asset.id} conflicts with its signed manifest metadata` );
+				if ( asset.sourceIds?.length ) {
+					const published = result.find( candidate => candidate.id === asset.id );
+					published.sourceIds = [ ...new Set( [ ...( published.sourceIds || [] ), ...asset.sourceIds ] ) ].sort();
+				}
 				continue;
 			}
 			if ( contentDelivery === 'hybrid' ) continue;
@@ -262,7 +272,10 @@ async function writePublishedInventory( filename, document, cdnBaseURL, generate
 		cdnBaseURL,
 		sourceRevision: generatedInventory.sourceRevision,
 		cacheRevision: generatedInventory.cacheRevision,
-		assets: selectedAssets.map( asset => ( { id: asset.id, bytes: asset.bytes, kind: asset.kind } ) ),
+		assets: selectedAssets.map( asset => ( {
+			id: asset.id, bytes: asset.bytes, kind: asset.kind,
+			...( asset.sourceIds?.length ? { sourceIds: [ ...new Set( asset.sourceIds ) ].sort() } : {} ),
+		} ) ),
 	};
 	await mkdir( path.dirname( filename ), { recursive: true, mode: 0o700 } );
 	const temporaryFile = `${filename}.${process.pid}.${randomBytes( 6 ).toString( 'hex' )}.tmp`;

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exportGeneratedWorldAssets, parseWorldProviderRegionList, validateLoopbackProviderURL } from '../tools/export-world-provider-cdn-assets.mjs';
+import { localMeshLODAssetID } from '../src/network/LocalRegionStaticModels.js';
 
 const root = process.env.PREFIX ? path.join( process.env.PREFIX, 'tmp' ) : '/var/tmp';
 const directory = await mkdtemp( path.join( root, 'elsemesh-provider-cdn-export-' ) );
@@ -11,6 +12,7 @@ try {
 	const inventoryFile = path.join( directory, 'generated-assets.json' );
 	const payload = Buffer.from( 'selected provider payload' );
 	const digest = createHash( 'sha256' ).update( payload ).digest( 'hex' );
+	const meshAssetID = localMeshLODAssetID( '/Game/Selected Mesh', '', 0 );
 	const worldId = 'elsemesh:0123456789abcdef';
 	const sourceRevision = 'source-revision-test';
 	const cacheRevision = 'source-revision-test:converter-test';
@@ -40,11 +42,22 @@ try {
 		if ( parsed.pathname === `/v1/regions/${regionID}/cells` && parsed.searchParams.get( 'payloadAssets' ) === '1' ) {
 			const cells = parsed.searchParams.getAll( 'cell' ).map( value => {
 				const [ x, y, z ] = value.split( ',' ).map( Number );
-				return { x, y, z, payloadAssets: x === 512 ? [ { payload: 'visual', id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ] : [] };
+				return {
+					x, y, z,
+					payloadAssets: x === 512 ? [ { payload: 'visual', id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ] : [],
+					meshLods: x === 512 ? [ { staticMeshPath: '/Game/Selected Mesh', lods: [ { index: 0, usable: true } ] } ] : [],
+					visualInstances: x === 512 ? [ { staticMeshPath: '/Game/Selected Mesh', componentPath: '/Game/Selected Component', materialOverrideKey: '' } ] : [],
+				};
 			} );
 			return new Response( JSON.stringify( { sourceRevision, cellSizeMeters: 16, cells } ), { headers } );
 		}
 		if ( parsed.pathname === `/v1/regions/${regionID}/leases` && init.method === 'POST' ) return new Response( JSON.stringify( { leaseId: '0123456789abcdef' } ), { headers } );
+		if ( parsed.pathname === `/v1/regions/${regionID}` && init.method === 'HEAD' ) {
+			const meshHeaders = new Headers( headers );
+			meshHeaders.set( 'Content-Length', String( payload.length ) );
+			meshHeaders.set( 'ETag', `"sha256-${digest}"` );
+			return new Response( null, { headers: meshHeaders } );
+		}
 		if ( parsed.pathname === `/v1/regions/${regionID}` ) return new Response( payload, { headers } );
 		if ( parsed.pathname === '/v1/leases/0123456789abcdef/release' ) return new Response( null, { status: 204, headers } );
 		return new Response( 'missing mock route', { status: 404, headers } );
@@ -54,7 +67,7 @@ try {
 	} );
 	assert.deepEqual( inventory, {
 		protocol: 'elsemesh.generated-assets/1', worldId, sourceRevision, cacheRevision,
-		assets: [ { id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' } ],
+		assets: [ { id: `sha256:${digest}`, bytes: payload.length, kind: 'glb', sourceIds: [ meshAssetID ] } ],
 	} );
 	assert.deepEqual( await readFile( path.join( assetsDirectory, digest ) ), payload );
 	assert.deepEqual( JSON.parse( await readFile( inventoryFile, 'utf8' ) ), inventory );
@@ -67,7 +80,7 @@ try {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory, inventoryFile, fetchImpl: provider,
 	} );
 	assert.deepEqual( resumedInventory, inventory, 'an interrupted export can rebuild its inventory from previously verified digest files' );
-	assert.equal( requests.slice( resumeRequestStart ).some( request => request.method === 'POST' || request.url.pathname === `/v1/regions/${regionID}` ), false, 'resume does not lease or redownload already verified assets' );
+	assert.equal( requests.slice( resumeRequestStart ).some( request => request.method === 'GET' && request.url.pathname === `/v1/regions/${regionID}` ), false, 'resume does not redownload already verified payload or mesh LOD bytes' );
 	await writeFile( path.join( assetsDirectory, digest ), 'incomplete interrupted payload' );
 	const repairRequestStart = requests.length;
 	await exportGeneratedWorldAssets( {
@@ -93,7 +106,7 @@ try {
 	} ), /pinned world or cache revision/, 'the exporter rejects a provider that changed its pinned cache revision' );
 	const mismatchedPayloadProvider = async ( url, init ) => {
 		const response = await provider( url, init );
-		if ( new URL( url ).pathname === `/v1/regions/${regionID}` ) return new Response( 'changed bytes', { headers: response.headers } );
+		if ( new URL( url ).pathname === `/v1/regions/${regionID}` && init?.method !== 'HEAD' ) return new Response( 'changed bytes', { headers: response.headers } );
 		return response;
 	};
 	await assert.rejects( exportGeneratedWorldAssets( {
@@ -121,7 +134,7 @@ try {
 	};
 	await assert.rejects( exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'wide-catalog-assets' ), fetchImpl: wideCatalogProvider,
-	} ), /no generated collision or visual payloads/, 'the exporter accepts catalogs larger than the old 2048-region cap' );
+	} ), /no generated payload or local mesh LOD assets/, 'the exporter accepts catalogs larger than the old 2048-region cap' );
 	assert.equal( visitedRegionCount, 2049, 'the exporter checks each region in a catalog above the old cap' );
 	assert.deepEqual( parseWorldProviderRegionList( `# owner-selected entry areas\n${regionIDs[ 0 ]}\n${regionIDs[ 1 ]}\n` ), regionIDs.slice( 0, 2 ), 'the owner region list accepts comments and canonical IDs' );
 	assert.throws( () => parseWorldProviderRegionList( `${regionIDs[ 0 ]}\n${regionIDs[ 0 ]}` ), /unique/, 'the owner region list rejects duplicates' );
@@ -129,7 +142,7 @@ try {
 	await assert.rejects( exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'selected-regions-assets' ),
 		regionIDs: [ regionIDs[ 1 ] ], fetchImpl: wideCatalogProvider,
-	} ), /no generated collision or visual payloads/, 'the exporter accepts an explicit owner-selected region scope' );
+	} ), /no generated payload or local mesh LOD assets/, 'the exporter accepts an explicit owner-selected region scope' );
 	assert.equal( visitedRegionCount, 1, 'a selected-region export does not scan every provider region' );
 	await assert.rejects( exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory: path.join( directory, 'unknown-region-assets' ),

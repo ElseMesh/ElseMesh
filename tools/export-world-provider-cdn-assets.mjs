@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { localMeshLODAssetID } from '../src/network/LocalRegionStaticModels.js';
 
 const MAX_ASSET_BYTES = 300 * 1024 * 1024;
 const MAX_JSON_BYTES = 32 * 1024 * 1024;
@@ -12,6 +13,7 @@ const DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 60_000;
 const MAX_PROVIDER_REQUEST_TIMEOUT_MS = 600_000;
 const BATCH_SIZE = 64;
 const CELL_INDEX_PAGE_SIZE = 64;
+const MAX_SOURCE_IDS_PER_ASSET = 16_384;
 
 function parseOptions( argv ) {
 	const options = {};
@@ -156,6 +158,81 @@ function validateAssetReference( asset ) {
 		|| typeof asset.kind !== 'string' || ! /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind ) ) throw new Error( 'Provider returned an invalid generated payload reference' );
 }
 
+function addGeneratedAsset( assets, sourceAssetIDs, { id, bytes, kind }, sourceID = '' ) {
+	let asset = assets.get( id );
+	if ( asset && ( asset.bytes !== bytes || asset.kind !== kind ) ) throw new Error( `Provider reused ${id} with conflicting metadata` );
+	if ( ! asset ) assets.set( id, asset = { id, bytes, kind, sourceIds: new Set() } );
+	if ( ! sourceID ) return;
+	if ( typeof sourceID !== 'string' || sourceID.length < 1 || sourceID.length > 8192 || /[\u0000-\u001f\u007f]/.test( sourceID ) ) throw new Error( 'Provider generated an invalid local mesh asset key' );
+	const previousID = sourceAssetIDs.get( sourceID );
+	if ( previousID && previousID !== id ) throw new Error( `Provider reused ${sourceID} with conflicting content IDs` );
+	sourceAssetIDs.set( sourceID, id );
+	if ( asset.sourceIds.size >= MAX_SOURCE_IDS_PER_ASSET && ! asset.sourceIds.has( sourceID ) ) throw new Error( `${id} has too many local mesh aliases` );
+	asset.sourceIds.add( sourceID );
+}
+
+function localMeshLODRequests( cell ) {
+	if ( ! Array.isArray( cell?.visualInstances ) || ! Array.isArray( cell?.meshLods ) ) return [];
+	const lodsByMesh = new Map();
+	for ( const profile of cell.meshLods ) {
+		if ( typeof profile?.staticMeshPath !== 'string' || ! profile.staticMeshPath || profile.staticMeshPath.length > 2048 || ! Array.isArray( profile.lods ) ) continue;
+		lodsByMesh.set( profile.staticMeshPath, profile.lods.filter( lod => lod?.usable === true && Number.isSafeInteger( lod.index ) && lod.index >= 0 ) );
+	}
+	const requests = new Map();
+	for ( const instance of cell.visualInstances ) {
+		if ( typeof instance?.staticMeshPath !== 'string' || ! instance.staticMeshPath || instance.staticMeshPath.length > 2048
+			|| typeof instance.componentPath !== 'string' || ! instance.componentPath || instance.componentPath.length > 2048
+			|| typeof instance.materialOverrideKey !== 'string' || instance.materialOverrideKey.length > 2048 ) continue;
+		for ( const lod of lodsByMesh.get( instance.staticMeshPath ) || [] ) {
+			const sourceID = localMeshLODAssetID( instance.staticMeshPath, instance.materialOverrideKey, lod.index );
+			if ( sourceID.length > 8192 ) continue;
+			const previous = requests.get( sourceID );
+			if ( ! previous || instance.componentPath.localeCompare( previous.componentPath ) < 0 ) {
+				requests.set( sourceID, { sourceID, componentPath: instance.componentPath, lodIndex: lod.index } );
+			}
+		}
+	}
+	return [ ...requests.values() ];
+}
+
+async function fetchLocalMeshLODAsset( fetchImpl, providerURL, assetsDirectory, revisions, { regionID, cell, cellSize, sourceID, componentPath, lodIndex }, requestTimeoutMs ) {
+	const cellArgument = `${cell.x},${cell.y},${cell.z},${cellSize}`;
+	const leaseURL = new URL( `/v1/regions/${regionID}/leases`, providerURL );
+	leaseURL.searchParams.set( 'cell', cellArgument );
+	leaseURL.searchParams.set( 'payload', 'visual' );
+	leaseURL.searchParams.set( 'mesh', componentPath );
+	leaseURL.searchParams.set( 'lod', String( lodIndex ) );
+	const lease = await fetchJSON( fetchImpl, leaseURL, { method: 'POST' }, revisions, requestTimeoutMs );
+	if ( typeof lease?.leaseId !== 'string' || lease.leaseId.length < 16 || lease.leaseId.length > 256 ) throw new Error( 'Provider returned an invalid local mesh LOD lease' );
+	try {
+		const assetURL = new URL( `/v1/regions/${regionID}`, providerURL );
+		assetURL.searchParams.set( 'cell', cellArgument );
+		assetURL.searchParams.set( 'payload', 'visual' );
+		assetURL.searchParams.set( 'mesh', componentPath );
+		assetURL.searchParams.set( 'lod', String( lodIndex ) );
+		assetURL.searchParams.set( 'lease', lease.leaseId );
+		let head;
+		try { head = await fetchImpl( assetURL, { method: 'HEAD', signal: AbortSignal.timeout( requestTimeoutMs ) } ); }
+		catch ( error ) { throw providerRequestError( `Provider mesh LOD ${assetURL.pathname} HEAD`, error, requestTimeoutMs ); }
+		if ( ! head.ok || head.headers.get( 'X-ElseMesh-World-ID' ) !== revisions.worldId
+			|| head.headers.get( 'X-ElseMesh-Source-Revision' ) !== revisions.sourceRevision
+			|| head.headers.get( 'X-ElseMesh-Cache-Revision' ) !== revisions.cacheRevision ) throw new Error( 'Provider mesh LOD response changed its pinned world or cache revision' );
+		const bytes = Number( head.headers.get( 'Content-Length' ) );
+		const match = /^"sha256-([0-9a-f]{64})"$/.exec( head.headers.get( 'ETag' ) || '' );
+		if ( ! Number.isSafeInteger( bytes ) || bytes < 1 || bytes > MAX_ASSET_BYTES || ! match ) throw new Error( 'Provider returned an invalid content hash or size for a local mesh LOD' );
+		const id = `sha256:${match[ 1 ]}`;
+		if ( await hasVerifiedDigestFile( assetsDirectory, id, bytes ) ) return { id, bytes, kind: 'glb', sourceID };
+		const payload = await fetchAsset( fetchImpl, assetURL, revisions, requestTimeoutMs );
+		const digest = createHash( 'sha256' ).update( payload ).digest( 'hex' );
+		if ( payload.length !== bytes || digest !== match[ 1 ] ) throw new Error( `Provider mesh LOD ${sourceID} failed its declared digest/size check` );
+		await storeDigestFile( assetsDirectory, id, payload );
+		return { id, bytes, kind: 'glb', sourceID };
+	} finally {
+		const releaseURL = new URL( `/v1/leases/${encodeURIComponent( lease.leaseId )}/release`, providerURL );
+		await fetchImpl( releaseURL, { method: 'POST', signal: AbortSignal.timeout( 5000 ) } ).catch( () => {} );
+	}
+}
+
 export async function exportGeneratedWorldAssets( { provider, assetsDirectory, inventoryFile, regionIDs: requestedRegionIDs = null, requestTimeoutMs = DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS, fetchImpl = globalThis.fetch } ) {
 	const providerURL = provider instanceof URL ? provider : validateLoopbackProviderURL( provider );
 	if ( typeof fetchImpl !== 'function' ) throw new Error( 'This Node runtime does not provide fetch' );
@@ -185,6 +262,7 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 	const catalogRegionIDs = new Set( regionIDs );
 	if ( selectedRegionIDs.some( regionID => ! catalogRegionIDs.has( regionID ) ) ) throw new Error( 'Selected provider region ID is absent from the pinned provider catalog' );
 	const assets = new Map();
+	const sourceAssetIDs = new Map();
 	for ( const regionID of selectedRegionIDs ) {
 		const coordinates = [];
 		for ( let offset = 0; ; offset += CELL_INDEX_PAGE_SIZE ) {
@@ -221,11 +299,12 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 					validateAssetReference( reference );
 					if ( payloads.has( reference.payload ) ) throw new Error( `Provider repeated the ${reference.payload} payload for a cell` );
 					payloads.add( reference.payload );
-					const previous = assets.get( reference.id );
-					if ( previous && ( previous.bytes !== reference.bytes || previous.kind !== reference.kind ) ) throw new Error( `Provider reused ${reference.id} with conflicting metadata` );
-					if ( previous ) continue;
+					if ( assets.has( reference.id ) ) {
+						addGeneratedAsset( assets, sourceAssetIDs, reference );
+						continue;
+					}
 					if ( await hasVerifiedDigestFile( assetsDirectory, reference.id, reference.bytes ) ) {
-						assets.set( reference.id, { id: reference.id, bytes: reference.bytes, kind: reference.kind } );
+						addGeneratedAsset( assets, sourceAssetIDs, reference );
 						continue;
 					}
 					const leaseURL = new URL( `/v1/regions/${regionID}/leases`, providerURL );
@@ -242,11 +321,17 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 						const digest = createHash( 'sha256' ).update( bytes ).digest( 'hex' );
 						if ( bytes.length !== reference.bytes || `sha256:${digest}` !== reference.id ) throw new Error( `Provider payload ${reference.id} failed its declared digest/size check` );
 						await storeDigestFile( assetsDirectory, reference.id, bytes );
-						assets.set( reference.id, { id: reference.id, bytes: bytes.length, kind: reference.kind } );
+						addGeneratedAsset( assets, sourceAssetIDs, { id: reference.id, bytes: bytes.length, kind: reference.kind } );
 					} finally {
 						const releaseURL = new URL( `/v1/leases/${encodeURIComponent( lease.leaseId )}/release`, providerURL );
 						await fetchImpl( releaseURL, { method: 'POST', signal: AbortSignal.timeout( 5000 ) } ).catch( () => {} );
 					}
+				}
+				for ( const meshReference of localMeshLODRequests( cell ) ) {
+					const asset = await fetchLocalMeshLODAsset( fetchImpl, providerURL, assetsDirectory, revisions, {
+						regionID, cell, cellSize, ...meshReference,
+					}, requestTimeoutMs );
+					addGeneratedAsset( assets, sourceAssetIDs, asset, meshReference.sourceID );
 				}
 			}
 		}
@@ -256,9 +341,12 @@ export async function exportGeneratedWorldAssets( { provider, assetsDirectory, i
 		worldId,
 		sourceRevision,
 		cacheRevision,
-		assets: [ ...assets.values() ].sort( ( left, right ) => left.id.localeCompare( right.id ) ),
+		assets: [ ...assets.values() ].map( asset => ( {
+			id: asset.id, bytes: asset.bytes, kind: asset.kind,
+			...( asset.sourceIds.size ? { sourceIds: [ ...asset.sourceIds ].sort() } : {} ),
+		} ) ).sort( ( left, right ) => left.id.localeCompare( right.id ) ),
 	};
-	if ( inventory.assets.length === 0 ) throw new Error( 'Provider contained no generated collision or visual payloads to export' );
+	if ( inventory.assets.length === 0 ) throw new Error( 'Provider contained no generated payload or local mesh LOD assets to export' );
 	if ( inventoryFile ) {
 		await mkdir( path.dirname( inventoryFile ), { recursive: true, mode: 0o700 } );
 		const temporaryFile = `${inventoryFile}.${process.pid}.${randomBytes( 6 ).toString( 'hex' )}.tmp`;

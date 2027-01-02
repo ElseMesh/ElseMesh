@@ -242,8 +242,9 @@ path; do not make those responses public merely because they contain an ETag.
 Public region payloads must be published before a cold visitor needs them.
 The provider-side build or owner-run publisher needs to produce the payload,
 its byte length, digest, content type, and immutable object from the exact
-provider/cache revision that `worldd` has loaded. A selected-cell response may
-include only the selected cell's payload identities; it must not expose the
+provider/cache revision that `worldd` has loaded. An authorized selected-cell
+response may include only that cell's payload identities and source-key-to-
+digest mappings for its usable static-mesh LODs; it must not expose the
 provider inventory. The signed world manifest carries `cdnBaseURL` when the
 owner configured hybrid or public delivery. The browser derives a digest URL
 from that signed base only in public mode. In hybrid mode it uses a CDN URL
@@ -265,11 +266,15 @@ before returning the selected cells. Later batches omit the summary. Browser
 requests cannot set the provider-only `sourceInventory` or `payloadAssets`
 flags themselves.
 
-The browser now accepts selected-cell `payloadAssets` entries containing only
-`{ payload, id, bytes, kind }`, validates them against the cells in the current
-request, and routes eligible generated collision or visual payloads through
-the existing SHA-256 CDN verifier with provider fallback. `worldd` gates the
-cell-index request against the visitor's selection and pinned provider
+The browser accepts selected-cell `payloadAssets` entries containing only
+`{ payload, id, bytes, kind }` and selected-cell `cdnAssets` entries containing
+`{ sourceId, id, bytes, kind }`. For static meshes, `sourceId` is the
+engine-generated `local-mesh-lod:<encoded mesh path>:<encoded material key>:<lod>`
+asset key used by the renderer; `id` is the immutable SHA-256 object. The
+browser retains these mappings only for mesh LODs referenced by the selected
+cell's generated model sets, then routes eligible downloads through the
+existing SHA-256 CDN verifier with authorized-provider fallback. `worldd` gates
+the cell-index request against the visitor's selection and pinned provider
 revision, and filters payload references against its startup-loaded publication
 receipt before forwarding them. It adds internal provider query flags only
 after it has checked the visitor's selected cells and the world's delivery
@@ -278,11 +283,13 @@ delivery do. The provider computes collision and visual references from the
 same cached bytes used by its payload route. `worldd` verifies the provider's
 response headers against its startup-pinned source and cache revisions. The
 owner-run exporter walks the loopback provider's cell catalogs in bounded
-batches, fetches each unique payload through its provider lease, and creates
-the operator-side `elsemesh.generated-assets/1` inventory with digest-named
-files. It pins the provider's WorldID, source revision, and cache revision and
-verifies each downloaded payload against the selected-cell reference. The
-inventory stays with the operator and is not included in the browser manifest.
+batches, fetches each unique whole-cell payload and usable local mesh LOD
+through a provider lease, and creates the operator-side
+`elsemesh.generated-assets/1` inventory with digest-named files and optional
+`sourceIds` aliases. It pins the provider's WorldID, source revision, and cache
+revision and verifies each downloaded payload against its declared digest and
+size. The inventory stays with the operator and is not included in the browser
+manifest.
 After every R2 object uploads successfully, the publisher can write a
 `elsemesh.published-assets/1` receipt to `published-cdn-assets.json` in the
 worldd data directory. At startup, `worldd` accepts that receipt only when its
@@ -311,7 +318,9 @@ unselected region IDs inside the authorized `worldd` path.
 The exporter output is an operator-side JSON document with
 `protocol: "elsemesh.generated-assets/1"`, the matching `worldId`, non-empty
 `sourceRevision` and `cacheRevision` values, and an `assets` array of
-`{ id, bytes, kind }`. Each `id` is
+`{ id, bytes, kind, sourceIds? }`. Optional `sourceIds` identify renderer asset
+keys for selected local mesh LODs; the published receipt retains only aliases
+for content objects accepted by the selected delivery policy. Each `id` is
 `sha256:<64 lowercase hex digits>` and the corresponding local file is named
 by that digest in the supplied assets directory. The publisher accepts this
 inventory for public mode and hybrid mode; hybrid publication still includes

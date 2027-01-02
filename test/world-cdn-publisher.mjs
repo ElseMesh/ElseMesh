@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectWorldCDNAssets, publishWorldCDNAssetsToDirectory, validateCloudflarePagesAssetPlan, wranglerPagesDeployArguments, wranglerUploadArguments } from '../tools/publish-world-cdn-assets.mjs';
 import { worldAssetCDNURL } from '../src/network/WorldAssetCDN.js';
+import { localMeshLODAssetID } from '../src/network/LocalRegionStaticModels.js';
 
 function base58( bytes ) {
 	const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -63,6 +64,7 @@ try {
 	await assert.rejects( collectWorldCDNAssets( manifest, { assetsDirectory, cdnBaseURL: changedBase } ), /shared CDN base URL/, 'publisher refuses to upload a URL signed for a different public location' );
 	const generatedBytes = Buffer.from( 'generated cell payload' );
 	const generatedDigest = createHash( 'sha256' ).update( generatedBytes ).digest( 'hex' );
+	const generatedMeshSourceID = localMeshLODAssetID( '/Game/Selected Mesh', '', 0 );
 	await writeFile( path.join( assetsDirectory, generatedDigest ), generatedBytes );
 	const publicPayload = {
 		...payload,
@@ -73,11 +75,14 @@ try {
 	const publicManifest = { ...publicUnsigned, signature: signBytes( null, Buffer.from( canonicalJSON( publicUnsigned ) ), privateKey ).toString( 'base64' ) };
 	const generatedInventory = {
 		protocol: 'elsemesh.generated-assets/1', worldId: publicPayload.worldId, sourceRevision: 'provider-revision-fixture', cacheRevision: 'provider-revision-fixture:converter',
-		assets: [ { id: `sha256:${generatedDigest}`, bytes: generatedBytes.length, kind: 'glb' } ],
+		assets: [ { id: `sha256:${generatedDigest}`, bytes: generatedBytes.length, kind: 'glb', sourceIds: [ generatedMeshSourceID ] } ],
 	};
 	const generatedPlan = await collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
 	assert.equal( generatedPlan.length, 2, 'public generated payload inventory joins owner-approved static assets at publication time' );
 	assert.equal( generatedPlan[ 1 ].objectPath, `public/sha256/${generatedDigest}` );
+	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: {
+		...generatedInventory, assets: [ { ...generatedInventory.assets[ 0 ], sourceIds: [ 'local-mesh-lod:%2fGame::0' ] } ],
+	} } ), /invalid asset reference/, 'generated source aliases must use canonical encoded local-mesh IDs' );
 	assert.doesNotThrow( () => validateCloudflarePagesAssetPlan( generatedPlan ), 'small immutable assets fit the Pages plan' );
 	assert.throws( () => validateCloudflarePagesAssetPlan( [ { id: 'fixture', bytes: 25 * 1024 * 1024 + 1 } ] ), /25 MiB per-file limit/ );
 	assert.throws( () => validateCloudflarePagesAssetPlan( Array.from( { length: 20_000 }, () => ( { bytes: 1 } ) ) ), /20,000-file limit including _headers/ );
@@ -95,6 +100,7 @@ try {
 	const hybridManifest = { ...hybridUnsigned, signature: signBytes( null, Buffer.from( canonicalJSON( hybridUnsigned ) ), privateKey ).toString( 'base64' ) };
 	const hybridGeneratedPlan = await collectWorldCDNAssets( hybridManifest, { assetsDirectory, cdnBaseURL, generatedInventory } );
 	assert.equal( hybridGeneratedPlan.length, 2, 'hybrid mode publishes a generated payload only when the owner signed it into the allowlist' );
+	assert.deepEqual( hybridGeneratedPlan.find( asset => asset.id === `sha256:${generatedDigest}` )?.sourceIds, [ generatedMeshSourceID ], 'hybrid publication preserves aliases only for the signed allow-listed object' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, worldId: 'elsemesh:other-fixture' } } ), /belongs to another world/, 'generated payload inventory must match the signed manifest world' );
 	await assert.rejects( collectWorldCDNAssets( publicManifest, { assetsDirectory, cdnBaseURL, generatedInventory: { ...generatedInventory, assets: [ { ...generatedInventory.assets[ 0 ], bytes: generatedBytes.length + 1 } ] } } ), /wrong file type\/size/, 'generated payload length must match the local immutable object' );
 	const manifestPath = path.join( directory, 'world.signed.json' );
@@ -127,6 +133,7 @@ try {
 	assert.equal( publishedInventory.sourceRevision, generatedInventory.sourceRevision );
 	assert.equal( publishedInventory.cacheRevision, generatedInventory.cacheRevision );
 	assert.equal( publishedInventory.assets.length, 2, 'published receipt lists only objects in the upload plan' );
+	assert.deepEqual( publishedInventory.assets.find( asset => asset.id === `sha256:${generatedDigest}` )?.sourceIds, [ generatedMeshSourceID ], 'published receipt preserves generated source-key aliases for worldd selected-cell mapping' );
 	const staticDirectory = path.join( directory, 'static-origin' );
 	await publishWorldCDNAssetsToDirectory( generatedPlan, staticDirectory );
 	const staticAssetPath = path.join( staticDirectory, 'public', 'sha256', generatedDigest );

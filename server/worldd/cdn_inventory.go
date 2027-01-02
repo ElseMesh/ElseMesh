@@ -9,6 +9,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 )
 
 const (
@@ -28,9 +31,10 @@ type publishedCDNInventory struct {
 }
 
 type publishedCDNAsset struct {
-	ID    string `json:"id"`
-	Bytes int64  `json:"bytes"`
-	Kind  string `json:"kind"`
+	ID        string   `json:"id"`
+	Bytes     int64    `json:"bytes"`
+	Kind      string   `json:"kind"`
+	SourceIDs []string `json:"sourceIds,omitempty"`
 }
 
 type selectedCellPayloadAsset struct {
@@ -38,6 +42,13 @@ type selectedCellPayloadAsset struct {
 	ID      string `json:"id"`
 	Bytes   int64  `json:"bytes"`
 	Kind    string `json:"kind"`
+}
+
+type selectedCellCDNAsset struct {
+	SourceID string `json:"sourceId"`
+	ID       string `json:"id"`
+	Bytes    int64  `json:"bytes"`
+	Kind     string `json:"kind"`
 }
 
 func loadPublishedCDNAssets(filename string, world worldManifest, manifest signedDocument, gateway *regionProviderGateway) (map[string]assetRef, error) {
@@ -71,6 +82,7 @@ func loadPublishedCDNAssets(filename string, world worldManifest, manifest signe
 		return nil, errors.New("published CDN inventory does not match the signed world and pinned provider revisions")
 	}
 	allowed := make(map[string]assetRef, len(inventory.Assets))
+	seenSourceIDs := make(map[string]string)
 	signedAllowlist := make(map[string]assetRef, len(world.Assets))
 	if world.ContentDelivery == "hybrid" {
 		for _, asset := range world.Assets {
@@ -92,9 +104,134 @@ func loadPublishedCDNAssets(filename string, world worldManifest, manifest signe
 				continue
 			}
 		}
-		allowed[asset.ID] = assetRef{ID: asset.ID, Bytes: asset.Bytes, Kind: asset.Kind}
+		reference := assetRef{ID: asset.ID, Bytes: asset.Bytes, Kind: asset.Kind}
+		allowed[asset.ID] = reference
+		if len(asset.SourceIDs) > 16384 {
+			return nil, errors.New("published CDN asset has too many source aliases")
+		}
+		assetSourceIDs := make(map[string]struct{}, len(asset.SourceIDs))
+		for _, sourceID := range asset.SourceIDs {
+			if !validLocalMeshLODSourceID(sourceID) {
+				return nil, errors.New("published CDN inventory contains an invalid local mesh alias")
+			}
+			if _, duplicate := assetSourceIDs[sourceID]; duplicate {
+				return nil, errors.New("published CDN inventory repeats a local mesh alias")
+			}
+			assetSourceIDs[sourceID] = struct{}{}
+			if previousID, exists := seenSourceIDs[sourceID]; exists && previousID != asset.ID {
+				return nil, errors.New("published CDN inventory maps one local mesh alias to multiple content IDs")
+			}
+			seenSourceIDs[sourceID] = asset.ID
+			allowed[sourceID] = reference
+		}
 	}
 	return allowed, nil
+}
+
+func validLocalMeshLODSourceID(value string) bool {
+	if len(value) > 8192 || !strings.HasPrefix(value, "local-mesh-lod:") {
+		return false
+	}
+	parts := strings.Split(value, ":")
+	if len(parts) != 4 || parts[0] != "local-mesh-lod" || parts[1] == "" {
+		return false
+	}
+	validEncodedPart := func(part string) bool {
+		for index := 0; index < len(part); {
+			current := part[index]
+			if current >= 'a' && current <= 'z' || current >= 'A' && current <= 'Z' || current >= '0' && current <= '9' || strings.ContainsRune("-_.!~*'()", rune(current)) {
+				index++
+				continue
+			}
+			if current != '%' || index+2 >= len(part) || !isUpperHex(part[index+1]) || !isUpperHex(part[index+2]) {
+				return false
+			}
+			index += 3
+		}
+		return true
+	}
+	if !validEncodedPart(parts[1]) || !validEncodedPart(parts[2]) {
+		return false
+	}
+	lod, err := strconv.ParseInt(parts[3], 10, 32)
+	return err == nil && lod >= 0 && lod <= 999999999 && strconv.FormatInt(lod, 10) == parts[3]
+}
+
+func isUpperHex(value byte) bool {
+	return value >= '0' && value <= '9' || value >= 'A' && value <= 'F'
+}
+
+func localMeshLODSourceID(staticMeshPath, materialOverrideKey string, lodIndex int) string {
+	return "local-mesh-lod:" + encodeURIComponent(staticMeshPath) + ":" + encodeURIComponent(materialOverrideKey) + ":" + strconv.Itoa(lodIndex)
+}
+
+func encodeURIComponent(value string) string {
+	const unescaped = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+	var output strings.Builder
+	for _, value := range []byte(value) {
+		if strings.IndexByte(unescaped, value) >= 0 {
+			output.WriteByte(value)
+		} else {
+			fmt.Fprintf(&output, "%%%02X", value)
+		}
+	}
+	return output.String()
+}
+
+type selectedCellMeshLOD struct {
+	StaticMeshPath string `json:"staticMeshPath"`
+	LODs           []struct {
+		Index  int  `json:"index"`
+		Usable bool `json:"usable"`
+	} `json:"lods"`
+}
+
+type selectedCellVisualInstance struct {
+	StaticMeshPath      string `json:"staticMeshPath"`
+	ComponentPath       string `json:"componentPath"`
+	MaterialOverrideKey string `json:"materialOverrideKey"`
+}
+
+func selectedCellMeshCDNAssets(cell map[string]json.RawMessage, published map[string]assetRef) []selectedCellCDNAsset {
+	var profiles []selectedCellMeshLOD
+	var instances []selectedCellVisualInstance
+	if len(cell["meshLods"]) == 0 || len(cell["visualInstances"]) == 0 ||
+		json.Unmarshal(cell["meshLods"], &profiles) != nil || json.Unmarshal(cell["visualInstances"], &instances) != nil ||
+		len(profiles) > 16384 || len(instances) > 16384 {
+		return nil
+	}
+	lodsByMesh := make(map[string][]int, len(profiles))
+	for _, profile := range profiles {
+		if profile.StaticMeshPath == "" || len(profile.StaticMeshPath) > 2048 || len(profile.LODs) > 16 {
+			continue
+		}
+		for _, lod := range profile.LODs {
+			if lod.Usable && lod.Index >= 0 && lod.Index <= 65535 {
+				lodsByMesh[profile.StaticMeshPath] = append(lodsByMesh[profile.StaticMeshPath], lod.Index)
+			}
+		}
+	}
+	selected := make(map[string]selectedCellCDNAsset)
+	for _, instance := range instances {
+		if instance.StaticMeshPath == "" || len(instance.StaticMeshPath) > 2048 || instance.ComponentPath == "" || len(instance.ComponentPath) > 2048 || len(instance.MaterialOverrideKey) > 2048 {
+			continue
+		}
+		for _, lodIndex := range lodsByMesh[instance.StaticMeshPath] {
+			sourceID := localMeshLODSourceID(instance.StaticMeshPath, instance.MaterialOverrideKey, lodIndex)
+			if publishedAsset, ok := published[sourceID]; ok {
+				selected[sourceID] = selectedCellCDNAsset{SourceID: sourceID, ID: publishedAsset.ID, Bytes: publishedAsset.Bytes, Kind: publishedAsset.Kind}
+				if len(selected) > 16384 {
+					return nil
+				}
+			}
+		}
+	}
+	result := make([]selectedCellCDNAsset, 0, len(selected))
+	for _, asset := range selected {
+		result = append(result, asset)
+	}
+	sort.Slice(result, func(left, right int) bool { return result[left].SourceID < result[right].SourceID })
+	return result
 }
 
 func (gateway *regionProviderGateway) sanitizeCellIndexResponse(response *http.Response) error {
@@ -195,8 +332,14 @@ func (gateway *regionProviderGateway) sanitizeCellIndexResponse(response *http.R
 				return err
 			}
 			cell["payloadAssets"] = encodedReferences
+			meshAssets, err := json.Marshal(selectedCellMeshCDNAssets(cell, gateway.publishedCDNAssets))
+			if err != nil {
+				return err
+			}
+			cell["cdnAssets"] = meshAssets
 		} else {
 			delete(cell, "payloadAssets")
+			delete(cell, "cdnAssets")
 		}
 		encodedCell, err := json.Marshal(cell)
 		if err != nil {

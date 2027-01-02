@@ -45,6 +45,7 @@ const LOCAL_REGION_CACHE_PRIORITY_RANK = Object.freeze( { visible: 1, nearby: 2,
 const EMPTY_GLB = createEmptyGlb();
 const EXTERNAL_TEXTURE_ID = /^(?:sha256:[0-9a-f]{64}|source:[A-Za-z0-9_-]{1,2040})$/;
 const LOCAL_REGION_ETAG = /^\"(?:sha256-[0-9a-f]{64}|source:[A-Za-z0-9_-]{1,2040})\"$/;
+const LOCAL_MESH_LOD_SOURCE_ID = /^local-mesh-lod:(?:[A-Za-z0-9.!~*'()_-]|%[0-9A-F]{2})+:(?:[A-Za-z0-9.!~*'()_-]|%[0-9A-F]{2})*:(?:0|[1-9][0-9]{0,8})$/;
 
 function isSourceTextureID( assetId ) {
 	return typeof assetId === 'string' && assetId.startsWith( 'source:' );
@@ -248,6 +249,7 @@ export class LocalRegionConnector {
 		this.assetRangePriorityRanks = new Map();
 		this.regionAssets = new Map();
 		this.regionPayloadAssets = new Map();
+		this.regionAssetCDNReferences = new Map();
 		this.regionCatalogByID = new Map();
 		this.regionSelectionByID = new Map();
 		this.regionSelectionVersion = 0;
@@ -645,6 +647,18 @@ export class LocalRegionConnector {
 								&& typeof asset.kind === 'string' && /^[a-z0-9][a-z0-9./-]{0,63}$/.test( asset.kind ), 'Local provider returned an invalid cell payload asset reference' );
 							payloadNames.add( asset.payload );
 						}
+						const cdnAssets = cell.cdnAssets ?? [];
+						requireValue( Array.isArray( cdnAssets ) && cdnAssets.length <= 16384, 'Local provider returned an invalid selected CDN asset list' );
+						const cdnSourceIDs = new Set();
+						for ( const asset of cdnAssets ) {
+							requireValue( asset && typeof asset === 'object' && ! Array.isArray( asset )
+								&& Object.keys( asset ).every( key => [ 'sourceId', 'id', 'bytes', 'kind' ].includes( key ) )
+								&& typeof asset.sourceId === 'string' && asset.sourceId.length <= 8192 && LOCAL_MESH_LOD_SOURCE_ID.test( asset.sourceId ) && ! cdnSourceIDs.has( asset.sourceId )
+								&& /^sha256:[0-9a-f]{64}$/.test( asset.id || '' )
+								&& Number.isSafeInteger( asset.bytes ) && asset.bytes > 0 && asset.bytes <= MAX_LOCAL_REGION_BYTES
+								&& asset.kind === 'glb', 'Local provider returned an invalid selected CDN asset reference' );
+							cdnSourceIDs.add( asset.sourceId );
+						}
 					}
 				};
 				if ( cellIndex ) {
@@ -817,6 +831,13 @@ export class LocalRegionConnector {
 				streamingBounds: { center, radius: previewRegion.cellSizeMeters * Math.sqrt( 3 ) / 2, maxDistanceMeters: previewRegion.maxViewDistanceMeters }, regionCell: true, collisionPayload: true,
 			} );
 			if ( staticModelSets ) {
+				const selectedModelAssetIDs = new Set( staticModelSets.flatMap( set => set.modelAssets.map( modelAsset => modelAsset.assetId ) ) );
+				for ( const asset of cell.source.cdnAssets || [] ) {
+					if ( ! selectedModelAssetIDs.has( asset.sourceId ) ) continue;
+					const previous = this.regionAssetCDNReferences.get( asset.sourceId );
+					requireValue( ! previous || previous.id === asset.id && previous.bytes === asset.bytes && previous.kind === asset.kind, 'Local provider changed a published mesh LOD content ID within one cache revision' );
+					this.regionAssetCDNReferences.set( asset.sourceId, { id: asset.id, bytes: asset.bytes, kind: asset.kind } );
+				}
 				this.manifest.rules.requiredFeatures ||= [];
 				if ( ! this.manifest.rules.requiredFeatures.includes( 'elsemesh.static-model-instance-set/1' ) ) this.manifest.rules.requiredFeatures.push( 'elsemesh.static-model-instance-set/1' );
 				for ( const set of staticModelSets ) {
@@ -1107,6 +1128,19 @@ export class LocalRegionConnector {
 
 	#publicCDNAsset( assetId ) {
 		if ( ! this.presenceEnabled || ! this.ownerManifest ) return null;
+		const meshAsset = this.regionAssetCDNReferences.get( assetId );
+		if ( meshAsset ) {
+			if ( this.ownerManifest.contentDelivery === 'public' && typeof this.ownerManifest.cdnBaseURL === 'string' ) {
+				try {
+					const cdnURL = worldAssetCDNURL( this.ownerManifest.cdnBaseURL, meshAsset.id );
+					return { ...meshAsset, cdnURL };
+				} catch {}
+			}
+			if ( this.ownerManifest.contentDelivery === 'hybrid' ) {
+				const declared = this.ownerManifest.assets?.find( candidate => candidate?.id === meshAsset.id && candidate.bytes === meshAsset.bytes && candidate.kind === meshAsset.kind && candidate.cdnURL );
+				if ( declared && isValidWorldAssetCDNURL( declared.cdnURL, meshAsset.id ) ) return { ...meshAsset, cdnURL: declared.cdnURL };
+			}
+		}
 		const regionPayload = this.regionPayloadAssets.get( assetId );
 		if ( regionPayload?.cdnURL && regionPayload.bytes <= MAX_LOCAL_REGION_CDN_FULL_FETCH_BYTES && isValidWorldAssetCDNURL( regionPayload.cdnURL, regionPayload.id ) ) {
 			return { id: regionPayload.id, bytes: regionPayload.bytes, kind: regionPayload.kind, cdnURL: regionPayload.cdnURL };

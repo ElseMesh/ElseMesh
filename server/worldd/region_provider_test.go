@@ -161,13 +161,14 @@ func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T)
 	const cdnBaseURL = "https://assets.example.net/worlds"
 	assetID := "sha256:" + strings.Repeat("a", 64)
 	otherID := "sha256:" + strings.Repeat("b", 64)
+	meshSourceID := "local-mesh-lod:%2FGame%2FSelected%20Mesh::0"
 	manifest := signedDocument{Signature: "owner-signature"}
 	gateway := &regionProviderGateway{sourceRevision: sourceRevision, cacheRevision: cacheRevision}
 	world := worldManifest{WorldID: worldID, ContentDelivery: "public", CDNBaseURL: cdnBaseURL}
 	inventory := publishedCDNInventory{
 		Protocol: "elsemesh.published-assets/1", WorldID: worldID, ManifestSignature: manifest.Signature,
 		CDNBaseURL: cdnBaseURL, SourceRevision: sourceRevision, CacheRevision: cacheRevision,
-		Assets: []publishedCDNAsset{{ID: assetID, Bytes: 2, Kind: "glb"}, {ID: otherID, Bytes: 3, Kind: "glb"}},
+		Assets: []publishedCDNAsset{{ID: assetID, Bytes: 2, Kind: "glb", SourceIDs: []string{meshSourceID}}, {ID: otherID, Bytes: 3, Kind: "glb"}},
 	}
 	filename := filepath.Join(t.TempDir(), publishedCDNInventoryName)
 	raw, err := json.Marshal(inventory)
@@ -178,14 +179,21 @@ func TestPublishedCDNInventoryPinsWorldManifestAndProviderRevision(t *testing.T)
 		t.Fatal(err)
 	}
 	loaded, err := loadPublishedCDNAssets(filename, world, manifest, gateway)
-	if err != nil || len(loaded) != 2 {
+	if err != nil || len(loaded) != 3 || loaded[meshSourceID].ID != assetID {
 		t.Fatalf("public published inventory loaded %d assets with error %v", len(loaded), err)
 	}
 	world.ContentDelivery = "hybrid"
 	world.Assets = []assetRef{{ID: assetID, Bytes: 2, Kind: "glb", CDNURL: cdnBaseURL + "/sha256/" + strings.TrimPrefix(assetID, "sha256:")}}
 	loaded, err = loadPublishedCDNAssets(filename, world, manifest, gateway)
-	if err != nil || len(loaded) != 1 || loaded[assetID].Bytes != 2 {
+	if err != nil || len(loaded) != 2 || loaded[assetID].Bytes != 2 || loaded[meshSourceID].ID != assetID {
 		t.Fatalf("hybrid published inventory did not intersect the signed allowlist: assets=%v error=%v", loaded, err)
+	}
+	if !validLocalMeshLODSourceID(meshSourceID) || validLocalMeshLODSourceID("local-mesh-lod:%2fGame::0") ||
+		validLocalMeshLODSourceID("local-mesh-lod:%2FGame::00") || validLocalMeshLODSourceID("local-mesh-lod:%2FGame::1000000000") {
+		t.Fatal("local mesh LOD alias validation disagrees with the canonical browser asset ID format")
+	}
+	if got := localMeshLODSourceID("/Game/Selected Mesh", "", 0); got != meshSourceID {
+		t.Fatalf("local mesh alias encoder returned %q, want %q", got, meshSourceID)
 	}
 	gateway.cacheRevision = "stale-cache"
 	if _, err := loadPublishedCDNAssets(filename, world, manifest, gateway); err == nil {
@@ -201,7 +209,9 @@ func TestSanitizeCellIndexResponseWhitelistsSummaryAndFiltersUnpublishedReferenc
 	allowedID := "sha256:" + strings.Repeat("a", 64)
 	unpublishedID := "sha256:" + strings.Repeat("b", 64)
 	request := httptest.NewRequest(http.MethodGet, "/v1/regions/region-a/cells?size=16&cell=0,0,0&sourceInventory=1&payloadAssets=1", nil)
-	body := `{"sourceRevision":"source-1","cellSizeMeters":16,"candidateCount":6830,"mapGraphTrace":{"candidateCount":6830},"providerRegionIds":["region-unselected"],"collisionSourceInventory":{"unindexedOtherPrimitiveComponents":0,"unindexedSpatialBoundsComponents":0,"landscapeHeightfieldCollisionComponents":0,"unresolvedInstancedMeshComponents":0,"unindexedOtherPrimitiveObjectPaths":["provider-only-map-path"]},"cells":[{"x":0,"y":0,"z":0,"payloadAssets":[{"payload":"visual","id":"` + allowedID + `","bytes":2,"kind":"glb"},{"payload":"collision","id":"` + unpublishedID + `","bytes":3,"kind":"glb"}]}]}`
+	meshSourceID := "local-mesh-lod:%2FGame%2FSelected%20Mesh::0"
+	unpublishedMeshSourceID := "local-mesh-lod:%2FGame%2FOther%20Mesh::1"
+	body := `{"sourceRevision":"source-1","cellSizeMeters":16,"candidateCount":6830,"mapGraphTrace":{"candidateCount":6830},"providerRegionIds":["region-unselected"],"collisionSourceInventory":{"unindexedOtherPrimitiveComponents":0,"unindexedSpatialBoundsComponents":0,"landscapeHeightfieldCollisionComponents":0,"unresolvedInstancedMeshComponents":0,"unindexedOtherPrimitiveObjectPaths":["provider-only-map-path"]},"cells":[{"x":0,"y":0,"z":0,"meshLods":[{"staticMeshPath":"/Game/Selected Mesh","lods":[{"index":0,"usable":true}]},{"staticMeshPath":"/Game/Other Mesh","lods":[{"index":1,"usable":true}]}],"visualInstances":[{"staticMeshPath":"/Game/Selected Mesh","componentPath":"/Game/Selected Component","materialOverrideKey":""},{"staticMeshPath":"/Game/Other Mesh","componentPath":"/Game/Other Component","materialOverrideKey":""}],"payloadAssets":[{"payload":"visual","id":"` + allowedID + `","bytes":2,"kind":"glb"},{"payload":"collision","id":"` + unpublishedID + `","bytes":3,"kind":"glb"}]}]}`
 	response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}
 	gateway := &regionProviderGateway{
 		sourceRevision: "source-1", previewRegion: &regionProviderPreviewRegion{CellSizeMeters: 16},
@@ -215,6 +225,7 @@ func TestSanitizeCellIndexResponseWhitelistsSummaryAndFiltersUnpublishedReferenc
 		CollisionCoverage        *bool           `json:"collisionCoverage"`
 		Cells                    []struct {
 			PayloadAssets []selectedCellPayloadAsset `json:"payloadAssets"`
+			CDNAssets     []selectedCellCDNAsset     `json:"cdnAssets"`
 		} `json:"cells"`
 	}
 	filteredBytes, err := io.ReadAll(response.Body)
@@ -226,6 +237,12 @@ func TestSanitizeCellIndexResponseWhitelistsSummaryAndFiltersUnpublishedReferenc
 	}
 	if result.CollisionSourceInventory != nil || result.CollisionCoverage == nil || !*result.CollisionCoverage || len(result.Cells) != 1 || len(result.Cells[0].PayloadAssets) != 1 || result.Cells[0].PayloadAssets[0].ID != allowedID {
 		t.Fatalf("published object filter returned %#v", result.Cells)
+	}
+	if len(result.Cells[0].CDNAssets) != 1 || result.Cells[0].CDNAssets[0].SourceID != meshSourceID || result.Cells[0].CDNAssets[0].ID != allowedID {
+		t.Fatalf("selected-cell CDN aliases were not filtered to published source mappings: %#v", result.Cells[0].CDNAssets)
+	}
+	if strings.Contains(string(filteredBytes), unpublishedMeshSourceID) {
+		t.Fatal("selected-cell response exposed an unpublished mesh LOD alias")
 	}
 	for _, hidden := range []string{"provider-only-map-path", "candidateCount", "mapGraphTrace", "providerRegionIds", "region-unselected"} {
 		if strings.Contains(string(filteredBytes), hidden) {

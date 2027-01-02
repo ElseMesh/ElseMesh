@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { LocalRegionConnector } from '../src/network/LocalRegionConnector.js';
+import { localMeshLODAssetID } from '../src/network/LocalRegionStaticModels.js';
 import { parseGLB } from '../src/engine/loaders/GLTF.js';
 import { WorldConnector, worldLinkFromLocation } from '../src/network/WorldConnector.js';
 import { defaultHomeWorldURL } from '../src/network/WorldLauncher.js';
@@ -131,6 +132,7 @@ const cellCoverageRequests = [];
 let secondCellCollisionMissing = true;
 let knownEmptyCellCollisionMissing = true;
 let includeDynamicPayloadAssets = false;
+let selectedMeshCDNReferences = [];
 let includeUnknownPrimitiveCell = false;
 let includeSupportedPrimitiveCell = false;
 let unresolvedInstancedMeshComponents = 0;
@@ -172,6 +174,7 @@ globalThis.fetch = async ( input, options = {} ) => {
 		sharedCDNFetches.push( url.href );
 		if ( sharedCDNUnavailable ) return new Response( 'unavailable', { status: 503 } );
 		if ( url.pathname.endsWith( `/sha256/${hash}` ) ) return new Response( bytes, { headers: { 'Content-Type': 'model/gltf-binary' } } );
+		if ( url.pathname.endsWith( `/sha256/${externalMeshHash}` ) ) return new Response( externalMeshBytes, { headers: { 'Content-Type': 'model/gltf-binary' } } );
 		return new Response( externalTextureBytes, { headers: { 'Content-Type': 'application/octet-stream' } } );
 	}
 	if ( url.pathname.startsWith( '/v1/regions/' ) && url.pathname.endsWith( '/leases' ) && options.method === 'POST' ) {
@@ -226,7 +229,7 @@ globalThis.fetch = async ( input, options = {} ) => {
 		const includesCoverage = url.searchParams.get( 'coverage' ) === '1';
 		return Response.json( {
 			sourceRevision: 'test-revision', cellSizeMeters: Number( url.searchParams.get( 'size' ) ), ...( includesCoverage ? { collisionCoverage: unindexedSpatialBoundsComponents === 0 && unresolvedInstancedMeshComponents === 0 } : {} ), cells: [
-			{ x: 0, y: 0, z: 0, ...( includeDynamicPayloadAssets ? { payloadAssets: [ { payload: 'collision', id: dynamicPayloadID, bytes: bytes.byteLength, kind: 'model/gltf-binary' } ] } : {}), collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 1, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [], visualInstances: [ staticVisualInstance ], meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: staticMeshLODs } ] },
+			{ x: 0, y: 0, z: 0, ...( includeDynamicPayloadAssets ? { payloadAssets: [ { payload: 'collision', id: dynamicPayloadID, bytes: bytes.byteLength, kind: 'model/gltf-binary' } ] } : {}), ...( selectedMeshCDNReferences.length ? { cdnAssets: selectedMeshCDNReferences } : {}), collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 1, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [], visualInstances: [ staticVisualInstance ], meshLods: [ { staticMeshPath: '/Game/EntryArea/SM_Table', lods: staticMeshLODs } ] },
 			{ x: 1, y: 0, z: 0, collisionEvidence: { scope: 'incomplete-collision-source-index', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 1, staticMeshComponentsClassified: false, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [ { objectPath: '/test/unknown', instanceIndex: null, status: 'unknown', bounds: [ 8, 0, 0, 9, 1, 1 ] } ] },
 			{ x: 2, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 1, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 1, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 0, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 0 }, unknownCollisionSources: [] },
 			...( includeUnknownPrimitiveCell ? [ { x: 3, y: 0, z: 0, collisionEvidence: { scope: 'all-collision-sources', staticMeshComponentCount: 0, supportedSimpleShapeComponents: 0, explicitlyNonQueryCollidableComponents: 0, explicitlyNonBlockingForPawnComponents: 0, unknownComponents: 0, staticMeshComponentsClassified: true, otherPrimitiveComponentCount: 1, supportedOtherPrimitiveComponents: 0, unknownOtherPrimitiveComponents: 1 }, unknownCollisionSources: [ { objectPath: '/test/unknown-primitive', instanceIndex: null, status: 'unknown', bounds: [ 49, 0, 0, 50, 1, 1 ] } ] } ] : [] ),
@@ -542,6 +545,36 @@ try {
 	assert.equal( sharedCDNFetches.length, cdnFetchesBeforeHybridPayload, 'hybrid mode does not publish an unlisted generated cell payload' );
 	assert.equal( payloadFetchOrder.length, providerPayloadsBeforeHybrid + 1, 'hybrid provider-only payload uses the authorized provider path' );
 	hybridPayloadConnector.close();
+	const meshSourceID = localMeshLODAssetID( staticVisualInstance.staticMeshPath, staticVisualInstance.materialOverrideKey, 0 );
+	selectedMeshCDNReferences = [ { sourceId: meshSourceID, id: externalMeshAssetID, bytes: externalMeshBytes.byteLength, kind: 'glb' } ];
+	descriptorWorldId = 'elsemesh:cdn-static-mesh-fixture';
+	const staticMeshOwnerManifest = { contentDelivery: 'public', cdnBaseURL: 'https://assets.example.net/generated' };
+	const staticMeshCDNConnector = new LocalRegionConnector( { ...link, ownerManifest: staticMeshOwnerManifest } );
+	const staticMeshCDNManifest = await staticMeshCDNConnector.getManifest();
+	staticMeshCDNConnector.presenceEnabled = true;
+	staticMeshCDNConnector.contentCapability = '7'.repeat( 64 );
+	const staticMeshAssetID = staticMeshCDNManifest.components.flatMap( component => component.assets ).find( asset => asset.assetId === meshSourceID )?.assetId;
+	assert.equal( staticMeshAssetID, meshSourceID, 'selected cell mesh LOD references are retained for CDN lookup' );
+	const staticMeshCDNRequestsBefore = sharedCDNFetches.length;
+	const staticMeshProviderRequestsBefore = requestedRegionMeshLodQuery;
+	assert.deepEqual( await staticMeshCDNConnector.getAsset( staticMeshAssetID ), externalMeshBytes, 'a selected public mesh LOD is downloaded from its immutable CDN object' );
+	assert.deepEqual( sharedCDNFetches.slice( staticMeshCDNRequestsBefore ), [ `https://assets.example.net/generated/sha256/${externalMeshHash}` ], 'the mesh alias resolves only to the published content hash URL' );
+	assert.equal( requestedRegionMeshLodQuery, staticMeshProviderRequestsBefore, 'a successful selected-mesh CDN fetch avoids provider mesh bytes' );
+	staticMeshCDNConnector.close();
+	descriptorWorldId = 'elsemesh:cdn-hybrid-static-mesh-fixture';
+	const hybridStaticMeshOwnerManifest = { contentDelivery: 'hybrid', assets: [ { id: externalMeshAssetID, bytes: externalMeshBytes.byteLength, kind: 'glb', cdnURL: `https://assets.example.net/sha256/${externalMeshHash}` } ] };
+	const hybridStaticMeshConnector = new LocalRegionConnector( { ...link, ownerManifest: hybridStaticMeshOwnerManifest } );
+	const hybridStaticMeshManifest = await hybridStaticMeshConnector.getManifest();
+	hybridStaticMeshConnector.presenceEnabled = true;
+	hybridStaticMeshConnector.contentCapability = '8'.repeat( 64 );
+	const hybridStaticMeshID = hybridStaticMeshManifest.components.flatMap( component => component.assets ).find( asset => asset.assetId === meshSourceID )?.assetId;
+	assert.deepEqual( await hybridStaticMeshConnector.getAsset( hybridStaticMeshID ), externalMeshBytes, 'a signed hybrid mesh LOD uses its explicitly allow-listed CDN object' );
+	hybridStaticMeshConnector.close();
+	selectedMeshCDNReferences = [ { sourceId: 'local-mesh-lod:invalid', id: externalMeshAssetID, bytes: externalMeshBytes.byteLength, kind: 'glb' } ];
+	const invalidMeshCDNConnector = new LocalRegionConnector( { ...link, ownerManifest: staticMeshOwnerManifest } );
+	await assert.rejects( invalidMeshCDNConnector.getManifest(), /invalid selected CDN asset reference/, 'selected mesh CDN aliases must use the canonical local-mesh key shape' );
+	invalidMeshCDNConnector.close();
+	selectedMeshCDNReferences = [];
 	descriptorWorldId = 'elsemesh:cdn-fallback-fixture';
 	const fallbackPayloadConnector = new LocalRegionConnector( { ...link, ownerManifest: publicPayloadOwnerManifest } );
 	const fallbackPayloadManifest = await fallbackPayloadConnector.getManifest();
