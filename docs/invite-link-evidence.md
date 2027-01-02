@@ -34,17 +34,11 @@ The following focused project checks passed on 2027-01-01:
   wrong-owner private-route case: the signed but mismatched endpoint receives
   no WebSocket admission, and the bearer ticket goes only to the independently
   verified public fallback. This does not replace a live cross-network check.
-- On 2027-01-02, focused `go test ./worldd` cases passed for linked-key
-  continuity, rejection of an unlinked key, provider-based browser-key
-  replacement, and linking an additional verified identity. These exercise
-  worldd's state rules, not a live browser/provider round trip.
-- On 2027-01-02, `TestRegionProviderGatewayProxiesValidatedStreamingAPI`
-  passed from `go test ./worldd`. Its descriptor fixture supplied a
-  provider-wide region-ID list; the browser received only the fixed catalog
-  route and selected entry IDs.
-- On 2027-01-02, the focused `go test ./worldd` cell-index sanitizer case
-  passed. Provider-wide candidate totals, diagnostic fields, and region IDs
-  were removed while selected cells and compact collision coverage remained.
+- On 2027-01-02, full `go test ./worldd -count=1` passed from the synced build
+  tree with host network access. It covers linked-key continuity, unlinked-key
+  rejection, provider-based key replacement, and the region descriptor/cell
+  inventory sanitizers. The sandboxed run was denied libp2p netlink access;
+  the elevated rerun passed.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
