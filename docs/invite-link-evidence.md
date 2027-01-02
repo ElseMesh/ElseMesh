@@ -81,6 +81,14 @@ recommendations, while implementation guidance stays in the topic documents.
   configuration; it does not prove end-to-end forwarding. This does not
   satisfy the Modest Henry/Pi3 egress test and is separate from the pending
   invite and graphics checks.
+- At 12:34 UTC, the previously documented Modest Henry network was re-enabled
+  through the Rethink CLI on Flip7. It then reported online on both Flip7 and
+  Pi3; its advertised IPv4 default route's next hop matched Pi3's address on
+  that network, and Rethink had `allowDefault` enabled and the route installed.
+  With proxies bypassed, Flip7's observed public IPv4 matched Pi3 and differed
+  from this host. This verifies the separate network-egress requirement; it
+  does not verify invite behavior or graphics. No link was used and no display
+  was opened.
 - On 2027-01-02, a fresh credential-free Funnel check returned 200 for health
   and the signed node record, 401 for unauthenticated manifest, asset, and
   account-profile requests, and 403 for the loopback-only path diagnostic.
