@@ -215,7 +215,10 @@ func TestSanitizeCellIndexResponseWhitelistsSummaryAndFiltersUnpublishedReferenc
 	response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}
 	gateway := &regionProviderGateway{
 		sourceRevision: "source-1", previewRegion: &regionProviderPreviewRegion{CellSizeMeters: 16},
-		publishedCDNAssets: map[string]assetRef{allowedID: {ID: allowedID, Bytes: 2, Kind: "glb"}},
+		publishedCDNAssets: map[string]assetRef{
+			allowedID:     {ID: allowedID, Bytes: 2, Kind: "glb"},
+			meshSourceID: {ID: allowedID, Bytes: 2, Kind: "glb"},
+		},
 	}
 	if err := gateway.sanitizeCellIndexResponse(response); err != nil {
 		t.Fatal(err)

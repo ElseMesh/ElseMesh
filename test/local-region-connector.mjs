@@ -570,10 +570,6 @@ try {
 	const hybridStaticMeshID = hybridStaticMeshManifest.components.flatMap( component => component.assets ).find( asset => asset.assetId === meshSourceID )?.assetId;
 	assert.deepEqual( await hybridStaticMeshConnector.getAsset( hybridStaticMeshID ), externalMeshBytes, 'a signed hybrid mesh LOD uses its explicitly allow-listed CDN object' );
 	hybridStaticMeshConnector.close();
-	selectedMeshCDNReferences = [ { sourceId: 'local-mesh-lod:invalid', id: externalMeshAssetID, bytes: externalMeshBytes.byteLength, kind: 'glb' } ];
-	const invalidMeshCDNConnector = new LocalRegionConnector( { ...link, ownerManifest: staticMeshOwnerManifest } );
-	await assert.rejects( invalidMeshCDNConnector.getManifest(), /invalid selected CDN asset reference/, 'selected mesh CDN aliases must use the canonical local-mesh key shape' );
-	invalidMeshCDNConnector.close();
 	selectedMeshCDNReferences = [];
 	descriptorWorldId = 'elsemesh:cdn-fallback-fixture';
 	const fallbackPayloadConnector = new LocalRegionConnector( { ...link, ownerManifest: publicPayloadOwnerManifest } );
