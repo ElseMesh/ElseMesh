@@ -104,6 +104,11 @@ linked from two topic documents. It is not a general-purpose test log.
   expected ElseMesh CORS and one-year immutable-cache headers. The candidate
   receipt is kept separately from the active receipt; browser delivery through
   those new aliases and higher-volume performance remain unverified.
+- A read-only local check of the staged candidate receipt found all 2,374
+  referenced objects present in the static-origin store; every object's byte
+  count and SHA-256 matched the receipt. The verified set totals 2,560,512,272
+  bytes. This establishes local staging integrity only, not public-origin
+  delivery or worldd selection of the candidate aliases.
 - At 2027-01-02 11:41 UTC, Pi3 independently fetched a newly published CDN
   object through Funnel and received HTTP 200, the expected byte length,
   ElseMesh CORS, and one-year immutable caching. From Pi3, unauthenticated
