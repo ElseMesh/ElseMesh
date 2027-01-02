@@ -133,6 +133,13 @@ Funnel also returned HTTP 200. These checks verify Pi3 host-level routes only;
 they do not prove invite admission or browser transport selection. Pi3 is for
 connectivity checks, not graphics or visual-performance assessment.
 
+At 05:04 WET on 2027-01-02, Pi3 routed the public Funnel hostname over
+`wlan0`. The worldd health endpoint returned HTTP 200. A 1,008-byte immutable
+asset fetched from the Funnel's static-origin port 8443 returned HTTP 200 and
+matched its published SHA-256 and byte count. No invite credential was used.
+This verifies a small-object public CDN path from Pi3, not larger-volume
+throughput or browser delivery.
+
 At 18:28 UTC, the friend-invite service was restarted with the ZeroTier-enabled
 worldd built from commit `90f63131`; its local `/healthz` returned HTTP 200.
 The previously active unclaimed player-6 test invite was replaced with a fresh
