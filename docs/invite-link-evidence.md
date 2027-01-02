@@ -248,6 +248,12 @@ private locator. Direct `/healthz` and signed node-record requests returned
 the admission boundary from Pi3, not browser transport selection or Flip7
 rendering.
 
+The saved Flip7 test URL was also checked without printing its bearer code. It
+has the 47-byte invite in the URL fragment, no invite query parameter, both a
+private locator and public gateway, and an unexpired player-10 ticket record
+with no claim. This confirms the test link is structurally usable; it does
+not establish that a browser has opened or redeemed it.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
