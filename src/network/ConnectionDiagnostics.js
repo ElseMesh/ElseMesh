@@ -8,7 +8,7 @@ const FAILURE_REASONS = new Set( [
 	'aborted', 'DIRECT_DATA_CHANNEL_REQUIRED', 'ICE_FAILED', 'WEBRTC_UNSUPPORTED', 'PUBLIC_PATH_UNAVAILABLE', 'WORLD_PUBLIC_PATH_UNAVAILABLE',
 	'invite_auth_required', 'invite_invalid', 'INVITE_INVALID', 'visitor_identity_required', 'spawn_unavailable', 'spawn_outside_radius', 'invalid_spawn_candidates', 'presence_full', 'asset_not_selected', 'content_cache_not_authorized',
 	'asset_not_in_manifest', 'invalid_asset_range', 'asset_unavailable', 'asset_offset_out_of_range', 'world_presence_required',
-	'KTX2_WORKER_FAILED', 'KTX2_WORKER_TIMEOUT', 'KTX2_DECODE_FAILED',
+	'KTX2_WORKER_FAILED', 'KTX2_WORKER_TIMEOUT', 'KTX2_DECODE_FAILED', 'CDN_TIMEOUT',
 	'dynamic_region_provider_unavailable', 'dynamic_region_response_not_object', 'dynamic_region_response_type_invalid',
 	'dynamic_region_world_id_mismatch', 'dynamic_region_http_status_invalid', 'dynamic_region_headers_invalid',
 	'dynamic_region_body_invalid', 'dynamic_region_body_encoding_invalid',

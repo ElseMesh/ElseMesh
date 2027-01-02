@@ -75,6 +75,32 @@ try {
 	assert.equal( fetchCalls[ 0 ].url, cdnURL );
 	assert.equal( fetchCalls[ 0 ].options.cache, 'force-cache', 'immutable digest URLs use the browser HTTP cache' );
 	assert.equal( fetchCalls[ 0 ].options.credentials, 'omit', 'public shared assets are fetched without world-specific credentials' );
+	let stalledFetchAborted = false;
+	const stalledFetch = ( url, options ) => new Promise( ( resolve, reject ) => {
+		options.signal.addEventListener( 'abort', () => {
+			stalledFetchAborted = true;
+			reject( options.signal.reason || new DOMException( 'Aborted', 'AbortError' ) );
+		}, { once: true } );
+	} );
+	await assert.rejects( fetchWorldAssetFromCDN( asset, { fetchImpl: stalledFetch, idleTimeoutMs: 20 } ), error => error?.code === 'CDN_TIMEOUT', 'a CDN request with no response is bounded by the idle timeout' );
+	assert.equal( stalledFetchAborted, true, 'the timed-out CDN fetch is aborted before provider fallback' );
+	const slowFetch = async () => ( {
+		ok: true, status: 200,
+		body: new ReadableStream( {
+			start( controller ) {
+				let offset = 0;
+				const enqueue = () => {
+					const next = Math.min( offset + 5, bytes.byteLength );
+					controller.enqueue( bytes.slice( offset, next ) );
+					offset = next;
+					if ( offset === bytes.byteLength ) controller.close();
+					else setTimeout( enqueue, 10 );
+				};
+				enqueue();
+			},
+		} ),
+	} );
+	assert.deepEqual( await fetchWorldAssetFromCDN( asset, { fetchImpl: slowFetch, idleTimeoutMs: 20 } ), bytes, 'a slow but progressing CDN response is allowed to complete' );
 	const cdnConnector = new WorldConnector( { worldId: 'elsemesh:cdn-direct', nodeId: 'A'.repeat( 20 ), gateway: 'https://world.example.net' } );
 	cdnConnector.manifest = { contentDelivery: 'hybrid', assets: [ asset ] };
 	const connectorBytes = await cdnConnector.getAsset( id );

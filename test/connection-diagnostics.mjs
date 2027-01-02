@@ -52,6 +52,9 @@ assert.equal( admissionDiagnostic.reason, 'INVITE_INVALID', 'invite admission fa
 assert.equal( snapshot.events[ 1 ].reason, 'request-failed' );
 
 const heartbeatBounded = new ConnectionDiagnostics();
+const timedCDNFailure = new ConnectionDiagnostics();
+timedCDNFailure.recordTransferFailure( 'cdn', Object.assign( new Error( 'CDN request exceeded the client deadline' ), { code: 'CDN_TIMEOUT' } ) );
+assert.equal( timedCDNFailure.snapshot().events[ 0 ].reason, 'CDN_TIMEOUT', 'a stalled CDN request keeps its safe timeout category in diagnostics' );
 for ( let index = 0; index < 256; index ++ ) {
 	const heartbeatRequest = heartbeatBounded.startRequest( { requestId: `presence-${ index }`, type: 'presence.update' } );
 	assert.equal( heartbeatRequest, null, 'high-rate presence updates do not enter the bounded request history' );

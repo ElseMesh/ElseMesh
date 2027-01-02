@@ -5,6 +5,7 @@ const WORLD_ASSET_CACHE = 'elsemesh-world-assets-v1';
 const CACHE_PRIORITY_HEADER = 'X-ElseMesh-Cache-Priority';
 const CACHE_LAST_USED_HEADER = 'X-ElseMesh-Cache-Last-Used';
 const CACHE_TOUCH_INTERVAL_MS = 60 * 1000;
+const DEFAULT_CDN_FETCH_IDLE_TIMEOUT_MS = 30_000;
 const pendingDownloads = new Map();
 let cacheQueue = Promise.resolve();
 
@@ -35,15 +36,16 @@ export function isValidWorldAssetCDNURL( value, assetID ) {
 	}
 }
 
-export async function fetchWorldAssetFromCDN( asset, { fetchImpl = globalThis.fetch, signal, priorityRank = worldAssetImportanceRank( asset?.priority, 4 ), cacheBudgetBytes = worldAssetMemoryCacheBudgetBytes() } = {} ) {
+export async function fetchWorldAssetFromCDN( asset, { fetchImpl = globalThis.fetch, signal, priorityRank = worldAssetImportanceRank( asset?.priority, 4 ), cacheBudgetBytes = worldAssetMemoryCacheBudgetBytes(), idleTimeoutMs = DEFAULT_CDN_FETCH_IDLE_TIMEOUT_MS } = {} ) {
 	if ( ! asset?.cdnURL || typeof fetchImpl !== 'function' || ! isValidWorldAssetCDNURL( asset.cdnURL, asset.id ) ) throw new Error( 'World asset CDN reference is invalid or unavailable' );
 	if ( ! Number.isSafeInteger( priorityRank ) || priorityRank < 0 || priorityRank > 4 ) throw new RangeError( 'World asset CDN cache priority is invalid' );
 	if ( ! Number.isSafeInteger( cacheBudgetBytes ) || cacheBudgetBytes < 0 ) throw new RangeError( 'World asset CDN cache budget is invalid' );
+	if ( ! Number.isSafeInteger( idleTimeoutMs ) || idleTimeoutMs < 100 || idleTimeoutMs > 600_000 ) throw new RangeError( 'World asset CDN idle timeout must be between 100 and 600000 ms' );
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	let pending = pendingDownloads.get( asset.cdnURL );
 	if ( ! pending || pending.controller.signal.aborted ) {
 		pending = { controller: new AbortController(), waiters: 0, settled: false };
-		pending.promise = loadVerifiedAsset( asset, fetchImpl, pending.controller.signal ).then( bytes => {
+		pending.promise = loadVerifiedAsset( asset, fetchImpl, pending.controller.signal, idleTimeoutMs ).then( bytes => {
 			pending.settled = true;
 			return bytes;
 		}, error => { pending.settled = true; throw error; } ).finally( () => {
@@ -62,7 +64,7 @@ export async function fetchWorldAssetFromCDN( asset, { fetchImpl = globalThis.fe
 	return bytes;
 }
 
-async function loadVerifiedAsset( asset, fetchImpl, signal ) {
+async function loadVerifiedAsset( asset, fetchImpl, signal, idleTimeoutMs ) {
 	if ( signal.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	const cacheAPI = globalThis.caches;
 	let cache = null;
@@ -88,11 +90,77 @@ async function loadVerifiedAsset( asset, fetchImpl, signal ) {
 		}
 	}
 	if ( signal.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
-	const response = await fetchImpl( asset.cdnURL, {
-		method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'force-cache', signal,
-	} );
-	if ( ! response.ok || response.status !== 200 ) throw new Error( `World asset CDN returned HTTP ${response.status}` );
-	return verifyAssetBytes( asset, new Uint8Array( await response.arrayBuffer() ) );
+	const timedFetch = createTimedFetchSignal( signal, idleTimeoutMs );
+	try {
+		const response = await fetchImpl( asset.cdnURL, {
+			method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'force-cache', signal: timedFetch.signal,
+		} );
+		timedFetch.noteProgress();
+		if ( ! response.ok || response.status !== 200 ) throw new Error( `World asset CDN returned HTTP ${response.status}` );
+		const bytes = await readAssetResponseBody( response, asset.bytes, timedFetch );
+		timedFetch.dispose();
+		return await verifyAssetBytes( asset, bytes );
+	} catch ( error ) {
+		if ( timedFetch.didTimeout() ) {
+			const timeoutError = new Error( `World asset CDN made no progress for ${idleTimeoutMs} ms` );
+			timeoutError.code = 'CDN_TIMEOUT';
+			throw timeoutError;
+		}
+		throw error;
+	} finally {
+		timedFetch.dispose();
+	}
+}
+
+function createTimedFetchSignal( parentSignal, timeoutMs ) {
+	const controller = new AbortController();
+	let didTimeout = false;
+	const abortFromParent = () => controller.abort( parentSignal.reason || new DOMException( 'Aborted', 'AbortError' ) );
+	if ( parentSignal?.aborted ) abortFromParent();
+	else parentSignal?.addEventListener( 'abort', abortFromParent, { once: true } );
+	let timer;
+	const noteProgress = () => {
+		clearTimeout( timer );
+		timer = setTimeout( () => {
+			didTimeout = true;
+			controller.abort();
+		}, timeoutMs );
+	};
+	noteProgress();
+	return {
+		signal: controller.signal,
+		didTimeout: () => didTimeout,
+		noteProgress,
+		dispose: () => {
+			clearTimeout( timer );
+			parentSignal?.removeEventListener( 'abort', abortFromParent );
+		},
+	};
+}
+
+async function readAssetResponseBody( response, expectedBytes, timedFetch ) {
+	const reader = response.body?.getReader?.();
+	if ( ! reader ) return new Uint8Array( await response.arrayBuffer() );
+	const bytes = new Uint8Array( expectedBytes );
+	let offset = 0;
+	try {
+		while ( true ) {
+			const { done, value } = await reader.read();
+			if ( done ) break;
+			if ( ! value?.byteLength ) continue;
+			if ( value.byteLength > bytes.byteLength - offset ) {
+				await reader.cancel();
+				throw new Error( 'World asset CDN response has an unexpected size' );
+			}
+			bytes.set( value, offset );
+			offset += value.byteLength;
+			timedFetch.noteProgress();
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	if ( offset !== expectedBytes ) throw new Error( 'World asset CDN response has an unexpected size' );
+	return bytes;
 }
 
 function withCacheLock( operation ) {
