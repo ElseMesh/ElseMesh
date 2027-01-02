@@ -145,6 +145,12 @@ delivery for selected payloads through this operator-hosted origin; it does
 not establish edge-CDN performance or Funnel capacity at larger traffic
 volumes.
 
+On 2027-01-02, the Flip7 Rethink CLI reported the ElseMesh ZeroTier VPN active
+and allowed both Termux and Chrome. A Termux HTTP request to the invite's
+direct ZeroTier node-record endpoint returned HTTP 200. This proves device
+route reachability only; browser local-network permission, invite admission,
+and rendered gameplay still need the user-facing Flip7 check.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
