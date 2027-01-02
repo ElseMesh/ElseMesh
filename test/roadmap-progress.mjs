@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve( dirname( fileURLToPath( import.meta.url ) ), '..' );
 const markdownFiles = [];
+const rootRoadmapSummaries = [ join( root, 'TODO' ) ];
 
 for ( const name of await readdir( root ) ) {
 	if ( /^GOAL.*\.md$/i.test( name ) ) markdownFiles.push( join( root, name ) );
@@ -22,6 +23,16 @@ await collectMarkdown( join( root, 'docs' ) );
 
 const violations = [];
 let todoCount = 0;
+for ( const path of rootRoadmapSummaries ) {
+	const lines = ( await readFile( path, 'utf8' ) ).split( /\r?\n/ );
+	for ( let index = 0; index < lines.length; index ++ ) {
+		const line = lines[ index ];
+		if ( ! /^\s*\*\*/.test( line ) ) continue;
+		todoCount ++;
+		const match = line.match( /\b(100|[1-9]?\d)%\s+done\b/i );
+		if ( ! match ) violations.push( `${ path.slice( root.length + 1 )}:${ index + 1 }` );
+	}
+}
 for ( const path of markdownFiles ) {
 	const lines = ( await readFile( path, 'utf8' ) ).split( /\r?\n/ );
 	for ( let index = 0; index < lines.length; index ++ ) {
