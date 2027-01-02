@@ -816,6 +816,9 @@ func (gateway *regionProviderGateway) validateProviderResponse(response *http.Re
 			delete(previewRegion, key)
 		}
 	}
+	// The public descriptor needs a catalog route, never an upstream catalog
+	// value that could contain every provider region ID.
+	publicDescriptor["regions"] = json.RawMessage(`"/v1/regions"`)
 	previewRegionJSON, err := json.Marshal(previewRegion)
 	if err != nil {
 		return err

@@ -691,6 +691,7 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 			descriptorJSON, _ := json.Marshal(descriptor)
 			var publicFields map[string]json.RawMessage
 			_ = json.Unmarshal(descriptorJSON, &publicFields)
+			publicFields["regions"] = json.RawMessage(`["region-beta","region-gamma"]`)
 			publicFields["hostIdentity"] = json.RawMessage(`{"node":"private"}`)
 			publicFields["limitations"] = json.RawMessage(`["operator-only detail"]`)
 			publicFields["mapGraph"] = json.RawMessage(`"/v1/map-graph"`)
@@ -769,6 +770,15 @@ func TestRegionProviderGatewayProxiesValidatedStreamingAPI(t *testing.T) {
 		}
 		if got := descriptor.EntrySelection.PreviewRegion.RegionIDs; len(got) != 1 || got[0] != "region-beta" {
 			t.Fatalf("browser-visible entry region IDs = %v, want [region-beta]", got)
+		}
+		var publicRoute struct {
+			Regions string `json:"regions"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &publicRoute); err != nil || publicRoute.Regions != "/v1/regions" {
+			t.Fatalf("browser-visible region catalog route = %q, err=%v", publicRoute.Regions, err)
+		}
+		if strings.Contains(response.Body.String(), "region-gamma") {
+			t.Fatalf("descriptor exposed an unselected provider region ID: %s", response.Body.String())
 		}
 		for _, hidden := range []string{"regionScope", "spatialSelection", "hostIdentity", "limitations", "mapGraph", "candidateCount", "visualComponentPathExclusionsByMap", "rootMapPath"} {
 			if strings.Contains(response.Body.String(), hidden) {
