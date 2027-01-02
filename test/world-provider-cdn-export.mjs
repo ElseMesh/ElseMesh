@@ -12,6 +12,8 @@ try {
 	const inventoryFile = path.join( directory, 'generated-assets.json' );
 	const payload = Buffer.from( 'selected provider payload' );
 	const digest = createHash( 'sha256' ).update( payload ).digest( 'hex' );
+	const meshPayload = Buffer.from( 'selected local mesh LOD payload' );
+	const meshDigest = createHash( 'sha256' ).update( meshPayload ).digest( 'hex' );
 	const meshAssetID = localMeshLODAssetID( '/Game/Selected Mesh', '', 0 );
 	const worldId = 'elsemesh:0123456789abcdef';
 	const sourceRevision = 'source-revision-test';
@@ -22,7 +24,8 @@ try {
 	const progress = [];
 	const provider = async ( url, init = {} ) => {
 		const parsed = new URL( url );
-		requests.push( { url: parsed, method: init.method || 'GET' } );
+		const requestHeaders = new Headers( init.headers );
+		requests.push( { url: parsed, method: init.method || 'GET', range: requestHeaders.get( 'Range' ) } );
 		const headers = new Headers( {
 			'X-ElseMesh-World-ID': worldId,
 			'X-ElseMesh-Source-Revision': sourceRevision,
@@ -53,13 +56,16 @@ try {
 			return new Response( JSON.stringify( { sourceRevision, cellSizeMeters: 16, cells } ), { headers } );
 		}
 		if ( parsed.pathname === `/v1/regions/${regionID}/leases` && init.method === 'POST' ) return new Response( JSON.stringify( { leaseId: '0123456789abcdef' } ), { headers } );
-		if ( parsed.pathname === `/v1/regions/${regionID}` && init.method === 'HEAD' ) {
+		if ( parsed.pathname === `/v1/regions/${regionID}` && requestHeaders.get( 'Range' ) === 'bytes=0-0' ) {
+			const lodBytes = parsed.searchParams.has( 'mesh' ) ? meshPayload : payload;
+			const lodDigest = parsed.searchParams.has( 'mesh' ) ? meshDigest : digest;
 			const meshHeaders = new Headers( headers );
-			meshHeaders.set( 'Content-Length', String( payload.length ) );
-			meshHeaders.set( 'ETag', `"sha256-${digest}"` );
-			return new Response( null, { headers: meshHeaders } );
+			meshHeaders.set( 'Content-Length', '1' );
+			meshHeaders.set( 'Content-Range', `bytes 0-0/${lodBytes.length}` );
+			meshHeaders.set( 'ETag', `"sha256-${lodDigest}"` );
+			return new Response( lodBytes.subarray( 0, 1 ), { status: 206, headers: meshHeaders } );
 		}
-		if ( parsed.pathname === `/v1/regions/${regionID}` ) return new Response( payload, { headers } );
+		if ( parsed.pathname === `/v1/regions/${regionID}` ) return new Response( parsed.searchParams.has( 'mesh' ) ? meshPayload : payload, { headers } );
 		if ( parsed.pathname === '/v1/leases/0123456789abcdef/release' ) return new Response( null, { status: 204, headers } );
 		return new Response( 'missing mock route', { status: 404, headers } );
 	};
@@ -69,23 +75,29 @@ try {
 	} );
 	assert.deepEqual( inventory, {
 		protocol: 'elsemesh.generated-assets/1', worldId, sourceRevision, cacheRevision,
-		assets: [ { id: `sha256:${digest}`, bytes: payload.length, kind: 'glb', sourceIds: [ meshAssetID ] } ],
+		assets: [
+			{ id: `sha256:${digest}`, bytes: payload.length, kind: 'glb' },
+			{ id: `sha256:${meshDigest}`, bytes: meshPayload.length, kind: 'glb', sourceIds: [ meshAssetID ] },
+		].sort( ( left, right ) => left.id.localeCompare( right.id ) ),
 	} );
 	assert.deepEqual( await readFile( path.join( assetsDirectory, digest ) ), payload );
+	assert.deepEqual( await readFile( path.join( assetsDirectory, meshDigest ) ), meshPayload );
 	assert.deepEqual( JSON.parse( await readFile( inventoryFile, 'utf8' ) ), inventory );
 	assert.ok( requests.some( request => request.url.searchParams.get( 'payloadAssets' ) === '1' ) );
 	assert.deepEqual( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' ).map( request => request.url.searchParams.get( 'offset' ) ), [ '0', '64', '128', '192', '256', '320', '384', '448', '512' ], 'the exporter pages cell indexes in small bounded batches without exposing a total count' );
 	assert.equal( requests.filter( request => request.url.searchParams.get( 'indexOnly' ) === '1' )[ 0 ].url.searchParams.get( 'limit' ), '64', 'index pages stay small so providers can answer quickly' );
 	assert.deepEqual( progress.find( event => event.phase === 'selection' ), { phase: 'selection', selectedRegions: 1, catalogRegions: 1 } );
 	assert.deepEqual( progress.find( event => event.phase === 'region-indexed' ), { phase: 'region-indexed', regionNumber: 1, regionCount: 1, cells: 513, pages: 9 } );
-	assert.deepEqual( progress.filter( event => event.phase === 'region-assets' ).at( -1 ), { phase: 'region-assets', regionNumber: 1, regionCount: 1, cells: 513, totalCells: 513, assets: 1 } );
+	assert.deepEqual( progress.filter( event => event.phase === 'region-assets' ).at( -1 ), { phase: 'region-assets', regionNumber: 1, regionCount: 1, cells: 513, totalCells: 513, assets: 2 } );
+	assert.ok( requests.some( request => request.range === 'bytes=0-0' ), 'mesh LOD discovery reads one byte to obtain the provider ETag and total length' );
+	assert.ok( requests.some( request => request.range === null && request.url.searchParams.has( 'mesh' ) ), 'a new mesh LOD is downloaded and verified after the range probe' );
 	assert.ok( requests.some( request => request.method === 'POST' && request.url.pathname.endsWith( '/release' ) ) );
 	const resumeRequestStart = requests.length;
 	const resumedInventory = await exportGeneratedWorldAssets( {
 		provider: 'http://127.0.0.1:41234/', assetsDirectory, inventoryFile, fetchImpl: provider,
 	} );
 	assert.deepEqual( resumedInventory, inventory, 'an interrupted export can rebuild its inventory from previously verified digest files' );
-	assert.equal( requests.slice( resumeRequestStart ).some( request => request.method === 'GET' && request.url.pathname === `/v1/regions/${regionID}` ), false, 'resume does not redownload already verified payload or mesh LOD bytes' );
+	assert.equal( requests.slice( resumeRequestStart ).some( request => request.method === 'GET' && request.url.pathname === `/v1/regions/${regionID}` && request.range === null ), false, 'resume does not redownload already verified payload or mesh LOD bytes' );
 	await writeFile( path.join( assetsDirectory, digest ), 'incomplete interrupted payload' );
 	const repairRequestStart = requests.length;
 	await exportGeneratedWorldAssets( {

@@ -211,15 +211,28 @@ async function fetchLocalMeshLODAsset( fetchImpl, providerURL, assetsDirectory, 
 		assetURL.searchParams.set( 'mesh', componentPath );
 		assetURL.searchParams.set( 'lod', String( lodIndex ) );
 		assetURL.searchParams.set( 'lease', lease.leaseId );
-		let head;
-		try { head = await fetchImpl( assetURL, { method: 'HEAD', signal: AbortSignal.timeout( requestTimeoutMs ) } ); }
-		catch ( error ) { throw providerRequestError( `Provider mesh LOD ${assetURL.pathname} HEAD`, error, requestTimeoutMs ); }
-		if ( ! head.ok || head.headers.get( 'X-ElseMesh-World-ID' ) !== revisions.worldId
-			|| head.headers.get( 'X-ElseMesh-Source-Revision' ) !== revisions.sourceRevision
-			|| head.headers.get( 'X-ElseMesh-Cache-Revision' ) !== revisions.cacheRevision ) throw new Error( 'Provider mesh LOD response changed its pinned world or cache revision' );
-		const bytes = Number( head.headers.get( 'Content-Length' ) );
-		const match = /^"sha256-([0-9a-f]{64})"$/.exec( head.headers.get( 'ETag' ) || '' );
-		if ( ! Number.isSafeInteger( bytes ) || bytes < 1 || bytes > MAX_ASSET_BYTES || ! match ) throw new Error( 'Provider returned an invalid content hash or size for a local mesh LOD' );
+		let probe;
+		try { probe = await fetchImpl( assetURL, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout( requestTimeoutMs ) } ); }
+		catch ( error ) { throw providerRequestError( `Provider mesh LOD ${assetURL.pathname} range probe`, error, requestTimeoutMs ); }
+		if ( probe.status !== 206 ) {
+			await probe.body?.cancel();
+			throw new Error( `Provider mesh LOD range probe returned HTTP ${probe.status}; expected 206` );
+		}
+		if ( probe.headers.get( 'X-ElseMesh-World-ID' ) !== revisions.worldId
+			|| probe.headers.get( 'X-ElseMesh-Source-Revision' ) !== revisions.sourceRevision
+			|| probe.headers.get( 'X-ElseMesh-Cache-Revision' ) !== revisions.cacheRevision ) {
+			await probe.body?.cancel();
+			throw new Error( 'Provider mesh LOD range probe changed its pinned world or cache revision' );
+		}
+		const contentRange = /^bytes 0-0\/([1-9][0-9]*)$/.exec( probe.headers.get( 'Content-Range' ) || '' );
+		const bytes = Number( contentRange?.[ 1 ] );
+		const match = /^"sha256-([0-9a-f]{64})"$/.exec( probe.headers.get( 'ETag' ) || '' );
+		if ( ! contentRange || ! Number.isSafeInteger( bytes ) || bytes > MAX_ASSET_BYTES || ! match ) {
+			await probe.body?.cancel();
+			throw new Error( 'Provider returned an invalid content hash or size for a local mesh LOD' );
+		}
+		const probeBytes = await readLimitedResponse( probe, 1, 'Provider mesh LOD range probe returned more than one byte' );
+		if ( probeBytes.length !== 1 ) throw new Error( 'Provider mesh LOD range probe did not return exactly one byte' );
 		const id = `sha256:${match[ 1 ]}`;
 		if ( await hasVerifiedDigestFile( assetsDirectory, id, bytes ) ) return { id, bytes, kind: 'glb', sourceID };
 		const payload = await fetchAsset( fetchImpl, assetURL, revisions, requestTimeoutMs );
