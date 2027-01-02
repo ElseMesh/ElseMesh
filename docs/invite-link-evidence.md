@@ -42,6 +42,9 @@ The following focused project checks passed on 2027-01-01:
   passed from `go test ./worldd`. Its descriptor fixture supplied a
   provider-wide region-ID list; the browser received only the fixed catalog
   route and selected entry IDs.
+- On 2027-01-02, the focused `go test ./worldd` cell-index sanitizer case
+  passed. Provider-wide candidate totals, diagnostic fields, and region IDs
+  were removed while selected cells and compact collision coverage remained.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
