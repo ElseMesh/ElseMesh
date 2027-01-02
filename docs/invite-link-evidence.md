@@ -37,7 +37,9 @@ The following focused project checks passed on 2027-01-01:
 - On 2027-01-02, full `go test ./worldd -count=1` passed from the synced build
   tree with host network access. It covers linked-key continuity, unlinked-key
   rejection, provider-based key replacement, and the region descriptor/cell
-  inventory sanitizers. The sandboxed run was denied libp2p netlink access;
+  inventory sanitizers. It also verifies region descriptor metadata requires
+  a valid content capability and rejects missing or invalid capabilities
+  before proxying upstream. The sandboxed run was denied libp2p netlink access;
   the elevated rerun passed.
 - On 2027-01-02, `node test/local-region-connector.mjs`,
   `node test/local-region-startup-cells.mjs`, and
