@@ -7,6 +7,18 @@ runtime evidence; design documents link to specific checks where the result
 informs a recommendation. Test procedures and long-lived behavior belong in
 their topic documents, not in this log.
 
+## How this record is used
+
+| Record | Used by | Purpose |
+| --- | --- | --- |
+| Current verification snapshot and open gates | [`GOAL-invite-link.md`](../GOAL-invite-link.md) | Supports completion percentages and shows which live checks are still outstanding. |
+| GitHub release-asset CORS check | [`world-authoring.md`](world-authoring.md) and [`world-network-design.md`](world-network-design.md) | Supports the recommendation not to use that browser fetch path without a verified CORS response. |
+| Dated diagnostic and regression observations | Maintainers working on the linked topic docs | Preserve what the symptom or test actually established, including limits, without treating old runtime state as current. |
+
+This is not generated telemetry and no build step consumes it. Its value is
+traceability: it records the evidence behind goal status and specific
+recommendations, while implementation guidance stays in the topic documents.
+
 ## Current verification snapshot — 2027-01-02
 
 ### Automated verification
