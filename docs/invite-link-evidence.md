@@ -84,6 +84,12 @@ recommendations, while implementation guidance stays in the topic documents.
   expected ElseMesh CORS and one-year immutable-cache headers. The candidate
   receipt is kept separately from the active receipt; browser delivery through
   those new aliases and higher-volume performance remain unverified.
+- At 2027-01-02 11:41 UTC, Pi3 independently fetched a newly published CDN
+  object through Funnel and received HTTP 200, the expected byte length,
+  ElseMesh CORS, and one-year immutable caching. From Pi3, unauthenticated
+  manifest and asset requests still returned 401. This verifies public-origin
+  reachability and the intended public-asset/admission boundary, not browser
+  use of the candidate aliases.
 - A fresh player-9 test ticket with a 24-hour expiry was issued on 2027-01-02
   with both the direct ZeroTier locator and public Funnel route. Its bearer URL
   was delivered to the user and is intentionally not stored in the repository.

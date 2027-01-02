@@ -966,3 +966,18 @@ public UDP reachability remain unverified. No invite or account credentials
 were sent, and no secret files were read. A list-only UPnP query found no
 Internet Gateway Device, so this host could not inspect any router port
 forwardings; manually configured router/NAT rules remain unknown.
+
+## Cross-network asset and admission recheck (2027-01-02 11:41 UTC)
+
+From Pi3, with proxies bypassed, `/healthz` returned 200 while
+`/api/world/manifest` and a valid `/api/assets/<sha256>` request without a
+content capability returned 401. A newly published immutable asset fetched
+through the public Funnel on port 8443 returned 200 and its declared byte
+length, with `Access-Control-Allow-Origin: https://elsemesh.org` and
+`Cache-Control: public, max-age=31536000, immutable`. Its SHA-256 was also
+verified locally against the candidate publication receipt. This confirms
+independent public-origin reachability and the intended public-asset versus
+admission boundary for the sampled paths. The active `worldd` receipt was not
+changed, so this does not verify browser delivery through the candidate mesh
+LOD aliases. It is not an exhaustive route or load test and does not resolve
+upstream ZeroTier UDP/NAT reachability.
