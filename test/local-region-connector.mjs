@@ -107,6 +107,7 @@ const sharedCDNFetches = [];
 let sharedCDNUnavailable = false;
 const externalMeshBytes = makeExternalTextureGlb( externalTextureAssetID );
 const externalMeshHash = Buffer.from( await crypto.subtle.digest( 'SHA-256', externalMeshBytes ) ).toString( 'hex' );
+const externalMeshDigestID = `sha256:${externalMeshHash}`;
 let serveExternalMesh = false;
 const externalTextureRangeRequests = [];
 const externalTextureRangeHeaders = [];
@@ -546,7 +547,7 @@ try {
 	assert.equal( payloadFetchOrder.length, providerPayloadsBeforeHybrid + 1, 'hybrid provider-only payload uses the authorized provider path' );
 	hybridPayloadConnector.close();
 	const meshSourceID = localMeshLODAssetID( staticVisualInstance.staticMeshPath, staticVisualInstance.materialOverrideKey, 0 );
-	selectedMeshCDNReferences = [ { sourceId: meshSourceID, id: externalMeshAssetID, bytes: externalMeshBytes.byteLength, kind: 'glb' } ];
+	selectedMeshCDNReferences = [ { sourceId: meshSourceID, id: externalMeshDigestID, bytes: externalMeshBytes.byteLength, kind: 'glb' } ];
 	descriptorWorldId = 'elsemesh:cdn-static-mesh-fixture';
 	const staticMeshOwnerManifest = { contentDelivery: 'public', cdnBaseURL: 'https://assets.example.net/generated' };
 	const staticMeshCDNConnector = new LocalRegionConnector( { ...link, ownerManifest: staticMeshOwnerManifest } );
@@ -562,7 +563,7 @@ try {
 	assert.equal( requestedRegionMeshLodQuery, staticMeshProviderRequestsBefore, 'a successful selected-mesh CDN fetch avoids provider mesh bytes' );
 	staticMeshCDNConnector.close();
 	descriptorWorldId = 'elsemesh:cdn-hybrid-static-mesh-fixture';
-	const hybridStaticMeshOwnerManifest = { contentDelivery: 'hybrid', assets: [ { id: externalMeshAssetID, bytes: externalMeshBytes.byteLength, kind: 'glb', cdnURL: `https://assets.example.net/sha256/${externalMeshHash}` } ] };
+	const hybridStaticMeshOwnerManifest = { contentDelivery: 'hybrid', assets: [ { id: externalMeshDigestID, bytes: externalMeshBytes.byteLength, kind: 'glb', cdnURL: `https://assets.example.net/sha256/${externalMeshHash}` } ] };
 	const hybridStaticMeshConnector = new LocalRegionConnector( { ...link, ownerManifest: hybridStaticMeshOwnerManifest } );
 	const hybridStaticMeshManifest = await hybridStaticMeshConnector.getManifest();
 	hybridStaticMeshConnector.presenceEnabled = true;
