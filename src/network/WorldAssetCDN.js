@@ -40,7 +40,7 @@ export async function fetchWorldAssetFromCDN( asset, { fetchImpl = globalThis.fe
 	if ( ! asset?.cdnURL || typeof fetchImpl !== 'function' || ! isValidWorldAssetCDNURL( asset.cdnURL, asset.id ) ) throw new Error( 'World asset CDN reference is invalid or unavailable' );
 	if ( ! Number.isSafeInteger( priorityRank ) || priorityRank < 0 || priorityRank > 4 ) throw new RangeError( 'World asset CDN cache priority is invalid' );
 	if ( ! Number.isSafeInteger( cacheBudgetBytes ) || cacheBudgetBytes < 0 ) throw new RangeError( 'World asset CDN cache budget is invalid' );
-	if ( ! Number.isSafeInteger( idleTimeoutMs ) || idleTimeoutMs < 100 || idleTimeoutMs > 600_000 ) throw new RangeError( 'World asset CDN idle timeout must be between 100 and 600000 ms' );
+	if ( ! Number.isSafeInteger( idleTimeoutMs ) || idleTimeoutMs < 1 || idleTimeoutMs > 600_000 ) throw new RangeError( 'World asset CDN idle timeout must be between 1 and 600000 ms' );
 	if ( signal?.aborted ) throw signal.reason || new DOMException( 'Aborted', 'AbortError' );
 	let pending = pendingDownloads.get( asset.cdnURL );
 	if ( ! pending || pending.controller.signal.aborted ) {
