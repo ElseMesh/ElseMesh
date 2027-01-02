@@ -7,11 +7,11 @@ log and it does not make old runtime state current. Durable design and security
 conclusions live in their topic documents; selected history explaining a
 regression or design decision remains below.
 
-## Current verification snapshot — 2027-01-01
+## Current verification snapshot — 2027-01-02
 
 ### Automated checks
 
-The following focused source-tree checks passed on 2027-01-01:
+The following focused project checks passed on 2027-01-01:
 
 - `node test/connection-help.mjs` and `node test/world-launcher.mjs`: shared
   ZeroTier onboarding is tied to relevant route failures; retry and same-entry
@@ -51,6 +51,11 @@ The following focused source-tree checks passed on 2027-01-01:
 
 These are focused local checks. They do not prove a live browser invite,
 rendered scene, portal crossing, or CDN first-visit download.
+
+On 2027-01-02, `node test/world-cdn-static-origin.mjs` passed after fixing the
+static origin's explicit-port option parsing. It verifies the default and
+explicit ports, rejects duplicate options, and checks digest-only serving,
+CORS, immutable-cache headers, and hash verification.
 
 ### Host connectivity
 
@@ -126,6 +131,20 @@ fallback presence admission calling the player before construction. The
 temporary invite was revoked. This verifies a headless public-route path, not
 Flip7 graphics, direct ZeroTier, or CDN delivery.
 
+At 00:32 UTC on 2027-01-02, a fresh headless Chromium profile entered through
+the public gateway with a temporary invite and loaded the selected entry area
+from the Tailscale Funnel static origin on HTTPS port 8443. The host route to
+the invite's private ZeroTier address used its ordinary Wi-Fi gateway, so this
+run exercised the public path. Chromium received 8 of 8 selected immutable
+payloads from the static origin (HTTP 200, 16,295 encoded bytes, zero failed
+CDN requests), reached `Ready` at 100% in 31 seconds, and raised no runtime
+exception. Each requested hash was present in the owner-published inventory.
+The live worldd loaded the complete published inventory at the pinned provider
+revision. The temporary test invites were cleaned up. This proves first-visit
+delivery for selected payloads through this operator-hosted origin; it does
+not establish edge-CDN performance or Funnel capacity at larger traffic
+volumes.
+
 ### Still unverified
 
 - Flip7 browser admission over the direct ElseMesh ZeroTier route and complete
@@ -133,8 +152,8 @@ Flip7 graphics, direct ZeroTier, or CDN delivery.
 - A fresh Flip7 connection report paired with worldd request traces to locate
   the reported loading stall.
 - Live Google, Facebook, and Telegram sign-in and identity-bound invite flows.
-- A cold first-visit download from a suitable operator-managed static host,
-  CDN, or peer-delivery path across independent networks.
+- Large cold downloads and higher-volume delivery across independent networks,
+  including the effect of Tailscale Funnel's non-configurable bandwidth limits.
 - Flip7's Modest Henry default-route and public-egress check, separately from
   the direct ElseMesh visual test.
 
