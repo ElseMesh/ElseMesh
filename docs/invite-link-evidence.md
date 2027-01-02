@@ -76,6 +76,14 @@ recommendations, while implementation guidance stays in the topic documents.
   unrelated Origin. From Pi3, the signed private gateway route selected a
   ZeroTier interface; health returned 200 and unauthenticated manifest access
   returned 401. These are route and admission checks, not browser invite use.
+- On 2027-01-02, an owner-selected region export completed against the live
+  loopback provider. The staged publication matched the active signed
+  manifest, provider revisions, and CDN base, and retained every previously
+  published object. A newly added mesh LOD object fetched through the public
+  Tailscale origin passed byte-length and SHA-256 checks and returned the
+  expected ElseMesh CORS and one-year immutable-cache headers. The candidate
+  receipt is kept separately from the active receipt; browser delivery through
+  those new aliases and higher-volume performance remain unverified.
 - A fresh player-9 test ticket with a 24-hour expiry was issued on 2027-01-02
   with both the direct ZeroTier locator and public Funnel route. Its bearer URL
   was delivered to the user and is intentionally not stored in the repository.
