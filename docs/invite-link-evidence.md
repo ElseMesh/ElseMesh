@@ -34,6 +34,10 @@ The following focused project checks passed on 2027-01-01:
   wrong-owner private-route case: the signed but mismatched endpoint receives
   no WebSocket admission, and the bearer ticket goes only to the independently
   verified public fallback. This does not replace a live cross-network check.
+- On 2027-01-02, focused `go test ./worldd` cases passed for linked-key
+  continuity, rejection of an unlinked key, provider-based browser-key
+  replacement, and linking an additional verified identity. These exercise
+  worldd's state rules, not a live browser/provider round trip.
 - `node test/world-portals.mjs`, `node test/world-view-cells.mjs`, and
   `node test/world-streaming-incremental-components.mjs`: portal transform,
   view-cell selection, and collision/nearby component priority.
