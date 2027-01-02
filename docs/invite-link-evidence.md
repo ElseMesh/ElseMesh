@@ -209,6 +209,12 @@ referenced lazy-loaded chunk also returned HTTP 200 and contained the
 30-second idle timeout and `CDN_TIMEOUT` failure code. This verifies deployed
 client code, not a real-device timeout followed by provider fallback.
 
+A read-only request to the live `/api/provider-config` endpoint returned HTTP
+200 for the configured ElseMesh Origin and advertised Google, Facebook, and
+Telegram client IDs. The response contained no secret- or token-named fields.
+This verifies public provider configuration only; it does not verify a real
+provider sign-in or identity-bound invite.
+
 A later public-path concurrency check from Pi3 resolved the Funnel hostname to
 `176.58.90.63` and selected `wlan0` via `192.168.0.1`, not ZeroTier. Six
 simultaneous requests for the same 704,756-byte digest object all returned
