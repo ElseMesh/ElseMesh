@@ -337,6 +337,27 @@ distinguish an ElseMesh flow rule from another gateway-bridge issue. The
 production worldd and its 42902 UDP allow-set entry remained unchanged, and
 the production invite remains unclaimed.
 
+On 2027-01-02, a fresh headless Chromium profile opened a temporary one-hour
+invite on the worldd host. With browser Local Network Access denied, it skipped
+the embedded private locator and connected through the public invite gateway
+using WebRTC. The client reached `Ready` in about 41 seconds, reporting
+7,427,841 payload bytes from worldd, 42,444 bytes from the operator-hosted CDN,
+and zero asset-transfer failures. A first run stayed at `entry-selection`
+because the new browser had no saved avatar choice; after the test selected the
+first world-authored option, startup completed. This verifies a same-host
+public-gateway browser load, not an independent-network or Flip7 browser path.
+The temporary player-11 invite was revoked and the isolated profile removed.
+
+Flip7 was confirmed connected to the shared ElseMesh ZeroTier network with an
+address in `172.22.0.0/16`; a bounded TCP handshake from Flip7 to the world's
+direct P2P port succeeded. This proves host-level port reachability, not that
+Chrome can use the private address. For the visual gate, scrcpy created virtual
+display 20 and launched Chrome there, but Android reported the virtual display
+OFF and its virtual-only capture was black. No wake or physical-display action
+was used. The host client exited while its Android-side scrcpy server remained
+alive; that exact session-owned server was then stopped and Android removed the
+virtual display. Browser admission and rendering on Flip7 remain unverified.
+
 ### Still unverified
 
 - On 2027-01-02, an invite VIEW intent was sent to Flip7's isolated Android
