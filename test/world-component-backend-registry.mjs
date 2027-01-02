@@ -53,7 +53,7 @@ assert.match( fallbackSource, /async _loadIsland\( progress \)[\s\S]*?const WORL
 assert.doesNotMatch( entrySource, /from ['"]virtual:elsemesh-default-world['"]/, 'the application entry point does not eagerly import the built-in world' );
 assert.match( entrySource, /loadDefaultWorldPackage: async \(\) => \( await import\( 'virtual:elsemesh-default-world' \) \)\.defaultWorldPackage/, 'the entry point provides a lazy default-world loader' );
 assert.match( entrySource, /import \{ loadWorldProviders \} from 'virtual:elsemesh-world-providers'/, 'the entry point imports the manifest-selected world runtime provider loader' );
-assert.match( entrySource, /loadWorldProviders,\n\}/, 'the entry point passes the shared provider loader to App' );
+assert.match( entrySource, /loadWorldProviders,\n\s*accountClient,/, 'the entry point passes the shared provider loader to App' );
 assert.match( appSource, /if \( ! worldLink && ! this\.worldPackage \) \{[\s\S]*?this\.worldPackage = await this\.loadDefaultWorldPackage\(\)/, 'App requests the built-in world only for a launch without a world link' );
 assert.match( appSource, /if \( ! worldLink \) await loadWorldPackageProviders\( this\.worldPackage, this\.loadWorldProviders \)/, 'built-in package providers use the shared provider loader' );
 assert.match( appSource, /new WorldConnector\( \{ \.\.\.worldLink, loadWorldProviders: this\.loadWorldProviders \} \)/, 'App passes the generic provider loader into world verification' );
