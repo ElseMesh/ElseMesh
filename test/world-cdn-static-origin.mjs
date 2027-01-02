@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createWorldCDNAssetServer } from '../tools/serve-world-cdn-assets.mjs';
+import { createWorldCDNAssetServer, parseWorldCDNAssetServerOptions } from '../tools/serve-world-cdn-assets.mjs';
 import { verifyWorldCDNOrigin } from '../tools/verify-world-cdn-assets.mjs';
+
+assert.equal( parseWorldCDNAssetServerOptions( [ '--root', '/var/tmp/assets', '--origin', 'https://elsemesh.org' ] ).port, 45467 );
+assert.equal( parseWorldCDNAssetServerOptions( [ '--root', '/var/tmp/assets', '--origin', 'https://elsemesh.org', '--port', '45468' ] ).port, 45468 );
+assert.throws( () => parseWorldCDNAssetServerOptions( [ '--root', '/var/tmp/assets', '--origin', 'https://elsemesh.org', '--port', '45468', '--port', '45469' ] ), /Duplicate option: --port/ );
 
 const temporaryDirectory = process.env.PREFIX ? path.join( process.env.PREFIX, 'tmp' ) : '/var/tmp';
 const root = await mkdtemp( path.join( temporaryDirectory, 'elsemesh-world-cdn-origin-' ) );

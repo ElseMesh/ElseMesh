@@ -9,8 +9,8 @@ const CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const DEFAULT_PORT = 45467;
 const assetPathPattern = /^\/sha256\/([a-f0-9]{64})$/;
 
-function parseOptions( argv ) {
-	const options = { port: DEFAULT_PORT };
+export function parseWorldCDNAssetServerOptions( argv ) {
+	const options = {};
 	for ( let index = 0; index < argv.length; index ++ ) {
 		const argument = argv[ index ];
 		if ( ! [ '--root', '--origin', '--port' ].includes( argument ) || ! argv[ index + 1 ] || argv[ index + 1 ].startsWith( '--' ) ) throw new Error( `Invalid or incomplete option: ${argument}` );
@@ -20,7 +20,7 @@ function parseOptions( argv ) {
 	}
 	if ( ! options.root || ! options.origin ) throw new Error( 'Usage: node tools/serve-world-cdn-assets.mjs --root DIR --origin https://elsemesh.org [--port PORT]' );
 	options.root = path.resolve( options.root );
-	const port = Number( options.port );
+	const port = options.port === undefined ? DEFAULT_PORT : Number( options.port );
 	if ( ! Number.isInteger( port ) || port < 1 || port > 65535 ) throw new Error( '--port must be an integer from 1 to 65535' );
 	options.port = port;
 	let origin;
@@ -112,7 +112,7 @@ export async function createWorldCDNAssetServer( { root, origin } ) {
 }
 
 async function main() {
-	const options = parseOptions( process.argv.slice( 2 ) );
+	const options = parseWorldCDNAssetServerOptions( process.argv.slice( 2 ) );
 	const server = await createWorldCDNAssetServer( options );
 	server.once( 'error', error => {
 		console.error( `Static asset origin failed: ${error.message}` );
